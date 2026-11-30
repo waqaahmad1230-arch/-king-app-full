@@ -1,4 +1,4 @@
-name: KING SHOP Rewards & Firestore Rules Verification
+name: KING SHOP & KING PLAY Rewards & Firestore Rules Verification
 
 on:
   workflow_dispatch:
@@ -7,13 +7,15 @@ on:
       - 'firestore.rules'
       - 'firestore.indexes.json'
       - 'server/kingShopBackend.ts'
+      - 'server/kingPlayBackend.ts'
       - 'src/services/kingShopFrontendService.ts'
       - 'src/components/KingShopRewardsSection.tsx'
       - 'src/components/KingShopAdminSection.tsx'
       - 'tests/kingShop.*.test.ts'
+      - 'tests/kingPlay.*.test.ts'
 
 jobs:
-  king-shop-verification:
+  emulator-verification:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -43,5 +45,11 @@ jobs:
       - name: Run Isolated KING Shop Runtime Tests
         run: npm run test:shop:runtime
 
-      - name: Run Firestore Security Rules & Emulator Suite
+      - name: Run Firestore Security Rules & Emulator Suite (KING Shop)
         run: npm run test:shop:rules
+
+      - name: Run Isolated KING Play Runtime Tests
+        run: npm run test:play:runtime
+
+      - name: Run Firestore Security Rules & Emulator Suite (KING Play)
+        run: npm run test:play:rules

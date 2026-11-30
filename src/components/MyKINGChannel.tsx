@@ -103,9 +103,10 @@ interface MyKINGChannelProps {
   currentUser: FirebaseUser | null;
   profileUserId?: string | null;
   onOpenTab?: (tab: 'home' | 'games' | 'videos' | 'library') => void;
+  onOpenSecretAdminTrigger?: () => void;
 }
 
-export default function MyKINGChannel({ isOpen, onClose, currentUser, profileUserId, onOpenTab }: MyKINGChannelProps) {
+export default function MyKINGChannel({ isOpen, onClose, currentUser, profileUserId, onOpenTab, onOpenSecretAdminTrigger }: MyKINGChannelProps) {
   const { loginWithGoogle, loginWithFacebook, openAuthModal } = useAuth();
   const authUser = currentUser || auth.currentUser;
   const signedInUid = authUser?.uid || '';
@@ -1723,7 +1724,12 @@ export default function MyKINGChannel({ isOpen, onClose, currentUser, profileUse
                 </button>
                 {currentUser.email === 'waqaahmad1230@gmail.com' && (
                   <button
-                    onClick={() => { /* Open Admin Panel */ }}
+                    type="button"
+                    onClick={() => {
+                      if (onOpenSecretAdminTrigger) {
+                        onOpenSecretAdminTrigger();
+                      }
+                    }}
                     className="w-full py-2.5 bg-rose-950/40 hover:bg-rose-900/50 border border-rose-500/30 text-rose-400 font-bold text-xs rounded-xl flex items-center justify-center gap-2 transition active:scale-95 cursor-pointer"
                   >
                     <ShieldCheck className="w-4 h-4" />

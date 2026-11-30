@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Coins,
   Calendar,
@@ -133,9 +133,35 @@ export default function KingShopRewardsSection({
   const [memoryCompleted, setMemoryCompleted] = useState(false);
   const [memoryLoading, setMemoryLoading] = useState(false);
 
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const spinTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const memoryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      if (spinTimerRef.current) clearTimeout(spinTimerRef.current);
+      if (memoryTimerRef.current) clearTimeout(memoryTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeModal === 'none' || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setActiveModal('none');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeModal]);
+
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3600);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastMessage(null), 3600);
   }, []);
 
   const loadData = useCallback(async () => {
@@ -327,7 +353,8 @@ export default function KingShopRewardsSection({
       void navigator.clipboard.writeText(code);
       setCopiedCode(code);
       showToast(`Coupon ${code} copied! Paste in WhatsApp checkout.`);
-      setTimeout(() => setCopiedCode(null), 2200);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setCopiedCode(null), 2200);
     }
   };
 
@@ -342,6 +369,10 @@ export default function KingShopRewardsSection({
     if (!requireSignedIn() || isSpinning) return;
     setIsSpinning(true);
     setSpinResult(null);
+    if (spinTimerRef.current) {
+      clearTimeout(spinTimerRef.current);
+      spinTimerRef.current = null;
+    }
     try {
       const res = await submitGameReward({ gameType: 'spin' });
       const segIdx = typeof res.segmentIndex === 'number' ? res.segmentIndex : 0;
@@ -349,7 +380,8 @@ export default function KingShopRewardsSection({
       const targetAngle = 360 - segIdx * sliceDeg - sliceDeg / 2;
       setWheelRotation((prev) => prev + 1440 + ((targetAngle - (prev % 360) + 360) % 360));
 
-      setTimeout(() => {
+      spinTimerRef.current = setTimeout(() => {
+        spinTimerRef.current = null;
         setSpinResult(res.added);
         setIsSpinning(false);
         showToast(`Lucky Spin Won +${res.added} KING Coins!`);
@@ -504,6 +536,10 @@ export default function KingShopRewardsSection({
 
   // --- MEMORY MATCH ---
   const startNewMemoryGame = async () => {
+    if (memoryTimerRef.current) {
+      clearTimeout(memoryTimerRef.current);
+      memoryTimerRef.current = null;
+    }
     setMemoryLoading(true);
     setMemoryFlippedIndices([]);
     setMemoryMatchedIndices([]);
@@ -532,13 +568,14 @@ export default function KingShopRewardsSection({
       return;
     }
 
+    const activeSessionId = memorySessionId;
     const nextFlipped = [...memoryFlippedIndices, idx];
     setMemoryFlippedIndices(nextFlipped);
 
     if (nextFlipped.length === 2) {
       setMemoryLoading(true);
       try {
-        const res = await flipMemoryCards(memorySessionId, [nextFlipped[0], nextFlipped[1]]);
+        const res = await flipMemoryCards(activeSessionId, [nextFlipped[0], nextFlipped[1]]);
         setMemoryMoves(res.moves);
         setMemoryCardsMap((prev) => ({
           ...prev,
@@ -555,13 +592,15 @@ export default function KingShopRewardsSection({
             setMemoryCompleted(true);
             const claimRes = await submitGameReward({
               gameType: 'memory',
-              sessionId: memorySessionId,
+              sessionId: activeSessionId,
             });
             showToast(`All pairs matched! +${claimRes.added} KING Coins won!`);
             await loadData();
           }
         } else {
-          setTimeout(() => {
+          if (memoryTimerRef.current) clearTimeout(memoryTimerRef.current);
+          memoryTimerRef.current = setTimeout(() => {
+            memoryTimerRef.current = null;
             setMemoryFlippedIndices([]);
             setMemoryLoading(false);
           }, 900);
@@ -868,6 +907,9 @@ export default function KingShopRewardsSection({
       {/* MODALS CONTAINER */}
       {activeModal !== 'none' && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="kingshop-rewards-modal-title"
           onClick={() => setActiveModal('none')}
           className="fixed inset-0 z-[150] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 animate-in fade-in duration-200"
         >
@@ -877,7 +919,10 @@ export default function KingShopRewardsSection({
           >
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-3 border-b border-neutral-800">
-              <h3 className="text-xs sm:text-sm font-black text-amber-400 uppercase tracking-wider flex items-center gap-2 truncate">
+              <h3
+                id="kingshop-rewards-modal-title"
+                className="text-xs sm:text-sm font-black text-amber-400 uppercase tracking-wider flex items-center gap-2 truncate"
+              >
                 <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
                 <span className="truncate">
                   {activeModal === 'wallet' && 'KING Coins Wallet & Ledger'}
@@ -897,6 +942,7 @@ export default function KingShopRewardsSection({
               </h3>
               <button
                 type="button"
+                aria-label="Close rewards modal"
                 onClick={() => setActiveModal('none')}
                 className="w-7 h-7 rounded-full bg-neutral-900 border border-neutral-800 flex items-center justify-center text-slate-400 hover:text-white cursor-pointer shrink-0"
               >
@@ -1874,6 +1920,17 @@ export default function KingShopRewardsSection({
                 {leaderboardLoading ? (
                   <div className="p-6 text-center">
                     <Loader2 className="w-6 h-6 animate-spin text-purple-400 mx-auto" />
+                  </div>
+                ) : leaderboardError ? (
+                  <div className="p-5 text-center bg-rose-950/30 rounded-2xl border border-rose-500/40 space-y-2">
+                    <p className="text-xs font-bold text-rose-300">{leaderboardError}</p>
+                    <button
+                      type="button"
+                      onClick={() => void loadLeaderboardForMode(leaderboardMode)}
+                      className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-[11px] font-black cursor-pointer"
+                    >
+                      Retry Leaderboard
+                    </button>
                   </div>
                 ) : leaderboard.length === 0 ? (
                   <div className="p-6 text-center bg-[#1A1A1A] rounded-2xl border border-neutral-800 space-y-1">

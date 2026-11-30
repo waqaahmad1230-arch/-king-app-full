@@ -220,9 +220,16 @@ describe('KING SHOP Rewards Backend & Firestore Security Rules (Phase 10 Runtime
     await assertFails(aliceClient.doc('king_shop_coupons/fake_c').set({ uid: 'alice_uid_123', code: 'FREE' }));
     await assertFails(aliceClient.doc('king_shop_checkins/alice_uid_123_2026-11-27').set({ uid: 'alice_uid_123' }));
     await assertFails(aliceClient.doc('king_shop_missions/alice_uid_123_browse_products_2026-11-27').set({ uid: 'alice_uid_123' }));
+    await assertFails(aliceClient.doc('king_shop_mission_progress/mp1').set({ uid: 'alice_uid_123' }));
+    await assertFails(aliceClient.doc('king_shop_mission_progress/mp1').get());
     await assertFails(aliceClient.doc('king_shop_settings/config').set({ dailyCheckinCoins: 10000 }));
     await assertFails(aliceClient.doc('king_shop_game_sessions/s1').set({ uid: 'alice_uid_123', used: false }));
     await assertFails(aliceClient.doc('king_shop_game_limits/l1').set({ uid: 'alice_uid_123', plays: 0 }));
+    await assertFails(aliceClient.doc('king_shop_quiz_history/alice_uid_123').set({ uid: 'alice_uid_123' }));
+    await assertFails(aliceClient.doc('king_shop_quiz_history/alice_uid_123').get());
+    await assertFails(aliceClient.doc('king_shop_coupon_locks/lock1').set({ uid: 'alice_uid_123' }));
+    await assertFails(aliceClient.doc('king_shop_redemption_limits/alice_uid_123').set({ count: 0 }));
+    await assertFails(aliceClient.doc('king_shop_idempotency/idem1').set({ uid: 'alice_uid_123' }));
     await assertFails(aliceClient.doc('king_shop_orders/ORD-1').set({ uid: 'alice_uid_123', status: 'confirmed' }));
     await assertFails(aliceClient.doc('king_shop_orders/ORD-1').get());
     await assertFails(aliceClient.doc('king_shop_vip_profiles/alice_uid_123').set({ tier: 'diamond', verifiedSpendTotal: 999999 }));

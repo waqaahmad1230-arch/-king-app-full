@@ -302,6 +302,69 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // --- king_shop_special_offers Collection ---
+    // Single-doc public reads strictly enforce isActive == true and server request.time validity bounds;
+    // collection listing and all writes/drafts/scheduled/expired items are restricted to Super Admin
+    // (customer catalog reads use server-validated /api/shop/special-offers endpoint).
+    function isValidSpecialOffer(data) {
+      return data.keys().hasAll([
+          'title', 'shortDescription', 'description', 'imageUrl', 'badgeText',
+          'isLimitedOffer', 'productIds', 'isActive', 'displayOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'title', 'shortDescription', 'description', 'imageUrl',
+          'mediaType', 'videoUrl', 'videoThumbnailUrl', 'badgeText',
+          'originalPrice', 'discountedPrice', 'isLimitedOffer', 'productIds',
+          'startAt', 'endAt', 'effectiveStartAt', 'effectiveEndAt',
+          'isActive', 'displayOrder', 'createdAt', 'updatedAt'
+        ]) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.shortDescription is string && data.shortDescription.size() <= 180 &&
+        data.description is string && data.description.size() <= 2000 &&
+        data.imageUrl is string && data.imageUrl.size() <= 2000 &&
+        (!('mediaType' in data) || data.mediaType in ['image', 'video']) &&
+        (!('videoUrl' in data) || (data.videoUrl is string && data.videoUrl.size() <= 2000)) &&
+        (!('videoThumbnailUrl' in data) || (data.videoThumbnailUrl is string && data.videoThumbnailUrl.size() <= 2000)) &&
+        data.badgeText is string && data.badgeText.size() <= 40 &&
+        (!('originalPrice' in data) || data.originalPrice == null || (data.originalPrice is number && data.originalPrice >= 0)) &&
+        (!('discountedPrice' in data) || data.discountedPrice == null || (data.discountedPrice is number && data.discountedPrice >= 0)) &&
+        data.isLimitedOffer is bool &&
+        data.productIds is list && data.productIds.size() <= 30 &&
+        (!('startAt' in data) || data.startAt == null || (data.startAt is string && data.startAt.size() <= 64)) &&
+        (!('endAt' in data) || data.endAt == null || (data.endAt is string && data.endAt.size() <= 64)) &&
+        (!('effectiveStartAt' in data) || data.effectiveStartAt == null || data.effectiveStartAt is timestamp) &&
+        (!('effectiveEndAt' in data) || data.effectiveEndAt == null || data.effectiveEndAt is timestamp) &&
+        data.isActive is bool &&
+        data.displayOrder is number &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() >= 1 && data.updatedAt.size() <= 64;
+    }
+
+    function isPubliclyValidSpecialOffer(data) {
+      return data != null &&
+        data.isActive == true &&
+        (
+          !('startAt' in data) ||
+          data.startAt == null ||
+          (('effectiveStartAt' in data) && data.effectiveStartAt is timestamp && data.effectiveStartAt <= request.time)
+        ) &&
+        (
+          !('endAt' in data) ||
+          data.endAt == null ||
+          (('effectiveEndAt' in data) && data.effectiveEndAt is timestamp && data.effectiveEndAt >= request.time)
+        );
+    }
+
+    match /king_shop_special_offers/{offerId} {
+      allow get: if isAdmin() || isPubliclyValidSpecialOffer(resource.data);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(offerId) && isValidSpecialOffer(request.resource.data);
+      allow update: if isAdmin() && isValidId(offerId) && isValidSpecialOffer(request.resource.data) &&
+        request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if isAdmin() && isValidId(offerId);
+    }
+
+
     // --- Users Collection ---
     match /users/{userId} {
       // Owner can get their own document; only Super Admin can list all users
@@ -1197,10 +1260,25 @@ service cloud.firestore {
     match /king_shop_achievements/{docId} { allow read, write: if false; }
     match /king_shop_admin_audit/{docId} { allow read, write: if false; }
 
+    // --- KING PLAY Server-Authoritative Collections ---
+    // Exclusively accessed via Express backend using Firebase Admin SDK.
+    // Strict zero-trust client deny rules + catch-all exclusion below block ALL direct client reads/writes
+    // (including Super Admin clients and nested subcollections).
+    match /king_play_settings/{docPath=**} { allow read, write: if false; }
+    match /king_play_practice_sessions/{docPath=**} { allow read, write: if false; }
+    match /king_play_ad_intents/{docPath=**} { allow read, write: if false; }
+    match /king_play_ssv_events/{docPath=**} { allow read, write: if false; }
+    match /king_play_user_limits/{docPath=**} { allow read, write: if false; }
+    match /king_play_benefits/{docPath=**} { allow read, write: if false; }
+    match /king_play_audit_logs/{docPath=**} { allow read, write: if false; }
+    match /king_play_security_alerts/{docPath=**} { allow read, write: if false; }
+    match /king_play_rate_limits/{docPath=**} { allow read, write: if false; }
+
     // --- Bottom Fallback Rule ---
-    // Restricted to Super Admin to protect private user data (emails, notifications, drafts)
-    match /{document=**} {
-      allow read, write: if isSuperAdmin();
+    // Restricted to Super Admin to protect private user data (emails, notifications, drafts),
+    // while explicitly excluding all KING PLAY server-only collections at every depth.
+    match /{rootCollection}/{docPath=**} {
+      allow read, write: if isSuperAdmin() && !rootCollection.matches('^king_play_.*');
     }
   }
 }

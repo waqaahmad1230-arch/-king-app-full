@@ -40,8 +40,11 @@ import {
   updateAdminFalKey,
 } from '../services/postAiService';
 
+export type AiManagerSubTab = 'gemini' | 'models' | 'fal';
+
 interface AdminAiModelManagerSectionProps {
   showToast: (msg: string) => void;
+  onStateSync?: (state: AdminAiManagerState) => void;
 }
 
 function formatQuotaScopeLabel(scope?: string): string | null {
@@ -64,7 +67,8 @@ function formatCooldownTimer(cooldownUntil: number | undefined, nowMs: number): 
   return mins > 0 ? `${hours}h ${mins}m` : `${hours}h`;
 }
 
-export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSectionProps) {
+export function AdminAiModelManagerSection({ showToast, onStateSync }: AdminAiModelManagerSectionProps) {
+  const [aiSubTab, setAiSubTab] = useState<AiManagerSubTab>('gemini');
   const [aiState, setAiState] = useState<AdminAiManagerState | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -122,19 +126,33 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
     keyLabel: string;
     detail: string;
   } | null>(null);
+  const [pendingDeleteKey, setPendingDeleteKey] = useState<
+    | { kind: 'gemini'; item: SafeAdminKeySummary }
+    | { kind: 'fal'; item: SafeFalKeySummary }
+    | null
+  >(null);
+  const [deletingKeyBusy, setDeletingKeyBusy] = useState(false);
+
+  const syncAiState = useCallback(
+    (nextState: AdminAiManagerState) => {
+      setAiState(nextState);
+      onStateSync?.(nextState);
+    },
+    [onStateSync]
+  );
 
   const loadState = useCallback(async () => {
     setLoading(true);
     setErrorMsg(null);
     try {
       const data = await fetchAdminAiState();
-      setAiState(data);
+      syncAiState(data);
     } catch (err: any) {
       setErrorMsg(err?.message || 'Failed to load Admin AI Model Manager state.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [syncAiState]);
 
   useEffect(() => {
     void loadState();
@@ -165,7 +183,7 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
           [modelId]: nextEnabled,
         },
       });
-      setAiState(res.state);
+      syncAiState(res.state);
       showToast(`${modelId} ${nextEnabled ? 'enabled' : 'disabled'}.`);
     } catch (err: any) {
       showToast(err?.message || 'Failed to update model.');
@@ -179,7 +197,7 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
           ? { primaryImageModel: modelId }
           : { primaryTextModel: modelId }
       );
-      setAiState(res.state);
+      syncAiState(res.state);
       showToast(`Primary ${capability} model set to ${modelId}.`);
     } catch (err: any) {
       showToast(err?.message || 'Failed to set primary model.');
@@ -192,7 +210,7 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
   ) => {
     try {
       const res = await updateAdminAiModels({ [field]: nextVal });
-      setAiState(res.state);
+      syncAiState(res.state);
       showToast('Fallback policy updated.');
     } catch (err: any) {
       showToast(err?.message || 'Failed to update fallback policy.');
@@ -209,7 +227,7 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
         projectId: newKeyProjectId.trim() || undefined,
         apiKey: newKeySecret.trim(),
       });
-      setAiState(res.state);
+      syncAiState(res.state);
       setNewKeyLabel('');
       setNewKeyProjectId('');
       setNewKeySecret('');
@@ -225,7 +243,7 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
     setBusyKeyId(keyItem.id);
     try {
       const res = await updateAdminAiKey(keyItem.id, { enabled: !keyItem.enabled });
-      setAiState(res.state);
+      syncAiState(res.state);
       showToast(`${keyItem.label} ${!keyItem.enabled ? 'enabled' : 'disabled'}.`);
     } catch (err: any) {
       showToast(err?.message || 'Failed to update key.');
@@ -238,7 +256,7 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
     setBusyKeyId(keyItem.id);
     try {
       const res = await updateAdminAiKey(keyItem.id, { resetHealth: true, enabled: true });
-      setAiState(res.state);
+      syncAiState(res.state);
       showToast(`${keyItem.label} health reset.`);
     } catch (err: any) {
       showToast(err?.message || 'Failed to reset key.');
@@ -259,7 +277,7 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
           : {}),
         projectId: editProjectId.trim(),
       });
-      setAiState(res.state);
+      syncAiState(res.state);
       setEditingKeyId(null);
       setEditLabel('');
       setEditProjectId('');
@@ -273,10 +291,14 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
   };
 
   const handleDeleteKey = async (keyItem: SafeAdminKeySummary) => {
+    if (busyKeyId === keyItem.id) return;
     setBusyKeyId(keyItem.id);
     try {
       const res = await deleteAdminAiKey(keyItem.id);
-      setAiState(res.state);
+      syncAiState(res.state);
+      if (editingKeyId === keyItem.id) {
+        setEditingKeyId(null);
+      }
       showToast(`Deleted ${keyItem.label}.`);
     } catch (err: any) {
       showToast(err?.message || 'Failed to delete key.');
@@ -289,7 +311,7 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
     setBusyKeyId(keyItem.id);
     try {
       const res = await testAdminAiKey(keyItem.id);
-      if (res.state) setAiState(res.state);
+      if (res.state) syncAiState(res.state);
       showToast(
         res.ok
           ? res.message || `${keyItem.label} is live (${res.latencyMs}ms)`
@@ -390,7 +412,7 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
     setBusyFalConfig(true);
     try {
       const res = await updateAdminFalConfig(patch);
-      setAiState(res.state);
+      syncAiState(res.state);
       showToast('fal.ai routing & failover policy updated.');
     } catch (err: any) {
       showToast(err?.message || 'Failed to update fal.ai configuration.');
@@ -410,7 +432,7 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
         apiKey: newFalSecret.trim(),
         priority: Number.isFinite(priorityNum) && priorityNum >= 1 ? Math.round(priorityNum) : undefined,
       });
-      setAiState(res.state);
+      syncAiState(res.state);
       setNewFalLabel('');
       setNewFalSecret('');
       setNewFalPriority('1');
@@ -426,7 +448,7 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
     setBusyFalKeyId(keyItem.id);
     try {
       const res = await updateAdminFalKey(keyItem.id, { enabled: !keyItem.enabled });
-      setAiState(res.state);
+      syncAiState(res.state);
       showToast(`${keyItem.label} ${!keyItem.enabled ? 'enabled' : 'disabled'}.`);
     } catch (err: any) {
       showToast(err?.message || 'Failed to update fal.ai key.');
@@ -439,7 +461,7 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
     setBusyFalKeyId(keyItem.id);
     try {
       const res = await updateAdminFalKey(keyItem.id, { resetHealth: true, enabled: true });
-      setAiState(res.state);
+      syncAiState(res.state);
       showToast(`${keyItem.label} health & cooldown cleared.`);
     } catch (err: any) {
       showToast(err?.message || 'Failed to reset fal.ai key health.');
@@ -461,7 +483,7 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
           : {}),
         priority: Number.isFinite(priorityNum) && priorityNum >= 1 ? Math.round(priorityNum) : undefined,
       });
-      setAiState(res.state);
+      syncAiState(res.state);
       setEditingFalKeyId(null);
       setEditFalLabel('');
       setEditFalSecret('');
@@ -474,10 +496,14 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
   };
 
   const handleDeleteFalKey = async (keyItem: SafeFalKeySummary) => {
+    if (busyFalKeyId === keyItem.id) return;
     setBusyFalKeyId(keyItem.id);
     try {
       const res = await deleteAdminFalKey(keyItem.id);
-      setAiState(res.state);
+      syncAiState(res.state);
+      if (editingFalKeyId === keyItem.id) {
+        setEditingFalKeyId(null);
+      }
       showToast(`Deleted ${keyItem.label}.`);
     } catch (err: any) {
       showToast(err?.message || 'Failed to delete fal.ai key.');
@@ -491,7 +517,7 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
     setFalTestBanner(null);
     try {
       const res = await testAdminFalKey(keyItem.id);
-      if (res.state) setAiState(res.state);
+      if (res.state) syncAiState(res.state);
       const detail = res.ok
         ? res.message || `${keyItem.label} passed fal.ai connection check (${res.latencyMs ?? 0}ms).`
         : res.error || res.message || `${keyItem.label} fal.ai test failed.`;
@@ -507,6 +533,21 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
       showToast(msg);
     } finally {
       setBusyFalKeyId(null);
+    }
+  };
+
+  const handleConfirmDeleteKey = async () => {
+    if (!pendingDeleteKey || deletingKeyBusy) return;
+    setDeletingKeyBusy(true);
+    try {
+      if (pendingDeleteKey.kind === 'gemini') {
+        await handleDeleteKey(pendingDeleteKey.item);
+      } else {
+        await handleDeleteFalKey(pendingDeleteKey.item);
+      }
+      setPendingDeleteKey(null);
+    } finally {
+      setDeletingKeyBusy(false);
     }
   };
 
@@ -619,7 +660,48 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
           )}
       </div>
 
+      {/* KING AI Sub-tabs */}
+      <div className="flex items-center gap-1.5 overflow-x-auto bg-[#050a14] p-1 rounded-xl border border-slate-800 scrollbar-none">
+        <button
+          type="button"
+          onClick={() => setAiSubTab('gemini')}
+          className={`py-2 px-3 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+            aiSubTab === 'gemini'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Key className="w-3.5 h-3.5" />
+          <span>Gemini Keys ({aiState?.keys.length || 0})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setAiSubTab('models')}
+          className={`py-2 px-3 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+            aiSubTab === 'models'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Cpu className="w-3.5 h-3.5" />
+          <span>Models &amp; Testing ({aiState?.models.length || 0})</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setAiSubTab('fal')}
+          className={`py-2 px-3 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 cursor-pointer flex items-center gap-1.5 ${
+            aiSubTab === 'fal'
+              ? 'bg-amber-500 text-slate-950 shadow-sm'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>fal.ai &amp; Failover ({aiState?.falKeys?.length || 0})</span>
+        </button>
+      </div>
+
       {/* SECTION 1: ENCRYPTED API KEY VAULT */}
+      {aiSubTab === 'gemini' && (
       <div className="p-4 bg-[#070b14] border border-slate-800 rounded-2xl space-y-3">
         <div className="flex items-center justify-between">
           <div className="text-xs font-black text-blue-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -859,10 +941,11 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
                       {k.source === 'admin_vault' && (
                         <button
                           type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleDeleteKey(k)}
-                          className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-400 cursor-pointer"
+                          disabled={isBusy || deletingKeyBusy}
+                          onClick={() => setPendingDeleteKey({ kind: 'gemini', item: k })}
+                          className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-400 cursor-pointer disabled:opacity-40"
                           title="Delete key"
+                          aria-label={`Delete Gemini key ${k.label}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -918,8 +1001,11 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
           )}
         </div>
       </div>
+      )}
 
       {/* SECTION 2: VERIFIED GOOGLE GEMINI MODELS MANAGER */}
+      {aiSubTab === 'models' && (
+      <>
       <div className="p-4 bg-[#070c17] border border-blue-500/40 rounded-2xl space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <div className="text-xs font-black text-blue-400 uppercase tracking-wider flex items-center gap-1.5">
@@ -1098,8 +1184,11 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
           </div>
         )}
       </div>
+      </>
+      )}
 
       {/* SECTION 4: ISOLATED fal.ai KEY VAULT & TECHNICAL FAILOVER */}
+      {aiSubTab === 'fal' && (
       <div className="p-4 bg-[#070b14] border border-amber-500/35 rounded-2xl space-y-3.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="text-xs font-black text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
@@ -1484,10 +1573,11 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
                       {fk.source === 'admin_vault' && (
                         <button
                           type="button"
-                          disabled={isBusy}
-                          onClick={() => void handleDeleteFalKey(fk)}
-                          className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-400 cursor-pointer"
+                          disabled={isBusy || deletingKeyBusy}
+                          onClick={() => setPendingDeleteKey({ kind: 'fal', item: fk })}
+                          className="p-1.5 rounded-lg bg-rose-950/60 hover:bg-rose-900 text-rose-400 cursor-pointer disabled:opacity-40"
                           title="Delete fal.ai key"
+                          aria-label={`Delete fal.ai key ${fk.label}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -1593,6 +1683,57 @@ export function AdminAiModelManagerSection({ showToast }: AdminAiModelManagerSec
           </div>
         )}
       </div>
+      )}
+
+      {/* In-App Confirmation Dialog for Deleting Gemini or fal.ai API Keys (Never shows secret values) */}
+      {pendingDeleteKey && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ai-key-delete-confirm-title"
+          onClick={() => !deletingKeyBusy && setPendingDeleteKey(null)}
+          className="fixed inset-0 z-[190] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl bg-[#0b1222] border border-rose-500/40 p-4 space-y-3 shadow-2xl"
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/40 flex items-center justify-center text-rose-400 shrink-0">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h4 id="ai-key-delete-confirm-title" className="text-sm font-black text-white">
+                  Delete {pendingDeleteKey.kind === 'gemini' ? 'Gemini' : 'fal.ai'} API Key?
+                </h4>
+                <p className="text-xs text-slate-300 mt-1">
+                  This permanently removes <span className="font-bold text-white">&quot;{pendingDeleteKey.item.label}&quot;</span>{' '}
+                  (<span className="font-mono text-slate-400">{pendingDeleteKey.item.maskedKey}</span>) from the encrypted backend vault. This action is irreversible.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={deletingKeyBusy}
+                onClick={() => setPendingDeleteKey(null)}
+                className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-300 hover:text-white cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletingKeyBusy}
+                onClick={() => void handleConfirmDeleteKey()}
+                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-black text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {deletingKeyBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                <span>Delete Key</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

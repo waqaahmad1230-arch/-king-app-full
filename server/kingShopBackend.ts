@@ -3,6 +3,14 @@ import express from 'express';
 import type { Express, NextFunction, Request, RequestHandler, Response } from 'express';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import type { Firestore } from 'firebase-admin/firestore';
+import {
+  deriveOfferVideoPosterUrl,
+  isOfferCurrentlyVisible,
+  sanitizeImageUrl,
+  sanitizeOfferMediaUrl,
+  sortSpecialOffers,
+} from '../src/utils/specialOffers.ts';
+import type { SpecialOffer, SpecialOfferMediaType } from '../src/types/catalog.ts';
 
 const FIRESTORE_DB_ID = 'ai-studio-king-4e115b8f-6ca5-4501-8ff0-73c2c7c21a47';
 
@@ -641,7 +649,49 @@ const SOLVED_PUZZLE_BOARD = [1, 2, 3, 4, 5, 6, 7, 8, 0];
 const VALID_DEMO_PRODUCT_IDS = new Set(['demo-prod-1', 'demo-prod-2', 'demo-prod-3', 'demo-prod-4']);
 const MAX_DAILY_REDEMPTIONS_PER_USER = 3;
 export const RESERVATION_TTL_MS = 15 * 60 * 1000;
-const KING_SHOP_OWNER_WHATSAPP = '923258448284';
+export const KING_SHOP_OWNER_WHATSAPP = '923258448284';
+
+function mapServerSpecialOfferRecord(id: string, data: Record<string, any>): SpecialOffer {
+  const imageUrl = sanitizeImageUrl(data.imageUrl);
+  const videoUrl = sanitizeOfferMediaUrl(data.videoUrl);
+  const videoThumbnailUrl = deriveOfferVideoPosterUrl(videoUrl, data.videoThumbnailUrl);
+  const mediaType: SpecialOfferMediaType =
+    data.mediaType === 'video' && videoUrl
+      ? 'video'
+      : !imageUrl && videoUrl
+        ? 'video'
+        : 'image';
+
+  return {
+    id,
+    title: typeof data.title === 'string' ? data.title : 'Special Offer',
+    shortDescription: typeof data.shortDescription === 'string' ? data.shortDescription : '',
+    description: typeof data.description === 'string' ? data.description : '',
+    imageUrl,
+    mediaType,
+    videoUrl: videoUrl || undefined,
+    videoThumbnailUrl: videoThumbnailUrl || undefined,
+    badgeText: typeof data.badgeText === 'string' ? data.badgeText : '',
+    originalPrice:
+      typeof data.originalPrice === 'number' && Number.isFinite(data.originalPrice)
+        ? data.originalPrice
+        : null,
+    discountedPrice:
+      typeof data.discountedPrice === 'number' && Number.isFinite(data.discountedPrice)
+        ? data.discountedPrice
+        : null,
+    isLimitedOffer: Boolean(data.isLimitedOffer),
+    productIds: Array.isArray(data.productIds)
+      ? data.productIds.filter((pid: unknown): pid is string => typeof pid === 'string' && pid.trim().length > 0)
+      : [],
+    startAt: typeof data.startAt === 'string' && data.startAt.trim() ? data.startAt.trim() : null,
+    endAt: typeof data.endAt === 'string' && data.endAt.trim() ? data.endAt.trim() : null,
+    isActive: data.isActive === true,
+    displayOrder: typeof data.displayOrder === 'number' && Number.isFinite(data.displayOrder) ? data.displayOrder : 0,
+    createdAt: typeof data.createdAt === 'string' ? data.createdAt : new Date().toISOString(),
+    updatedAt: typeof data.updatedAt === 'string' ? data.updatedAt : new Date().toISOString(),
+  };
+}
 
 export function shuffleQuizOptions(q: QuizQuestion): { options: string[]; correctIndex: number } {
   const indexed = q.options.map((text, idx) => ({ text, isCorrect: idx === q.correctIndex }));
@@ -1633,6 +1683,29 @@ export function registerKingShopRoutes(
       throw err;
     }
   }
+
+  // 0. Public Special Offers Endpoint (Server-Filtered for Active + Date/Time Window)
+  app.get('/api/shop/special-offers', generalApiRateLimiter, async (_req: Request, res: Response) => {
+    try {
+      const db = getDb();
+      const nowMs = getNow().getTime();
+      const snap = await db
+        .collection('king_shop_special_offers')
+        .where('isActive', '==', true)
+        .get();
+
+      const visibleOffers = sortSpecialOffers(
+        snap.docs
+          .map((d) => mapServerSpecialOfferRecord(d.id, d.data() || {}))
+          .filter((offer) => isOfferCurrentlyVisible(offer, nowMs))
+      );
+
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ offers: visibleOffers, serverNow: new Date(nowMs).toISOString() });
+    } catch (err: any) {
+      return res.status(500).json({ error: { message: 'Failed to load active special offers' } });
+    }
+  });
 
   // 1. Get Wallet, Transactions, Coupons, Daily Status & Public Rewards Config
   app.get('/api/shop/wallet', generalApiRateLimiter, authenticateFirebaseToken, async (req: Request, res: Response) => {
@@ -3702,7 +3775,7 @@ export function registerKingShopRoutes(
     freeDelivery: boolean;
     finalTotal: number;
     reservationExpiresAt?: string;
-  }): { message: string; whatsappUrl: string } {
+  }): { message: string; whatsappUrl: string; whatsappAppUrl: string } {
     const itemsText = params.items
       .map((item) => `• ${item.name} x${item.quantity} — Rs. ${item.lineTotal.toLocaleString()}`)
       .join('\n');
@@ -3731,8 +3804,10 @@ export function registerKingShopRoutes(
     lines.push('Please confirm my order!');
 
     const message = lines.join('\n');
-    const whatsappUrl = `https://wa.me/${KING_SHOP_OWNER_WHATSAPP}?text=${encodeURIComponent(message)}`;
-    return { message, whatsappUrl };
+    const encoded = encodeURIComponent(message);
+    const whatsappUrl = `https://wa.me/${KING_SHOP_OWNER_WHATSAPP}?text=${encoded}`;
+    const whatsappAppUrl = `whatsapp://send?phone=${KING_SHOP_OWNER_WHATSAPP}&text=${encoded}`;
+    return { message, whatsappUrl, whatsappAppUrl };
   }
 
   // 6b. Customer Coupon Validation (Server-Computed Subtotal & Ownership Enforcement)
@@ -3740,6 +3815,7 @@ export function registerKingShopRoutes(
     '/api/shop/coupons/validate',
     generalApiRateLimiter,
     authenticateFirebaseToken,
+    mutationRateLimiter,
     jsonParser,
     async (req: Request, res: Response) => {
       try {
@@ -3921,7 +3997,7 @@ export function registerKingShopRoutes(
           }
 
           const finalTotal = Math.max(0, subtotal - discountAmount);
-          const { message, whatsappUrl } = buildVerifiedWhatsAppPayload({
+          const { message, whatsappUrl, whatsappAppUrl } = buildVerifiedWhatsAppPayload({
             orderRef: candidateOrderRef,
             items,
             subtotal,
@@ -3974,6 +4050,7 @@ export function registerKingShopRoutes(
             reservationExpiresAt: rawCode ? reserveUntilIso : '',
             whatsappMessage: message,
             whatsappUrl,
+            whatsappAppUrl,
             idempotentReplay: false,
           };
 
@@ -4234,6 +4311,18 @@ export function registerKingShopRoutes(
         const db = getDb();
         const current = await loadSettings(db);
         const incomingBody = req.body && typeof req.body === 'object' ? req.body : {};
+        if (incomingBody.streakConfig && incomingBody.streakConfig.schedule !== undefined) {
+          const sched = incomingBody.streakConfig.schedule;
+          const validSchedule =
+            Array.isArray(sched) &&
+            sched.length === 7 &&
+            sched.every((val: unknown) => typeof val === 'number' && Number.isFinite(val) && val >= 1);
+          if (!validSchedule) {
+            return res.status(400).json({
+              error: { message: '7-day streak schedule must contain exactly 7 positive numbers.' },
+            });
+          }
+        }
         const incomingMissions =
           incomingBody.missions && typeof incomingBody.missions === 'object' ? incomingBody.missions : {};
         const mergedMissions: Record<string, any> = { ...current.missions };
@@ -4279,6 +4368,19 @@ export function registerKingShopRoutes(
           }
         }
 
+        const incomingScratch = incomingBody.games?.scratch;
+        const scratchInput = { ...current.games.scratch, ...(incomingScratch || {}) };
+        const scratchBoundsChanged =
+          incomingScratch &&
+          (scratchInput.minCoins !== current.games.scratch.minCoins ||
+            scratchInput.maxCoins !== current.games.scratch.maxCoins);
+        const sentSameScratchSegments =
+          !incomingScratch?.winSegments ||
+          JSON.stringify(incomingScratch.winSegments) === JSON.stringify(current.games.scratch.winSegments);
+        if (scratchBoundsChanged && sentSameScratchSegments) {
+          delete scratchInput.winSegments;
+        }
+
         const merged = mergeSettings({
           ...current,
           ...incomingBody,
@@ -4305,11 +4407,25 @@ export function registerKingShopRoutes(
             spin: { ...current.games.spin, ...(incomingBody.games?.spin || {}) },
             quiz: { ...current.games.quiz, ...(incomingBody.games?.quiz || {}) },
             puzzle: { ...current.games.puzzle, ...(incomingBody.games?.puzzle || {}) },
-            scratch: { ...current.games.scratch, ...(incomingBody.games?.scratch || {}) },
+            scratch: scratchInput,
             memory: { ...current.games.memory, ...(incomingBody.games?.memory || {}) },
           },
           rewardsCatalog: mergedRewardsCatalog,
         });
+
+        const tierOrder: VipTierId[] = ['bronze', 'silver', 'gold', 'platinum', 'diamond'];
+        for (let i = 1; i < tierOrder.length; i++) {
+          const prevTier = merged.vipConfig.tiers[tierOrder[i - 1]];
+          const currTier = merged.vipConfig.tiers[tierOrder[i]];
+          if (currTier.minSpend < prevTier.minSpend) {
+            return res.status(400).json({
+              error: {
+                message: `VIP tier minimum spend must be ascending (${prevTier.label} <= ${currTier.label}).`,
+              },
+            });
+          }
+        }
+
         merged.updatedAt = getNow().toISOString();
 
         await db.collection('king_shop_settings').doc('config').set(merged, { merge: false });
@@ -4753,10 +4869,27 @@ export function registerKingShopRoutes(
                 statusCode: 409,
               });
             }
-            const refundAmt =
-              rawRefundAmount !== undefined
-                ? clampInt(rawRefundAmount, finalTotal, 1, Math.max(1, finalTotal))
-                : finalTotal;
+            let refundAmt = finalTotal;
+            if (rawRefundAmount !== undefined && rawRefundAmount !== null && rawRefundAmount !== '') {
+              if (
+                typeof rawRefundAmount !== 'number' ||
+                !Number.isFinite(rawRefundAmount) ||
+                !Number.isInteger(rawRefundAmount) ||
+                rawRefundAmount < 0 ||
+                rawRefundAmount > finalTotal ||
+                (finalTotal > 0 && rawRefundAmount <= 0)
+              ) {
+                throw Object.assign(
+                  new Error(
+                    finalTotal === 0
+                      ? 'Refund amount must be 0 for a Rs. 0 voucher-covered order.'
+                      : `Refund amount must be a whole number between 1 and ${finalTotal}.`
+                  ),
+                  { statusCode: 400 }
+                );
+              }
+              refundAmt = rawRefundAmount;
+            }
 
             const prevVipAmount = Math.max(0, Math.round(Number(oData.vipCountedAmount) || 0));
             const deductAmt = oData.vipCounted === true ? Math.min(prevVipAmount, refundAmt) : 0;

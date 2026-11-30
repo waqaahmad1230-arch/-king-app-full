@@ -2197,10 +2197,284 @@ describe('KING SHOP Phase 10 Isolated Express Runtime Verification (In-Memory Tr
       }
     }
   });
+
+  it('24. Phase 17 QA: Strict Refund Bounds Validation & Rs. 0 Voucher-Covered Order Refund Edge Case', async () => {
+    await memDb.collection('catalog_products').doc('prod_watch_p17').set({
+      name: 'KING Sapphire Watch',
+      category: 'Watches',
+      originalPrice: 2000,
+      discountPrice: 1000,
+      stock: 5,
+      isActive: true,
+    });
+    await memDb.collection('king_shop_coupons').doc('c_full_1000').set({
+      uid: 'alice_uid_123',
+      code: 'FULL1000',
+      title: 'Rs. 1000 Off',
+      type: 'coupon',
+      discountAmount: 1000,
+      minOrderAmount: 0,
+      status: 'active',
+      expiresAtMs: simulatedNow.getTime() + 86_400_000,
+      expiresAt: new Date(simulatedNow.getTime() + 86_400_000).toISOString(),
+    });
+
+    // Order A: Rs. 1000 order fully covered by FULL1000 -> finalTotal === 0
+    const coFree = await api('POST', '/api/shop/checkout/whatsapp', 'token-alice', {
+      items: [{ productId: 'prod_watch_p17', quantity: 1 }],
+      couponCode: 'FULL1000',
+      idempotencyKey: 'p17_free_order',
+    });
+    assert.equal(coFree.status, 200);
+    assert.equal(coFree.data.finalTotal, 0);
+
+    assert.equal(
+      (await api('POST', `/api/shop/admin/orders/${coFree.data.orderRef}/verify`, 'token-admin', {
+        action: 'confirm_paid',
+      })).status,
+      200
+    );
+
+    // Invalid refundAmount (> 0) on Rs. 0 order is strictly rejected with 400
+    assert.equal(
+      (await api('POST', `/api/shop/admin/orders/${coFree.data.orderRef}/verify`, 'token-admin', {
+        action: 'refund',
+        refundAmount: 100,
+      })).status,
+      400
+    );
+
+    // Default refund on Rs. 0 order records refundedAmount === 0 (never phantom 1)
+    const refFree = await api('POST', `/api/shop/admin/orders/${coFree.data.orderRef}/verify`, 'token-admin', {
+      action: 'refund',
+      note: 'Zero-total voucher order cancelled after confirm',
+    });
+    assert.equal(refFree.status, 200);
+    const overviewAfterFree = await api('GET', '/api/shop/admin/overview', 'token-admin');
+    const freeOrderRecord = overviewAfterFree.data.orders.find((o: any) => o.orderRef === coFree.data.orderRef);
+    assert.equal(freeOrderRecord.status, 'refunded');
+    assert.equal(freeOrderRecord.refundedAmount, 0);
+
+    // Order B: Paid Rs. 1000 order rejects out-of-range refundAmount (< 0, 0, decimal, > finalTotal)
+    const coPaid = await api('POST', '/api/shop/checkout/whatsapp', 'token-alice', {
+      items: [{ productId: 'prod_watch_p17', quantity: 1 }],
+      idempotencyKey: 'p17_paid_order',
+    });
+    assert.equal(coPaid.status, 200);
+    assert.equal(
+      (await api('POST', `/api/shop/admin/orders/${coPaid.data.orderRef}/verify`, 'token-admin', {
+        action: 'confirm_paid',
+      })).status,
+      200
+    );
+
+    for (const badRefund of [-50, 0, 100.5, 1001]) {
+      assert.equal(
+        (await api('POST', `/api/shop/admin/orders/${coPaid.data.orderRef}/verify`, 'token-admin', {
+          action: 'refund',
+          refundAmount: badRefund,
+        })).status,
+        400,
+        `Bad refundAmount=${badRefund} must fail with 400`
+      );
+    }
+
+    // Valid partial refund (Rs. 400 of Rs. 1000) succeeds and deducts exactly 400 from VIP spend
+    const partialRef = await api('POST', `/api/shop/admin/orders/${coPaid.data.orderRef}/verify`, 'token-admin', {
+      action: 'refund',
+      refundAmount: 400,
+      note: 'Partial refund Rs.400',
+    });
+    assert.equal(partialRef.status, 200);
+    const wAfterPartial = await api('GET', '/api/shop/wallet', 'token-alice');
+    assert.equal(wAfterPartial.data.vip.verifiedSpendTotal, 600);
+  });
+
+  it('25. Phase 17 QA: Coupon Validate Rate Limit, Settings Validation & Scratch Segment Rescale', async () => {
+    await memDb.collection('catalog_products').doc('prod_rate_test').set({
+      name: 'KING Audio Pod',
+      category: 'Audio',
+      originalPrice: 3000,
+      stock: 10,
+      isActive: true,
+    });
+    await memDb.collection('king_shop_coupons').doc('c_rate_ok').set({
+      uid: 'alice_uid_123',
+      code: 'RATEOK100',
+      title: 'Rs. 100 Off',
+      type: 'coupon',
+      discountAmount: 100,
+      minOrderAmount: 0,
+      status: 'active',
+      expiresAtMs: simulatedNow.getTime() + 86_400_000,
+      expiresAt: new Date(simulatedNow.getTime() + 86_400_000).toISOString(),
+    });
+
+    // 1) Admin settings rejects malformed 7-day schedule (!== 7 elements or non-positive)
+    const badSched = await api('POST', '/api/shop/admin/settings', 'token-admin', {
+      streakConfig: { schedule: [10, 20, 30] },
+    });
+    assert.equal(badSched.status, 400);
+
+    // 2) Admin settings rejects non-ascending VIP tier thresholds
+    const badVipTiers = await api('POST', '/api/shop/admin/settings', 'token-admin', {
+      vipConfig: {
+        tiers: {
+          silver: { minSpend: 10000 },
+          gold: { minSpend: 5000 },
+        },
+      },
+    });
+    assert.equal(badVipTiers.status, 400);
+
+    // 3) Admin settings updates scratch minCoins/maxCoins & rescales winSegments cleanly
+    const scratchUpdate = await api('POST', '/api/shop/admin/settings', 'token-admin', {
+      games: {
+        scratch: { minCoins: 20, maxCoins: 100 },
+      },
+    });
+    assert.equal(scratchUpdate.status, 200);
+    assert.deepEqual(scratchUpdate.data.settings.games.scratch.winSegments, [20, 40, 60, 80, 100]);
+
+    // 4) Coupon validation enforces per-user mutation rate limit (25/min -> 26th returns 429)
+    for (let i = 0; i < 25; i++) {
+      const r = await api('POST', '/api/shop/coupons/validate', 'token-alice', {
+        code: 'RATEOK100',
+        items: [{ productId: 'prod_rate_test', quantity: 1 }],
+      });
+      assert.equal(r.status, 200);
+    }
+    const throttled = await api('POST', '/api/shop/coupons/validate', 'token-alice', {
+      code: 'RATEOK100',
+      items: [{ productId: 'prod_rate_test', quantity: 1 }],
+    });
+    assert.equal(throttled.status, 429);
+  });
+
+  it('26. Phase 17.6B Special Offers Server Filtering & Standardized Direct WhatsApp Order URLs', async () => {
+    simulatedNow = new Date('2026-11-15T12:00:00.000Z');
+
+    await memDb.collection('king_shop_special_offers').doc('offer_live_2').set({
+      title: 'Live Deal #2',
+      shortDescription: 'Active deal without bounds',
+      description: 'Valid right now',
+      imageUrl: 'https://res.cloudinary.com/demo/image/upload/live2.jpg',
+      badgeText: '20% OFF',
+      originalPrice: 5000,
+      discountedPrice: 4000,
+      isLimitedOffer: false,
+      productIds: ['p1'],
+      startAt: null,
+      endAt: null,
+      isActive: true,
+      displayOrder: 2,
+      createdAt: '2026-11-10T00:00:00.000Z',
+      updatedAt: '2026-11-10T00:00:00.000Z',
+    });
+
+    await memDb.collection('king_shop_special_offers').doc('offer_live_1').set({
+      title: 'Live Deal #1',
+      shortDescription: 'Currently inside window',
+      description: 'Active window deal',
+      imageUrl: 'https://res.cloudinary.com/demo/image/upload/live1.jpg',
+      badgeText: '35% OFF',
+      originalPrice: 8000,
+      discountedPrice: 5200,
+      isLimitedOffer: true,
+      productIds: ['p2'],
+      startAt: '2026-11-10T00:00:00.000Z',
+      endAt: '2026-11-20T23:59:59.000Z',
+      isActive: true,
+      displayOrder: 1,
+      createdAt: '2026-11-10T00:00:00.000Z',
+      updatedAt: '2026-11-10T00:00:00.000Z',
+    });
+
+    await memDb.collection('king_shop_special_offers').doc('offer_scheduled').set({
+      title: 'Future Black Friday Deal',
+      shortDescription: 'Should stay hidden until startAt',
+      description: 'Secret upcoming deal',
+      imageUrl: 'https://res.cloudinary.com/demo/image/upload/future.jpg',
+      badgeText: '50% OFF',
+      originalPrice: 10000,
+      discountedPrice: 5000,
+      isLimitedOffer: true,
+      productIds: ['p3'],
+      startAt: '2026-11-25T00:00:00.000Z',
+      endAt: '2026-11-30T23:59:59.000Z',
+      isActive: true,
+      displayOrder: 0,
+      createdAt: '2026-11-10T00:00:00.000Z',
+      updatedAt: '2026-11-10T00:00:00.000Z',
+    });
+
+    await memDb.collection('king_shop_special_offers').doc('offer_expired').set({
+      title: 'Expired Flash Deal',
+      shortDescription: 'Should stay hidden after endAt',
+      description: 'Old expired deal',
+      imageUrl: 'https://res.cloudinary.com/demo/image/upload/expired.jpg',
+      badgeText: '10% OFF',
+      originalPrice: 2000,
+      discountedPrice: 1800,
+      isLimitedOffer: false,
+      productIds: ['p4'],
+      startAt: '2026-11-01T00:00:00.000Z',
+      endAt: '2026-11-14T23:59:59.000Z',
+      isActive: true,
+      displayOrder: 0,
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    });
+
+    await memDb.collection('king_shop_special_offers').doc('offer_disabled').set({
+      title: 'Disabled Deal',
+      shortDescription: 'Manually paused',
+      description: 'Inactive',
+      imageUrl: '',
+      badgeText: '',
+      originalPrice: null,
+      discountedPrice: null,
+      isLimitedOffer: false,
+      productIds: [],
+      startAt: null,
+      endAt: null,
+      isActive: false,
+      displayOrder: 0,
+      createdAt: '2026-11-01T00:00:00.000Z',
+      updatedAt: '2026-11-01T00:00:00.000Z',
+    });
+
+    const initialRes = await api('GET', '/api/shop/special-offers');
+    assert.equal(initialRes.status, 200);
+    assert.deepEqual(
+      initialRes.data.offers.map((o: any) => o.id),
+      ['offer_live_1', 'offer_live_2']
+    );
+
+    // Move clock into future deal window (after offer_live_1 expires, during offer_scheduled window)
+    simulatedNow = new Date('2026-11-26T12:00:00.000Z');
+    const futureRes = await api('GET', '/api/shop/special-offers');
+    assert.equal(futureRes.status, 200);
+    assert.deepEqual(
+      futureRes.data.offers.map((o: any) => o.id),
+      ['offer_scheduled', 'offer_live_2']
+    );
+
+    // Verify WhatsApp checkout returns both wa.me and whatsapp:// URLs targeting 923258448284
+    await memDb.collection('catalog_products').doc('prod_wa_176b').set({
+      name: 'KING Velvet Kurta',
+      category: 'Clothing',
+      originalPrice: 4500,
+      discountPrice: 3600,
+      stock: 5,
+      isActive: true,
+    });
+    const coRes = await api('POST', '/api/shop/checkout/whatsapp', 'token-alice', {
+      items: [{ productId: 'prod_wa_176b', quantity: 2 }],
+      idempotencyKey: 'wa_176b_check',
+    });
+    assert.equal(coRes.status, 200);
+    assert.ok(coRes.data.whatsappUrl.startsWith('https://wa.me/923258448284?text='));
+    assert.ok(coRes.data.whatsappAppUrl.startsWith('whatsapp://send?phone=923258448284&text='));
+  });
 });
-
-
-
-
-
-

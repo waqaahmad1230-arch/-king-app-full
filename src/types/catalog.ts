@@ -14,3 +14,28 @@ export interface CatalogProduct {
 }
 
 export type CatalogCategory = 'All' | 'Gaming' | 'Audio' | 'Accessories' | 'Wearables' | string;
+
+export type SpecialOfferMediaType = 'image' | 'video';
+
+export interface SpecialOffer {
+  id: string;
+  title: string;
+  shortDescription: string;
+  description: string;
+  imageUrl: string;
+  mediaType?: SpecialOfferMediaType;
+  videoUrl?: string;
+  videoThumbnailUrl?: string;
+  badgeText?: string;
+  originalPrice?: number | null;
+  discountedPrice?: number | null;
+  isLimitedOffer?: boolean;
+  productIds: string[];
+  startAt?: string | null;
+  endAt?: string | null;
+  isActive: boolean;
+  displayOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+

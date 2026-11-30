@@ -12,8 +12,12 @@ import {
   orderBy 
 } from 'firebase/firestore';
 import { db, auth } from '../firebase';
-import { CatalogProduct } from '../types/catalog';
+import { CatalogProduct, SpecialOffer } from '../types/catalog';
 import { handleFirestoreError, OperationType } from './firestoreErrorHandler';
+import {
+  generateSpecialOfferWhatsAppUrl,
+  type SpecialOfferWhatsAppOptions,
+} from '../utils/specialOffers';
 
 export const DEFAULT_DEMO_PRODUCTS: CatalogProduct[] = [
   {
@@ -182,7 +186,7 @@ export function subscribeNewCatalogProductCount(
   onError?: (err: any) => void
 ): () => void {
   const colRef = collection(db, 'catalog_products');
-  const targetQuery = query(colRef, where('createdAt', '>', lastSeenAtTimestamp));
+  const targetQuery = query(colRef, where('isActive', '==', true));
 
   return onSnapshot(
     targetQuery,
@@ -190,7 +194,11 @@ export function subscribeNewCatalogProductCount(
       let count = 0;
       snapshot.forEach((docSnap) => {
         const data = docSnap.data();
-        if (data.isActive !== false) {
+        if (
+          data.isActive !== false &&
+          typeof data.createdAt === 'string' &&
+          data.createdAt > lastSeenAtTimestamp
+        ) {
           count += 1;
         }
       });
@@ -397,3 +405,22 @@ export function orderOnWhatsApp(product: CatalogProduct, customNumber?: string, 
 
 export const handleOrderWhatsApp = orderOnWhatsApp;
 export const openWhatsAppOrder = orderOnWhatsApp;
+
+export function generateSpecialOfferOrderUrl(
+  offer: SpecialOffer,
+  options: SpecialOfferWhatsAppOptions = {},
+  customNumber?: string
+): string {
+  return generateSpecialOfferWhatsAppUrl(offer, customNumber || OWNER_WHATSAPP, options);
+}
+
+export function orderSpecialOfferOnWhatsApp(
+  offer: SpecialOffer,
+  options: SpecialOfferWhatsAppOptions = {},
+  customNumber?: string
+): void {
+  if (typeof window === 'undefined') return;
+  const url = generateSpecialOfferOrderUrl(offer, options, customNumber);
+  window.location.href = url;
+}
+

@@ -29,9 +29,17 @@ import { KingShopAdminSection } from './KingShopAdminSection';
 
 interface CatalogAdminSectionProps {
   showToast: (msg: string) => void;
+  hideRewardsSection?: boolean;
+  hideAuthBanner?: boolean;
+  onProductsCountChange?: (count: number) => void;
 }
 
-export function CatalogAdminSection({ showToast }: CatalogAdminSectionProps) {
+export function CatalogAdminSection({
+  showToast,
+  hideRewardsSection = false,
+  hideAuthBanner = false,
+  onProductsCountChange,
+}: CatalogAdminSectionProps) {
   const { user, loginWithGoogle } = useAuth();
   const isSuperAdminAuthed = user?.email === 'waqaahmad1230@gmail.com';
 
@@ -57,7 +65,10 @@ export function CatalogAdminSection({ showToast }: CatalogAdminSectionProps) {
 
   // Newly Selected Local Files from Gallery
   const [selectedPhotoFiles, setSelectedPhotoFiles] = useState<File[]>([]);
+  const [photoPreviewUrls, setPhotoPreviewUrls] = useState<string[]>([]);
   const [selectedVideoFiles, setSelectedVideoFiles] = useState<File[]>([]);
+  const [pendingDeleteProduct, setPendingDeleteProduct] = useState<{ id: string; name: string } | null>(null);
+  const [isDeletingProduct, setIsDeletingProduct] = useState(false);
 
   // Upload & Save Progress
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -73,11 +84,20 @@ export function CatalogAdminSection({ showToast }: CatalogAdminSectionProps) {
     setIsLoading(true);
     const unsubscribe = subscribeCatalogProducts(true, (list) => {
       setProducts(list);
+      onProductsCountChange?.(list.length);
       setIsLoading(false);
     });
 
     return () => unsubscribe();
-  }, []);
+  }, [onProductsCountChange]);
+
+  useEffect(() => {
+    const urls = selectedPhotoFiles.map((file) => URL.createObjectURL(file));
+    setPhotoPreviewUrls(urls);
+    return () => {
+      urls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [selectedPhotoFiles]);
 
   const resetForm = () => {
     setEditingProductId(null);
@@ -305,16 +325,23 @@ export function CatalogAdminSection({ showToast }: CatalogAdminSectionProps) {
     }
   };
 
-  // Handle Delete Product
-  const handleDeleteProduct = async (productId: string, productName: string) => {
-    if (!window.confirm(`Are you sure you want to delete "${productName}" from the catalog?`)) return;
+  // Handle Delete Product (In-App Confirmation)
+  const handleDeleteProduct = (productId: string, productName: string) => {
+    setPendingDeleteProduct({ id: productId, name: productName });
+  };
 
+  const confirmDeleteProduct = async () => {
+    if (!pendingDeleteProduct || isDeletingProduct) return;
+    setIsDeletingProduct(true);
     try {
-      await deleteCatalogProduct(productId);
-      showToast(`Deleted "${productName}" 🗑️`);
+      await deleteCatalogProduct(pendingDeleteProduct.id);
+      showToast(`Deleted "${pendingDeleteProduct.name}"`);
+      setPendingDeleteProduct(null);
     } catch (err: any) {
       console.error('Error deleting product:', err);
       showToast(`Delete failed: ${err.message}`);
+    } finally {
+      setIsDeletingProduct(false);
     }
   };
 
@@ -330,26 +357,26 @@ export function CatalogAdminSection({ showToast }: CatalogAdminSectionProps) {
   };
 
   return (
-    <div className="p-4 bg-[#070c17] border border-amber-500/30 rounded-2xl space-y-4">
+    <div className="p-4 bg-[#080d1a] border border-blue-500/25 rounded-2xl space-y-4">
       
       {/* Section Header */}
-      <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-800">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 font-bold">
-            🛍️
+      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-800/90">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/35 flex items-center justify-center text-amber-400 shrink-0">
+            <ShoppingBag className="w-4 h-4" />
           </div>
-          <div>
-            <h3 className="text-xs font-black text-amber-300 uppercase tracking-wider">
-              SECTION F: Catalog Products Manager
+          <div className="min-w-0">
+            <h3 className="text-xs font-bold text-white truncate">
+              Catalog Products Manager
             </h3>
-            <p className="text-[10px] text-slate-400">Manage KING Shop Inventory, Media & Pricing</p>
+            <p className="text-[11px] text-slate-400 truncate">Manage KING Shop Inventory, Media &amp; Pricing</p>
           </div>
         </div>
 
         <button
           type="button"
           onClick={handleOpenAddForm}
-          className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-black text-xs flex items-center gap-1 hover:brightness-110 active:scale-95 transition shadow-md shadow-amber-500/20 cursor-pointer"
+          className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-black text-xs flex items-center gap-1 hover:brightness-110 active:scale-95 transition shadow-md shadow-amber-500/20 cursor-pointer shrink-0 whitespace-nowrap"
         >
           <Plus className="w-4 h-4 stroke-[3]" />
           <span>Add Product</span>
@@ -357,41 +384,43 @@ export function CatalogAdminSection({ showToast }: CatalogAdminSectionProps) {
       </div>
 
       {/* Firebase Auth Status Indicator for Super Admin */}
-      <div className={`p-3 rounded-xl border flex items-center justify-between text-xs font-bold ${
-        isSuperAdminAuthed 
-          ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
-          : 'bg-amber-500/10 border-amber-500/40 text-amber-300'
-      }`}>
-        <div className="flex items-center gap-2">
-          {isSuperAdminAuthed ? (
-            <>
-              <Check className="w-4 h-4 text-emerald-400 shrink-0 stroke-[3]" />
-              <span>Firebase Auth: Signed in as Super Admin ({user?.email})</span>
-            </>
-          ) : (
-            <>
-              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
-              <span>Firebase Auth Needed for Writes (waqaahmad1230@gmail.com)</span>
-            </>
+      {!hideAuthBanner && (
+        <div className={`p-3 rounded-xl border flex items-center justify-between text-xs font-bold ${
+          isSuperAdminAuthed 
+            ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
+            : 'bg-amber-500/10 border-amber-500/40 text-amber-300'
+        }`}>
+          <div className="flex items-center gap-2">
+            {isSuperAdminAuthed ? (
+              <>
+                <Check className="w-4 h-4 text-emerald-400 shrink-0 stroke-[3]" />
+                <span>Firebase Auth: Signed in as Super Admin ({user?.email})</span>
+              </>
+            ) : (
+              <>
+                <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+                <span>Firebase Auth Needed for Writes (waqaahmad1230@gmail.com)</span>
+              </>
+            )}
+          </div>
+
+          {!isSuperAdminAuthed && (
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await loginWithGoogle();
+                } catch (e: any) {
+                  showToast(`Auth notice: ${e?.message || 'Login closed'}`);
+                }
+              }}
+              className="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 font-black text-[11px] hover:bg-amber-400 transition cursor-pointer shrink-0"
+            >
+              Sign in as Admin
+            </button>
           )}
         </div>
-
-        {!isSuperAdminAuthed && (
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                await loginWithGoogle();
-              } catch (e: any) {
-                showToast(`Auth notice: ${e?.message || 'Login closed'}`);
-              }
-            }}
-            className="px-3 py-1 rounded-lg bg-amber-500 text-slate-950 font-black text-[11px] hover:bg-amber-400 transition cursor-pointer shrink-0"
-          >
-            Sign in as Admin
-          </button>
-        )}
-      </div>
+      )}
 
       {/* Hidden File Inputs for Phone Gallery Selection */}
       <input
@@ -549,9 +578,11 @@ export function CatalogAdminSection({ showToast }: CatalogAdminSectionProps) {
                     ))}
 
                     {/* Selected Local Photos */}
-                    {selectedPhotoFiles.map((file, idx) => (
+                    {selectedPhotoFiles.map((_, idx) => (
                       <div key={`select-img-${idx}`} className="relative aspect-square rounded-xl overflow-hidden border border-cyan-500 bg-slate-950">
-                        <img src={URL.createObjectURL(file)} alt="" className="w-full h-full object-cover" />
+                        {photoPreviewUrls[idx] && (
+                          <img src={photoPreviewUrls[idx]} alt={`New photo ${idx + 1}`} className="w-full h-full object-cover" />
+                        )}
                         <span className="absolute bottom-0 inset-x-0 bg-cyan-950/90 text-[8px] font-bold text-center text-cyan-300 py-0.5">
                           NEW
                         </span>
@@ -812,7 +843,58 @@ export function CatalogAdminSection({ showToast }: CatalogAdminSectionProps) {
       )}
 
       {/* Phase 9: KING Coins & Rewards Admin Controls */}
-      <KingShopAdminSection isSuperAdminAuthed={isSuperAdminAuthed} showToast={showToast} />
+      {!hideRewardsSection && (
+        <KingShopAdminSection isSuperAdminAuthed={isSuperAdminAuthed} showToast={showToast} />
+      )}
+
+      {/* In-App Product Delete Confirmation Dialog */}
+      {pendingDeleteProduct && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="catalog-delete-confirm-title"
+          onClick={() => !isDeletingProduct && setPendingDeleteProduct(null)}
+          className="fixed inset-0 z-[180] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl bg-[#0b1222] border border-rose-500/40 p-4 space-y-3 shadow-2xl"
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-rose-500/15 border border-rose-500/40 flex items-center justify-center text-rose-400 shrink-0">
+                <AlertCircle className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h4 id="catalog-delete-confirm-title" className="text-sm font-black text-white">
+                  Delete Catalog Product?
+                </h4>
+                <p className="text-xs text-slate-300 mt-1">
+                  This will permanently remove <span className="font-bold text-amber-300">&quot;{pendingDeleteProduct.name}&quot;</span> from the catalog.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={isDeletingProduct}
+                onClick={() => setPendingDeleteProduct(null)}
+                className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-300 hover:text-white cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingProduct}
+                onClick={() => void confirmDeleteProduct()}
+                className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-xs font-black text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+              >
+                {isDeletingProduct ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                <span>Delete</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

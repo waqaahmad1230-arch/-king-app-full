@@ -152,12 +152,22 @@ export default function App() {
   const [secretCodeInput, setSecretCodeInput] = useState('');
   const [secretError, setSecretError] = useState('');
 
+  const openSecretCodeModal = () => {
+    setSecretCodeInput('');
+    setSecretError('');
+    setIsSecretCodeModalOpen(true);
+  };
+
+  const closeSecretCodeModal = () => {
+    setIsSecretCodeModalOpen(false);
+    setSecretCodeInput('');
+    setSecretError('');
+  };
+
   const handleUnlockSecretAdmin = (e: React.FormEvent) => {
     e.preventDefault();
     if (secretCodeInput.trim() === '1234') {
-      setIsSecretCodeModalOpen(false);
-      setSecretCodeInput('');
-      setSecretError('');
+      closeSecretCodeModal();
       setIsSecretAdminOpen(true);
     } else {
       setSecretError('Wrong Code!');
@@ -256,7 +266,7 @@ export default function App() {
                 window.history.replaceState({}, '', '/');
               }
             }}
-            onOpenSecretAdminTrigger={() => setIsSecretCodeModalOpen(true)}
+            onOpenSecretAdminTrigger={openSecretCodeModal}
           />
         );
       case 'PRIVACY_POLICY':
@@ -360,7 +370,7 @@ export default function App() {
             setViewingProfileUserId(null);
             setIsProfileOpen(true);
           }}
-          onOpenSecretAdminTrigger={() => setIsSecretCodeModalOpen(true)}
+          onOpenSecretAdminTrigger={openSecretCodeModal}
         />
       )}
 
@@ -424,6 +434,11 @@ export default function App() {
           setIsProfileOpen(false);
           setViewingProfileUserId(null);
         }}
+        onOpenSecretAdminTrigger={() => {
+          setIsProfileOpen(false);
+          setViewingProfileUserId(null);
+          openSecretCodeModal();
+        }}
       />
 
       <AuthModal
@@ -432,13 +447,24 @@ export default function App() {
       />
 
       {isSecretCodeModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
-          <div className="w-full max-w-xs bg-[#0c1424] border border-amber-500/50 rounded-3xl p-5 shadow-2xl space-y-4 text-center">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="secret-admin-pin-title"
+          onClick={closeSecretCodeModal}
+          className="fixed inset-0 z-[140] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-xs bg-[#0c1424] border border-amber-500/50 rounded-3xl p-5 shadow-2xl space-y-4 text-center"
+          >
             <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 mx-auto text-xl">
               👑
             </div>
             <div>
-              <h3 className="text-sm font-black text-white">Enter KING Secret Code</h3>
+              <h3 id="secret-admin-pin-title" className="text-sm font-black text-white">
+                Enter KING Secret Code
+              </h3>
               <p className="text-[10px] text-slate-400 mt-0.5">Secret Admin Access</p>
             </div>
 
@@ -446,7 +472,10 @@ export default function App() {
               <input
                 type="password"
                 value={secretCodeInput}
-                onChange={(e) => setSecretCodeInput(e.target.value)}
+                onChange={(e) => {
+                  setSecretCodeInput(e.target.value);
+                  if (secretError) setSecretError('');
+                }}
                 placeholder="Enter Code (1234)"
                 maxLength={8}
                 className="w-full bg-[#040813] border border-gray-800 focus:border-amber-500 text-white text-center font-mono font-black text-lg py-2.5 rounded-xl focus:outline-none"
@@ -460,7 +489,7 @@ export default function App() {
               <div className="flex gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setIsSecretCodeModalOpen(false)}
+                  onClick={closeSecretCodeModal}
                   className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl cursor-pointer"
                 >
                   Cancel

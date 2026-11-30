@@ -618,6 +618,7 @@ export interface WhatsAppCheckoutResponse {
   reservationExpiresAt: string;
   whatsappMessage: string;
   whatsappUrl: string;
+  whatsappAppUrl?: string;
   idempotentReplay: boolean;
 }
 

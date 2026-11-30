@@ -27,8 +27,15 @@ import {
 } from 'lucide-react';
 import { Html5Qrcode } from 'html5-qrcode';
 import kingLogo from '../assets/king-logo.png';
-import { CatalogProduct } from '../types/catalog';
-import { subscribeCatalogProducts, orderOnWhatsApp, markCatalogAsSeen } from '../services/catalogService';
+import { CatalogProduct, SpecialOffer } from '../types/catalog';
+import {
+  subscribeCatalogProducts,
+  orderOnWhatsApp,
+  orderSpecialOfferOnWhatsApp,
+  markCatalogAsSeen,
+} from '../services/catalogService';
+import { subscribeSpecialOffers } from '../services/specialOffersService';
+import { resolveOfferProducts } from '../utils/specialOffers';
 import {
   trackMissionActivity,
   fetchKingWallet,
@@ -40,6 +47,8 @@ import {
 } from '../services/kingShopFrontendService';
 import { useAuth } from '../context/AuthContext';
 import KingShopRewardsSection from './KingShopRewardsSection';
+import KingSpecialOffersCarousel from './KingSpecialOffersCarousel';
+import SpecialOfferDetailsModal from './SpecialOfferDetailsModal';
 
 interface CatalogViewProps {
   onBackToHome?: () => void;
@@ -53,6 +62,11 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedProduct, setSelectedProduct] = useState<CatalogProduct | null>(null);
+  const [specialOffers, setSpecialOffers] = useState<SpecialOffer[]>([]);
+  const [isOffersLoading, setIsOffersLoading] = useState(true);
+  const [selectedOffer, setSelectedOffer] = useState<SpecialOffer | null>(null);
+  const [returnOfferAfterProduct, setReturnOfferAfterProduct] = useState<SpecialOffer | null>(null);
+  const [serverNowMs, setServerNowMs] = useState<number>(() => Date.now());
   const [rewardsRefreshTrigger, setRewardsRefreshTrigger] = useState(0);
 
   // Verified WhatsApp Checkout & Coupon State
@@ -124,6 +138,29 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
       setProducts(list);
       setIsLoading(false);
     });
+
+    return () => unsubscribe();
+  }, []);
+
+  // Subscribe to active special offers enforced by server time window
+  useEffect(() => {
+    setIsOffersLoading(true);
+    const unsubscribe = subscribeSpecialOffers(
+      false,
+      (list) => {
+        setSpecialOffers(list);
+        setSelectedOffer((current) =>
+          current ? list.find((o) => o.id === current.id) || null : null
+        );
+        setIsOffersLoading(false);
+      },
+      () => {
+        setIsOffersLoading(false);
+      },
+      (nowMs) => {
+        setServerNowMs(nowMs);
+      }
+    );
 
     return () => unsubscribe();
   }, []);
@@ -211,6 +248,17 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
       }
     };
   }, [photoPreviewUrl]);
+
+  useEffect(() => {
+    if (!isSearchModalOpen || typeof window === 'undefined') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        closeSearchModal();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isSearchModalOpen]);
 
   // Extract unique categories from products (excluding duplicates of 'All')
   const categories = Array.from(
@@ -382,8 +430,22 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
     return matchesSearch && matchesCategory;
   });
 
+  const handleSelectOffer = (offer: SpecialOffer) => {
+    setReturnOfferAfterProduct(null);
+    setSelectedOffer(offer);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleBackFromOffer = () => {
+    setSelectedOffer(null);
+    setReturnOfferAfterProduct(null);
+  };
+
   // When selecting a product, reset active media view and checkout state
   const handleSelectProduct = (product: CatalogProduct) => {
+    if (selectedOffer) {
+      setReturnOfferAfterProduct(selectedOffer);
+    }
     setSelectedProduct(product);
     setActiveMediaType('photo');
     setActiveMediaIndex(0);
@@ -402,11 +464,40 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
 
   const handleBackToListing = () => {
     setSelectedProduct(null);
+    if (returnOfferAfterProduct) {
+      setSelectedOffer(returnOfferAfterProduct);
+      setReturnOfferAfterProduct(null);
+    }
     setOrderQty(1);
     setCouponInput('');
     setAppliedQuote(null);
     setCouponError(null);
     setCheckoutIdempKey('');
+  };
+
+  const handleOrderOfferFromCard = (offer: SpecialOffer) => {
+    const { availableProducts } = resolveOfferProducts(offer.productIds, products, false);
+    if (availableProducts.length === 1) {
+      const single = availableProducts[0];
+      if (single.stock > 0) {
+        orderOnWhatsApp(single, undefined, 1);
+      } else {
+        handleSelectOffer(offer);
+      }
+      return;
+    }
+
+    if (availableProducts.length > 1) {
+      const hasAnyInStock = availableProducts.some((p) => p.stock > 0);
+      if (!hasAnyInStock) {
+        handleSelectOffer(offer);
+        return;
+      }
+      handleSelectOffer(offer);
+      return;
+    }
+
+    orderSpecialOfferOnWhatsApp(offer, { products: [], quantity: 1 });
   };
 
   const handleApplyCoupon = async (overrideCode?: string) => {
@@ -515,7 +606,7 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
       {/* STICKY TOP-0 CATALOG HEADER (Controlled internally by selectedProduct state) */}
       <header className="king-sticky-top-header sticky top-0 left-0 right-0 z-[100] bg-[#0A0A0A] h-[56px] flex items-center px-3 m-0 border-b border-amber-500/20 shadow-xl shadow-black/40">
         {selectedProduct ? (
-          /* Product Details Header: Single "← Back to Catalog" button calling setSelectedProduct(null) */
+          /* Product Details Header: Single "← Back" button returning to offer or catalog */
           <div className="flex flex-row items-center justify-between w-full gap-2">
             <div className="flex flex-row items-center gap-2 min-w-0 flex-1">
               <button
@@ -524,7 +615,7 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#141414] border border-[#D4AF37]/50 text-[#D4AF37] hover:text-white hover:border-[#D4AF37] text-xs font-bold shrink-0 cursor-pointer active:scale-95 transition"
               >
                 <ArrowLeft className="w-4 h-4 text-[#D4AF37]" />
-                <span>Back to Catalog</span>
+                <span>{returnOfferAfterProduct ? 'Back to Offer' : 'Back to Catalog'}</span>
               </button>
 
               <div
@@ -539,6 +630,39 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
 
               <span className="text-xs font-bold text-[#D4AF37] uppercase truncate">
                 KING SHOP
+              </span>
+            </div>
+
+            <span className="text-[10px] font-bold px-2 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center gap-1 shrink-0">
+              <ShieldCheck className="w-3 h-3 text-emerald-400" />
+              Verified Shop
+            </span>
+          </div>
+        ) : selectedOffer ? (
+          /* Special Offer Navigation Header: Back to Catalog (preserves filters & search) */
+          <div className="flex flex-row items-center justify-between w-full gap-2">
+            <div className="flex flex-row items-center gap-2 min-w-0 flex-1">
+              <button
+                type="button"
+                onClick={handleBackFromOffer}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#141414] border border-[#D4AF37]/50 text-[#D4AF37] hover:text-white hover:border-[#D4AF37] text-xs font-bold shrink-0 cursor-pointer active:scale-95 transition"
+              >
+                <ArrowLeft className="w-4 h-4 text-[#D4AF37]" />
+                <span>Back to Shop</span>
+              </button>
+
+              <div
+                onClick={handleCatalogLogoClick}
+                onTouchStart={handleCatalogLogoTouchStart}
+                onTouchEnd={handleCatalogLogoTouchEnd}
+                title="KING App"
+                className="w-8 h-8 rounded-full bg-black border-2 border-[#D4AF37] overflow-hidden shadow-[0_0_12px_rgba(212,175,55,0.4)] flex items-center justify-center shrink-0 select-none cursor-pointer active:scale-95 transition"
+              >
+                <img src={kingLogo} alt="KING Logo" className="w-full h-full object-cover" />
+              </div>
+
+              <span className="text-xs font-bold text-[#D4AF37] uppercase truncate">
+                SPECIAL OFFER
               </span>
             </div>
 
@@ -591,7 +715,7 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
       </header>
 
       {/* MAIN CATALOG CONTAINER */}
-      <div className={`flex-1 max-w-md mx-auto w-full px-3 space-y-4 ${selectedProduct ? 'py-3' : 'pt-0 pb-3'}`}>
+      <div className={`flex-1 max-w-md mx-auto w-full px-3 space-y-4 ${selectedProduct || selectedOffer ? 'py-3' : 'pt-0 pb-3'}`}>
         
         {/* PAGE 2: PRODUCT DETAILS VIEW */}
         {selectedProduct ? (
@@ -875,11 +999,13 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
                         <button
                           key={c.id}
                           type="button"
+                          disabled={isValidatingCoupon || isCheckingOut}
                           onClick={() => {
+                            if (isValidatingCoupon || isCheckingOut) return;
                             setCouponInput(c.code);
                             void handleApplyCoupon(c.code);
                           }}
-                          className={`px-2 py-1 rounded-lg border text-[10px] font-mono font-bold shrink-0 cursor-pointer transition ${
+                          className={`px-2 py-1 rounded-lg border text-[10px] font-mono font-bold shrink-0 cursor-pointer transition disabled:opacity-50 ${
                             appliedQuote?.coupon.code === c.code
                               ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
                               : 'bg-[#141414] border-slate-700 text-amber-300 hover:border-amber-400'
@@ -971,12 +1097,38 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
             </div>
 
           </div>
+        ) : selectedOffer ? (
+          /* PAGE 1B: INLINE SPECIAL OFFER VIEW + MORE SPECIAL OFFERS CAROUSEL */
+          <SpecialOfferDetailsModal
+            variant="section"
+            offer={selectedOffer}
+            products={products}
+            otherOffers={specialOffers.filter((item) => item.id !== selectedOffer.id)}
+            serverNowMs={serverNowMs}
+            onClose={handleBackFromOffer}
+            onSelectProduct={handleSelectProduct}
+            onSwitchOffer={handleSelectOffer}
+            onOrderOfferCard={handleOrderOfferFromCard}
+            onOrderProduct={(product, qty) => orderOnWhatsApp(product, undefined, qty)}
+            onOrderOffer={(offer, linkedProducts, qty) =>
+              orderSpecialOfferOnWhatsApp(offer, { products: linkedProducts, quantity: qty })
+            }
+          />
         ) : (
           /* PAGE 1: PRODUCT LISTING CATALOG VIEW */
           <div className="space-y-4 animate-in fade-in duration-200">
             
             {/* KING Shop Rewards & Wallet Hub */}
             <KingShopRewardsSection refreshTrigger={rewardsRefreshTrigger} />
+
+            {/* KING SPECIAL OFFERS Carousel directly below Rewards Hub */}
+            <KingSpecialOffersCarousel
+              offers={specialOffers}
+              isLoading={isOffersLoading}
+              nowMs={serverNowMs}
+              onSelectOffer={handleSelectOffer}
+              onOrderOffer={handleOrderOfferFromCard}
+            />
 
             {/* Sticky Category Filters Row + 42x42px Smart Search Icon Box right below 56px TopHeader */}
             <div className="sticky top-[56px] z-[90] -mx-3 px-3 py-2 mt-0 bg-[#0A0A0A]/95 backdrop-blur-md border-b border-neutral-900 space-y-2">
@@ -1080,8 +1232,16 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
                   return (
                     <div
                       key={product.id}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => handleSelectProduct(product)}
-                      className="bg-[#121212] border border-neutral-800 hover:border-amber-500/50 rounded-2xl overflow-hidden shadow-lg hover:shadow-amber-500/10 flex flex-col justify-between cursor-pointer transition-all active:scale-[0.98] group"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleSelectProduct(product);
+                        }
+                      }}
+                      className="bg-[#121212] border border-neutral-800 hover:border-amber-500/50 rounded-2xl overflow-hidden shadow-lg hover:shadow-amber-500/10 flex flex-col justify-between cursor-pointer transition-all active:scale-[0.98] group focus:outline-none focus:ring-2 focus:ring-amber-400/70"
                     >
                       {/* Image Preview Container */}
                       <div className="relative w-full aspect-square bg-slate-950 overflow-hidden">
@@ -1174,6 +1334,9 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
       {/* SMART SCANNER SEARCH TOP DROPDOWN (Anchored right below header + category bar) */}
       {isSearchModalOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="smart-search-modal-title"
           onClick={closeSearchModal}
           className="fixed inset-0 z-[110] bg-black/60 backdrop-blur-[2px] animate-in fade-in duration-150"
         >
@@ -1188,7 +1351,7 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
                   <Scan className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-black text-white">Smart Product Search</h3>
+                  <h3 id="smart-search-modal-title" className="text-sm font-black text-white">Smart Product Search</h3>
                   <p className="text-[10px] text-slate-400">Search by text, QR code, or product photo</p>
                 </div>
               </div>
@@ -1380,7 +1543,6 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
           </div>
         </div>
       )}
-
     </div>
   );
 }

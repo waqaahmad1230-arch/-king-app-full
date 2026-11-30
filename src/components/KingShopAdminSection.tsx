@@ -17,6 +17,7 @@ import {
   XCircle,
   Sparkles,
   ShieldAlert,
+  RotateCcw,
 } from 'lucide-react';
 import {
   fetchKingShopAdminOverview,
@@ -25,6 +26,7 @@ import {
   verifyAdminOrder,
   adjustAdminUserWallet,
   overrideAdminUserVip,
+  type KingShopAdminOverview,
   type KingShopAdminSettingsPayload,
   type KingShopCoupon,
   type KingShopTransaction,
@@ -34,25 +36,137 @@ import {
   type VipTierId,
 } from '../services/kingShopFrontendService';
 
+export type KingShopAdminTab = 'settings' | 'orders' | 'vip' | 'wallet' | 'coupons' | 'audit';
+export type RewardsSettingsSubTab =
+  | 'welcome'
+  | 'streak'
+  | 'limits'
+  | 'redeem'
+  | 'games'
+  | 'missions'
+  | 'achievements'
+  | 'vip';
+
+export const REWARD_VALIDATION_LIMITS = {
+  graceDays: { min: 0, max: 3 },
+  globalDailyEarnCap: { min: 25, max: 5000 },
+  sourceDailyCaps: {
+    checkin: { min: 10, max: 2000 },
+    game: { min: 10, max: 2000 },
+    mission: { min: 10, max: 2000 },
+    achievement: { min: 10, max: 3000 },
+  },
+  descriptionMaxLength: 140,
+} as const;
+
+function stableValueEqual(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== typeof b || a === null || b === null) return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+    return a.every((item, idx) => stableValueEqual(item, b[idx]));
+  }
+  if (typeof a === 'object' && typeof b === 'object') {
+    const objA = a as Record<string, unknown>;
+    const objB = b as Record<string, unknown>;
+    const keysA = Object.keys(objA).filter((k) => objA[k] !== undefined);
+    const keysB = Object.keys(objB).filter((k) => objB[k] !== undefined);
+    if (keysA.length !== keysB.length) return false;
+    return keysA.every((key) => Object.prototype.hasOwnProperty.call(objB, key) && stableValueEqual(objA[key], objB[key]));
+  }
+  return false;
+}
+
+export function hasUnsavedRewardSettingsChanges(
+  settings: KingShopAdminSettingsPayload | null,
+  savedSnapshot: KingShopAdminSettingsPayload | null,
+  streakScheduleDraft: string
+): boolean {
+  if (!settings || !savedSnapshot) return false;
+  const savedScheduleDraft = (
+    savedSnapshot.streakConfig?.schedule || [20, 25, 35, 40, 50, 60, 100]
+  ).join(', ');
+  if (streakScheduleDraft.trim() !== savedScheduleDraft.trim()) {
+    return true;
+  }
+  return !stableValueEqual(settings, savedSnapshot);
+}
+
+export interface KingShopSettingsActionsHandle {
+  saveSettings: () => Promise<boolean>;
+  discardChanges: () => void;
+}
+
 interface KingShopAdminSectionProps {
   isSuperAdminAuthed: boolean;
   showToast: (msg: string) => void;
+  allowedTabs?: KingShopAdminTab[];
+  initialTab?: KingShopAdminTab;
+  controlledTab?: KingShopAdminTab;
+  hideTabBar?: boolean;
+  hideHeader?: boolean;
+  rewardsSubTabsMode?: boolean;
+  sharedOverview?: KingShopAdminOverview | null;
+  onSharedOverviewChange?: (overview: KingShopAdminOverview) => void;
+  onDirtyChange?: (isDirty: boolean) => void;
+  actionsRef?: React.MutableRefObject<KingShopSettingsActionsHandle | null>;
 }
 
-export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShopAdminSectionProps) {
-  const [activeTab, setActiveTab] = useState<'settings' | 'orders' | 'vip' | 'wallet' | 'coupons' | 'audit'>('settings');
+export function KingShopAdminSection({
+  isSuperAdminAuthed,
+  showToast,
+  allowedTabs,
+  initialTab,
+  controlledTab,
+  hideTabBar = false,
+  hideHeader = false,
+  rewardsSubTabsMode = false,
+  sharedOverview,
+  onSharedOverviewChange,
+  onDirtyChange,
+  actionsRef,
+}: KingShopAdminSectionProps) {
+  const effectiveAllowedTabs: KingShopAdminTab[] =
+    allowedTabs && allowedTabs.length > 0
+      ? allowedTabs
+      : ['settings', 'orders', 'vip', 'wallet', 'coupons', 'audit'];
+  const defaultTab: KingShopAdminTab =
+    controlledTab ||
+    (initialTab && effectiveAllowedTabs.includes(initialTab) ? initialTab : effectiveAllowedTabs[0]);
+
+  const [internalActiveTab, setInternalActiveTab] = useState<KingShopAdminTab>(defaultTab);
+  const activeTab = controlledTab ?? internalActiveTab;
+  const setActiveTab = (tab: KingShopAdminTab) => {
+    setInternalActiveTab(tab);
+  };
+  const [rewardsSubTab, setRewardsSubTab] = useState<RewardsSettingsSubTab>('welcome');
+
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [settings, setSettings] = useState<KingShopAdminSettingsPayload | null>(null);
-  const [transactions, setTransactions] = useState<KingShopTransaction[]>([]);
-  const [coupons, setCoupons] = useState<KingShopCoupon[]>([]);
-  const [orders, setOrders] = useState<KingShopOrderSummary[]>([]);
-  const [vipProfiles, setVipProfiles] = useState<KingShopAdminVipProfileSummary[]>([]);
-  const [auditLogs, setAuditLogs] = useState<KingShopAdminAuditEntry[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [settings, setSettings] = useState<KingShopAdminSettingsPayload | null>(
+    sharedOverview?.settings ?? null
+  );
+  const [savedSettingsSnapshot, setSavedSettingsSnapshot] = useState<KingShopAdminSettingsPayload | null>(
+    sharedOverview?.settings ?? null
+  );
+  const [streakScheduleDraft, setStreakScheduleDraft] = useState<string>(
+    (sharedOverview?.settings?.streakConfig?.schedule || [20, 25, 35, 40, 50, 60, 100]).join(', ')
+  );
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [transactions, setTransactions] = useState<KingShopTransaction[]>(sharedOverview?.transactions || []);
+  const [coupons, setCoupons] = useState<KingShopCoupon[]>(sharedOverview?.coupons || []);
+  const [orders, setOrders] = useState<KingShopOrderSummary[]>(sharedOverview?.orders || []);
+  const [vipProfiles, setVipProfiles] = useState<KingShopAdminVipProfileSummary[]>(
+    sharedOverview?.vipProfiles || []
+  );
+  const [auditLogs, setAuditLogs] = useState<KingShopAdminAuditEntry[]>(sharedOverview?.auditLogs || []);
 
   // Filters & State for Sub-sections
   const [couponFilter, setCouponFilter] = useState<'all' | 'active' | 'reserved' | 'used' | 'expired'>('all');
-  const [orderFilter, setOrderFilter] = useState<'all' | 'pending_whatsapp' | 'confirmed' | 'cancelled' | 'refunded'>('all');
+  const [orderFilter, setOrderFilter] = useState<
+    'all' | 'pending_whatsapp' | 'confirmed' | 'cancelled' | 'refunded' | 'reservation_expired'
+  >('all');
   const [updatingCouponId, setUpdatingCouponId] = useState<string | null>(null);
 
   // Order action state
@@ -73,46 +187,213 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
   const [walletAdjustIncludeWeekly, setWalletAdjustIncludeWeekly] = useState(false);
   const [walletAdjustSubmitting, setWalletAdjustSubmitting] = useState(false);
 
+  // Shared In-App Confirmation Modal State
+  const [pendingConfirm, setPendingConfirm] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    tone: 'emerald' | 'rose' | 'purple' | 'amber';
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const applyOverviewData = useCallback((data: KingShopAdminOverview) => {
+    setSettings(data.settings);
+    setSavedSettingsSnapshot(data.settings);
+    setStreakScheduleDraft(
+      (data.settings?.streakConfig?.schedule || [20, 25, 35, 40, 50, 60, 100]).join(', ')
+    );
+    setSettingsError(null);
+    setTransactions(data.transactions || []);
+    setCoupons(data.coupons || []);
+    setOrders(data.orders || []);
+    setVipProfiles(data.vipProfiles || []);
+    setAuditLogs(data.auditLogs || []);
+  }, []);
+
   const loadOverview = useCallback(async () => {
     if (!isSuperAdminAuthed) return;
     setLoading(true);
+    setLoadError(null);
     try {
       const data = await fetchKingShopAdminOverview();
-      setSettings(data.settings);
-      setTransactions(data.transactions || []);
-      setCoupons(data.coupons || []);
-      setOrders(data.orders || []);
-      setVipProfiles(data.vipProfiles || []);
-      setAuditLogs(data.auditLogs || []);
+      applyOverviewData(data);
+      onSharedOverviewChange?.(data);
     } catch (err: any) {
-      showToast(err?.message || 'Failed to load KING Shop Rewards admin data.');
+      const msg = err?.message || 'Failed to load KING Shop Rewards admin data.';
+      setLoadError(msg);
+      showToast(msg);
     } finally {
       setLoading(false);
     }
-  }, [isSuperAdminAuthed, showToast]);
+  }, [applyOverviewData, isSuperAdminAuthed, onSharedOverviewChange, showToast]);
 
   useEffect(() => {
-    if (isSuperAdminAuthed) {
+    if (sharedOverview) {
+      applyOverviewData(sharedOverview);
+    }
+  }, [applyOverviewData, sharedOverview]);
+
+  useEffect(() => {
+    if (isSuperAdminAuthed && !sharedOverview) {
       void loadOverview();
     }
-  }, [isSuperAdminAuthed, loadOverview]);
+  }, [isSuperAdminAuthed, loadOverview, sharedOverview]);
 
-  const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!settings || saving) return;
+  const isSettingsDirty = hasUnsavedRewardSettingsChanges(
+    settings,
+    savedSettingsSnapshot,
+    streakScheduleDraft
+  );
+
+  useEffect(() => {
+    onDirtyChange?.(isSettingsDirty);
+  }, [isSettingsDirty, onDirtyChange]);
+
+  useEffect(() => {
+    return () => {
+      onDirtyChange?.(false);
+    };
+  }, [onDirtyChange]);
+
+  const handleDiscardSettings = useCallback(() => {
+    if (!savedSettingsSnapshot) return;
+    setSettings(savedSettingsSnapshot);
+    setStreakScheduleDraft(
+      (savedSettingsSnapshot.streakConfig?.schedule || [20, 25, 35, 40, 50, 60, 100]).join(', ')
+    );
+    setSettingsError(null);
+    showToast('Unsaved reward setting changes discarded.');
+  }, [savedSettingsSnapshot, showToast]);
+
+  const performSaveSettings = useCallback(async (): Promise<boolean> => {
+    if (!settings || saving) return false;
+
+    const parsedSchedule = streakScheduleDraft
+      .split(',')
+      .map((v) => Number(v.trim()))
+      .filter((v) => v !== 0 && !Number.isNaN(v));
+    if (
+      parsedSchedule.length !== 7 ||
+      parsedSchedule.some((v) => !Number.isInteger(v) || v < 1 || v > 1000)
+    ) {
+      const errMsg = '7-Day Streak Schedule must contain exactly 7 whole numbers between 1 and 1000.';
+      setSettingsError(errMsg);
+      showToast(errMsg);
+      return false;
+    }
+
+    const graceDaysVal = settings.streakConfig?.graceDays ?? 0;
+    if (
+      !Number.isInteger(graceDaysVal) ||
+      graceDaysVal < REWARD_VALIDATION_LIMITS.graceDays.min ||
+      graceDaysVal > REWARD_VALIDATION_LIMITS.graceDays.max
+    ) {
+      const errMsg = `Grace Days must be a whole number between ${REWARD_VALIDATION_LIMITS.graceDays.min} and ${REWARD_VALIDATION_LIMITS.graceDays.max}.`;
+      setSettingsError(errMsg);
+      showToast(errMsg);
+      return false;
+    }
+
+    const globalCapVal = settings.economyConfig?.globalDailyEarnCap ?? 600;
+    if (
+      !Number.isInteger(globalCapVal) ||
+      globalCapVal < REWARD_VALIDATION_LIMITS.globalDailyEarnCap.min ||
+      globalCapVal > REWARD_VALIDATION_LIMITS.globalDailyEarnCap.max
+    ) {
+      const errMsg = `Global Daily Earn Cap must be a whole number between ${REWARD_VALIDATION_LIMITS.globalDailyEarnCap.min} and ${REWARD_VALIDATION_LIMITS.globalDailyEarnCap.max}.`;
+      setSettingsError(errMsg);
+      showToast(errMsg);
+      return false;
+    }
+
+    const sourceCaps = settings.economyConfig?.sourceDailyCaps;
+    if (sourceCaps) {
+      const checks: Array<[keyof typeof REWARD_VALIDATION_LIMITS.sourceDailyCaps, string, number]> = [
+        ['checkin', 'Check-in Cap', sourceCaps.checkin],
+        ['game', 'Arcade Games Cap', sourceCaps.game],
+        ['mission', 'Missions Cap', sourceCaps.mission],
+        ['achievement', 'Achievements Cap', sourceCaps.achievement],
+      ];
+      for (const [key, label, value] of checks) {
+        const bounds = REWARD_VALIDATION_LIMITS.sourceDailyCaps[key];
+        if (!Number.isInteger(value) || value < bounds.min || value > bounds.max) {
+          const errMsg = `${label} must be a whole number between ${bounds.min} and ${bounds.max}.`;
+          setSettingsError(errMsg);
+          showToast(errMsg);
+          return false;
+        }
+      }
+    }
+
+    const tiers = settings.vipConfig?.tiers;
+    if (tiers) {
+      const order: VipTierId[] = ['silver', 'gold', 'platinum', 'diamond'];
+      for (let i = 1; i < order.length; i++) {
+        if (tiers[order[i]].minSpend < tiers[order[i - 1]].minSpend) {
+          const errMsg = `VIP tier minSpend must be ascending (${tiers[order[i - 1]].label} <= ${tiers[order[i]].label}).`;
+          setSettingsError(errMsg);
+          showToast(errMsg);
+          return false;
+        }
+      }
+    }
+
+    setSettingsError(null);
     setSaving(true);
     try {
-      const res = await updateKingShopAdminSettings(settings);
+      const payload: KingShopAdminSettingsPayload = {
+        ...settings,
+        streakConfig: {
+          ...settings.streakConfig,
+          schedule: parsedSchedule,
+        },
+      };
+      const res = await updateKingShopAdminSettings(payload);
       setSettings(res.settings);
+      setSavedSettingsSnapshot(res.settings);
+      setStreakScheduleDraft(
+        (res.settings?.streakConfig?.schedule || parsedSchedule).join(', ')
+      );
+      if (sharedOverview) {
+        onSharedOverviewChange?.({ ...sharedOverview, settings: res.settings });
+      }
       showToast('KING Shop reward settings saved successfully!');
+      return true;
     } catch (err: any) {
-      showToast(err?.message || 'Failed to save reward settings.');
+      const msg = err?.message || 'Failed to save reward settings.';
+      setSettingsError(msg);
+      showToast(msg);
+      return false;
     } finally {
       setSaving(false);
     }
+  }, [
+    onSharedOverviewChange,
+    saving,
+    settings,
+    sharedOverview,
+    showToast,
+    streakScheduleDraft,
+  ]);
+
+  useEffect(() => {
+    if (!actionsRef) return;
+    actionsRef.current = {
+      saveSettings: performSaveSettings,
+      discardChanges: handleDiscardSettings,
+    };
+    return () => {
+      actionsRef.current = null;
+    };
+  }, [actionsRef, handleDiscardSettings, performSaveSettings]);
+
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await performSaveSettings();
   };
 
-  const handleCouponStatusChange = async (
+  const executeCouponStatusChange = async (
     couponId: string,
     nextStatus: 'active' | 'used' | 'revoked',
     orderRef?: string
@@ -129,7 +410,25 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
     }
   };
 
-  const handleOrderVerification = async (
+  const requestCouponStatusChange = (
+    coupon: KingShopCoupon,
+    nextStatus: 'active' | 'used' | 'revoked'
+  ) => {
+    setPendingConfirm({
+      title: `Change Coupon ${coupon.code} to "${nextStatus.toUpperCase()}"?`,
+      message:
+        nextStatus === 'revoked'
+          ? 'Revoking this voucher immediately blocks the customer from redeeming it at checkout.'
+          : nextStatus === 'used'
+            ? 'Marking this voucher used closes any pending reservation and prevents reuse.'
+            : 'Restoring this voucher to active allows the customer to apply it again.',
+      confirmLabel: `Mark ${nextStatus}`,
+      tone: nextStatus === 'revoked' ? 'rose' : nextStatus === 'used' ? 'amber' : 'emerald',
+      onConfirm: () => executeCouponStatusChange(coupon.id, nextStatus, coupon.reservedOrderRef || undefined),
+    });
+  };
+
+  const executeOrderVerification = async (
     orderRef: string,
     action: 'confirm_paid' | 'cancel' | 'refund'
   ) => {
@@ -152,12 +451,50 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
     }
   };
 
-  const handleVipOverrideSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!vipOverrideUid.trim() || vipOverrideReason.trim().length < 3) {
-      showToast('Please provide target UID and a reason with at least 3 characters.');
-      return;
+  const requestOrderVerification = (
+    order: KingShopOrderSummary,
+    action: 'confirm_paid' | 'cancel' | 'refund'
+  ) => {
+    const rawRefund = orderRefundAmount[order.orderRef];
+    if (action === 'refund' && typeof rawRefund === 'number') {
+      if (
+        !Number.isFinite(rawRefund) ||
+        !Number.isInteger(rawRefund) ||
+        rawRefund < 0 ||
+        rawRefund > order.finalTotal ||
+        (order.finalTotal > 0 && rawRefund <= 0)
+      ) {
+        showToast(
+          order.finalTotal === 0
+            ? 'Refund amount must be Rs. 0 for a Rs. 0 voucher-covered order.'
+            : `Enter a whole refund amount between Rs. 1 and Rs. ${order.finalTotal.toLocaleString()}.`
+        );
+        return;
+      }
     }
+
+    const effectiveRefund = typeof rawRefund === 'number' ? rawRefund : order.finalTotal;
+    setPendingConfirm({
+      title:
+        action === 'confirm_paid'
+          ? `Confirm Payment for ${order.orderRef}?`
+          : action === 'cancel'
+            ? `Cancel Order ${order.orderRef}?`
+            : `Process Refund for ${order.orderRef}?`,
+      message:
+        action === 'confirm_paid'
+          ? `This marks Rs. ${order.finalTotal.toLocaleString()} as paid and adds verified spend toward the customer's VIP tier.`
+          : action === 'cancel'
+            ? 'This cancels the pending order and releases any reserved coupon hold.'
+            : `This refunds Rs. ${effectiveRefund.toLocaleString()} and deducts verified VIP spend if previously counted.`,
+      confirmLabel:
+        action === 'confirm_paid' ? 'Confirm Paid' : action === 'cancel' ? 'Cancel Order' : 'Process Refund',
+      tone: action === 'confirm_paid' ? 'emerald' : action === 'cancel' ? 'rose' : 'purple',
+      onConfirm: () => executeOrderVerification(order.orderRef, action),
+    });
+  };
+
+  const executeVipOverride = async () => {
     setVipOverrideSubmitting(true);
     try {
       await overrideAdminUserVip({
@@ -176,16 +513,22 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
     }
   };
 
-  const handleWalletAdjustSubmit = async (e: React.FormEvent) => {
+  const handleVipOverrideSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!walletAdjustUid.trim() || walletAdjustReason.trim().length < 3) {
-      showToast('Please provide target UID and an audit reason (min 3 chars).');
+    if (!vipOverrideUid.trim() || vipOverrideReason.trim().length < 3) {
+      showToast('Please provide target UID and a reason with at least 3 characters.');
       return;
     }
-    if (walletAdjustAmount === 0 || isNaN(walletAdjustAmount)) {
-      showToast('Adjustment amount must not be zero.');
-      return;
-    }
+    setPendingConfirm({
+      title: `Override VIP Tier to "${vipOverrideTier.toUpperCase()}"?`,
+      message: `Target UID: ${vipOverrideUid.trim()}. Audit reason: "${vipOverrideReason.trim()}".`,
+      confirmLabel: 'Apply Override',
+      tone: 'amber',
+      onConfirm: executeVipOverride,
+    });
+  };
+
+  const executeWalletAdjust = async () => {
     setWalletAdjustSubmitting(true);
     try {
       const res = await adjustAdminUserWallet({
@@ -205,6 +548,25 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
     }
   };
 
+  const handleWalletAdjustSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!walletAdjustUid.trim() || walletAdjustReason.trim().length < 3) {
+      showToast('Please provide target UID and an audit reason (min 3 chars).');
+      return;
+    }
+    if (walletAdjustAmount === 0 || Number.isNaN(walletAdjustAmount) || !Number.isInteger(walletAdjustAmount)) {
+      showToast('Adjustment amount must be a non-zero whole number.');
+      return;
+    }
+    setPendingConfirm({
+      title: `${walletAdjustAmount >= 0 ? 'Credit' : 'Debit'} ${Math.abs(walletAdjustAmount).toLocaleString()} Coins?`,
+      message: `Target UID: ${walletAdjustUid.trim()}. Audit reason: "${walletAdjustReason.trim()}".`,
+      confirmLabel: walletAdjustAmount >= 0 ? 'Credit Coins' : 'Debit Coins',
+      tone: walletAdjustAmount >= 0 ? 'emerald' : 'rose',
+      onConfirm: executeWalletAdjust,
+    });
+  };
+
   const filteredCoupons = coupons.filter((c) =>
     couponFilter === 'all' ? true : c.status === couponFilter
   );
@@ -214,33 +576,35 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
   );
 
   return (
-    <div className="pt-4 mt-4 border-t border-slate-800 space-y-3">
+    <div className={`${hideHeader ? 'space-y-3' : 'pt-4 mt-4 border-t border-slate-800 space-y-3'}`}>
       {/* Admin Header */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400">
-            <Coins className="w-4 h-4" />
+      {!hideHeader && (
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400">
+              <Coins className="w-4 h-4" />
+            </div>
+            <div>
+              <h4 className="text-xs font-black text-amber-300 uppercase tracking-wider">
+                KING Coins &amp; Rewards Controls
+              </h4>
+              <p className="text-[10px] text-slate-400">
+                Economy Caps, Streak, Arcade, Orders, VIP &amp; Security Audits
+              </p>
+            </div>
           </div>
-          <div>
-            <h4 className="text-xs font-black text-amber-300 uppercase tracking-wider">
-              KING Coins &amp; Rewards Controls
-            </h4>
-            <p className="text-[10px] text-slate-400">
-              Economy Caps, Streak, Arcade, Orders, VIP &amp; Security Audits
-            </p>
-          </div>
-        </div>
 
-        <button
-          type="button"
-          disabled={!isSuperAdminAuthed || loading}
-          onClick={() => void loadOverview()}
-          className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Refresh
-        </button>
-      </div>
+          <button
+            type="button"
+            disabled={!isSuperAdminAuthed || loading}
+            onClick={() => void loadOverview()}
+            className="px-2.5 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-amber-300 text-[11px] font-bold flex items-center gap-1 cursor-pointer disabled:opacity-40"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+      )}
 
       {!isSuperAdminAuthed ? (
         <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] text-slate-400 flex items-center gap-2">
@@ -250,66 +614,91 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
       ) : (
         <>
           {/* Admin Sub-tabs Navigation */}
-          <div className="grid grid-cols-6 gap-1 bg-[#050a14] p-1 rounded-xl border border-slate-800 text-center">
-            <button
-              type="button"
-              onClick={() => setActiveTab('settings')}
-              className={`py-1.5 px-1 rounded-lg text-[10px] font-black cursor-pointer transition truncate ${
-                activeTab === 'settings' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Settings
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('orders')}
-              className={`py-1.5 px-1 rounded-lg text-[10px] font-black cursor-pointer transition truncate ${
-                activeTab === 'orders' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Orders ({orders.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('vip')}
-              className={`py-1.5 px-1 rounded-lg text-[10px] font-black cursor-pointer transition truncate ${
-                activeTab === 'vip' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              VIP Loyalty
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('wallet')}
-              className={`py-1.5 px-1 rounded-lg text-[10px] font-black cursor-pointer transition truncate ${
-                activeTab === 'wallet' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Wallet Adj
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('coupons')}
-              className={`py-1.5 px-1 rounded-lg text-[10px] font-black cursor-pointer transition truncate ${
-                activeTab === 'coupons' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Coupons ({coupons.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('audit')}
-              className={`py-1.5 px-1 rounded-lg text-[10px] font-black cursor-pointer transition truncate ${
-                activeTab === 'audit' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              Audit &amp; Logs
-            </button>
-          </div>
+          {!hideTabBar && effectiveAllowedTabs.length > 1 && (
+            <div className="flex items-center gap-1.5 overflow-x-auto bg-[#050a14] p-1 rounded-xl border border-slate-800 scrollbar-none">
+              {effectiveAllowedTabs.includes('settings') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('settings')}
+                  className={`py-1.5 px-3 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
+                    activeTab === 'settings' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Settings
+                </button>
+              )}
+              {effectiveAllowedTabs.includes('orders') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('orders')}
+                  className={`py-1.5 px-3 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
+                    activeTab === 'orders' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Orders ({orders.length})
+                </button>
+              )}
+              {effectiveAllowedTabs.includes('vip') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('vip')}
+                  className={`py-1.5 px-3 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
+                    activeTab === 'vip' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  VIP Loyalty
+                </button>
+              )}
+              {effectiveAllowedTabs.includes('wallet') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('wallet')}
+                  className={`py-1.5 px-3 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
+                    activeTab === 'wallet' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Wallet Adj
+                </button>
+              )}
+              {effectiveAllowedTabs.includes('coupons') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('coupons')}
+                  className={`py-1.5 px-3 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
+                    activeTab === 'coupons' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Coupons ({coupons.length})
+                </button>
+              )}
+              {effectiveAllowedTabs.includes('audit') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('audit')}
+                  className={`py-1.5 px-3 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
+                    activeTab === 'audit' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Audit &amp; Logs
+                </button>
+              )}
+            </div>
+          )}
 
           {loading && !settings ? (
             <div className="py-6 text-center">
               <Loader2 className="w-5 h-5 animate-spin text-amber-400 mx-auto" />
+            </div>
+          ) : loadError && !settings ? (
+            <div className="p-4 rounded-xl bg-rose-950/30 border border-rose-500/40 text-center space-y-2">
+              <p className="text-xs font-bold text-rose-300">{loadError}</p>
+              <button
+                type="button"
+                onClick={() => void loadOverview()}
+                className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-[11px] font-black cursor-pointer"
+              >
+                Retry Loading Admin Data
+              </button>
             </div>
           ) : null}
 
@@ -318,7 +707,38 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
           {/* ==================================================================== */}
           {activeTab === 'settings' && settings && (
             <form onSubmit={handleSaveSettings} className="space-y-3">
+              {rewardsSubTabsMode && (
+                <div className="flex items-center gap-1.5 overflow-x-auto bg-[#050a14] p-1 rounded-xl border border-slate-800 scrollbar-none">
+                  {(
+                    [
+                      { id: 'welcome', label: 'Welcome & Daily' },
+                      { id: 'streak', label: 'Streak Rewards' },
+                      { id: 'limits', label: 'Coin Limits' },
+                      { id: 'redeem', label: 'Redeem Catalog' },
+                      { id: 'games', label: 'Mini-Games' },
+                      { id: 'missions', label: 'Missions' },
+                      { id: 'achievements', label: 'Achievements' },
+                      { id: 'vip', label: 'VIP Rules' },
+                    ] as const
+                  ).map((st) => (
+                    <button
+                      key={st.id}
+                      type="button"
+                      onClick={() => setRewardsSubTab(st.id)}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition whitespace-nowrap shrink-0 cursor-pointer ${
+                        rewardsSubTab === st.id
+                          ? 'bg-blue-600 text-white shadow-sm'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {st.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {/* Program Master Status */}
+              {(!rewardsSubTabsMode || rewardsSubTab === 'welcome') && (
               <div className="p-3 rounded-xl bg-[#050a14] border border-slate-800 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-black text-white">Rewards Program Master Status</span>
@@ -364,27 +784,30 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                   </div>
                 </div>
               </div>
+              )}
 
               {/* Economy & Anti-Inflation Daily Caps */}
+              {(!rewardsSubTabsMode || rewardsSubTab === 'limits') && (
               <div className="p-3 rounded-xl bg-[#050a14] border border-slate-800 space-y-2.5">
                 <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
                   <Coins className="w-3.5 h-3.5" /> Economy &amp; Anti-Inflation Daily Caps
                 </div>
                 <div>
                   <label className="text-[10px] font-bold text-slate-400">
-                    Global Daily Earn Cap (Total coins any user can earn/day)
+                    Global Daily Earn Cap (25–5000 coins/day)
                   </label>
                   <input
                     type="number"
-                    min={100}
-                    max={5000}
+                    min={REWARD_VALIDATION_LIMITS.globalDailyEarnCap.min}
+                    max={REWARD_VALIDATION_LIMITS.globalDailyEarnCap.max}
                     value={settings.economyConfig?.globalDailyEarnCap ?? 700}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const parsed = Number(e.target.value);
                       setSettings({
                         ...settings,
                         economyConfig: {
                           ...settings.economyConfig,
-                          globalDailyEarnCap: Number(e.target.value) || 700,
+                          globalDailyEarnCap: Number.isFinite(parsed) ? Math.round(parsed) : 0,
                           sourceDailyCaps: settings.economyConfig?.sourceDailyCaps || {
                             checkin: 150,
                             game: 400,
@@ -392,105 +815,111 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                             achievement: 500,
                           },
                         },
-                      })
-                    }
+                      });
+                    }}
                     className="w-full mt-0.5 bg-[#091122] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-amber-300 font-bold"
                   />
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 text-xs">
                   <div>
-                    <label className="text-[10px] text-slate-400">Check-in Cap</label>
+                    <label className="text-[10px] text-slate-400">Check-in Cap (10–2000)</label>
                     <input
                       type="number"
-                      min={10}
-                      max={500}
+                      min={REWARD_VALIDATION_LIMITS.sourceDailyCaps.checkin.min}
+                      max={REWARD_VALIDATION_LIMITS.sourceDailyCaps.checkin.max}
                       value={settings.economyConfig?.sourceDailyCaps?.checkin ?? 150}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const parsed = Number(e.target.value);
                         setSettings({
                           ...settings,
                           economyConfig: {
                             ...settings.economyConfig,
                             sourceDailyCaps: {
                               ...settings.economyConfig.sourceDailyCaps,
-                              checkin: Number(e.target.value) || 150,
+                              checkin: Number.isFinite(parsed) ? Math.round(parsed) : 0,
                             },
                           },
-                        })
-                      }
+                        });
+                      }}
                       className="w-full bg-[#091122] border border-slate-700 rounded-lg px-2 py-1 text-xs text-white"
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-400">Arcade Games Cap</label>
+                    <label className="text-[10px] text-slate-400">Arcade Games Cap (10–2000)</label>
                     <input
                       type="number"
-                      min={50}
-                      max={1000}
+                      min={REWARD_VALIDATION_LIMITS.sourceDailyCaps.game.min}
+                      max={REWARD_VALIDATION_LIMITS.sourceDailyCaps.game.max}
                       value={settings.economyConfig?.sourceDailyCaps?.game ?? 400}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const parsed = Number(e.target.value);
                         setSettings({
                           ...settings,
                           economyConfig: {
                             ...settings.economyConfig,
                             sourceDailyCaps: {
                               ...settings.economyConfig.sourceDailyCaps,
-                              game: Number(e.target.value) || 400,
+                              game: Number.isFinite(parsed) ? Math.round(parsed) : 0,
                             },
                           },
-                        })
-                      }
+                        });
+                      }}
                       className="w-full bg-[#091122] border border-slate-700 rounded-lg px-2 py-1 text-xs text-white"
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-400">Missions Cap</label>
+                    <label className="text-[10px] text-slate-400">Missions Cap (10–2000)</label>
                     <input
                       type="number"
-                      min={50}
-                      max={1000}
+                      min={REWARD_VALIDATION_LIMITS.sourceDailyCaps.mission.min}
+                      max={REWARD_VALIDATION_LIMITS.sourceDailyCaps.mission.max}
                       value={settings.economyConfig?.sourceDailyCaps?.mission ?? 200}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const parsed = Number(e.target.value);
                         setSettings({
                           ...settings,
                           economyConfig: {
                             ...settings.economyConfig,
                             sourceDailyCaps: {
                               ...settings.economyConfig.sourceDailyCaps,
-                              mission: Number(e.target.value) || 200,
+                              mission: Number.isFinite(parsed) ? Math.round(parsed) : 0,
                             },
                           },
-                        })
-                      }
+                        });
+                      }}
                       className="w-full bg-[#091122] border border-slate-700 rounded-lg px-2 py-1 text-xs text-white"
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-400">Achievements Cap</label>
+                    <label className="text-[10px] text-slate-400">Achievements Cap (10–3000)</label>
                     <input
                       type="number"
-                      min={100}
-                      max={2000}
+                      min={REWARD_VALIDATION_LIMITS.sourceDailyCaps.achievement.min}
+                      max={REWARD_VALIDATION_LIMITS.sourceDailyCaps.achievement.max}
                       value={settings.economyConfig?.sourceDailyCaps?.achievement ?? 500}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const parsed = Number(e.target.value);
                         setSettings({
                           ...settings,
                           economyConfig: {
                             ...settings.economyConfig,
                             sourceDailyCaps: {
                               ...settings.economyConfig.sourceDailyCaps,
-                              achievement: Number(e.target.value) || 500,
+                              achievement: Number.isFinite(parsed) ? Math.round(parsed) : 0,
                             },
                           },
-                        })
-                      }
+                        });
+                      }}
                       className="w-full bg-[#091122] border border-slate-700 rounded-lg px-2 py-1 text-xs text-white"
                     />
                   </div>
                 </div>
               </div>
+              )}
 
               {/* Streak Configuration */}
+              {(!rewardsSubTabsMode || rewardsSubTab === 'streak') && (
               <div className="p-3 rounded-xl bg-[#050a14] border border-slate-800 space-y-2.5">
                 <div className="text-xs font-black text-amber-300 flex items-center justify-between">
                   <span className="flex items-center gap-1.5">
@@ -552,21 +981,27 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                     />
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-400">Grace Days</label>
+                    <label className="text-[10px] text-slate-400">Grace Days (0–3)</label>
                     <input
                       type="number"
-                      min={0}
-                      max={7}
+                      min={REWARD_VALIDATION_LIMITS.graceDays.min}
+                      max={REWARD_VALIDATION_LIMITS.graceDays.max}
                       value={settings.streakConfig?.graceDays ?? 1}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const parsed = Number(e.target.value);
                         setSettings({
                           ...settings,
                           streakConfig: {
                             ...settings.streakConfig,
-                            graceDays: Number(e.target.value) || 0,
+                            graceDays: Number.isFinite(parsed)
+                              ? Math.max(
+                                  REWARD_VALIDATION_LIMITS.graceDays.min,
+                                  Math.min(REWARD_VALIDATION_LIMITS.graceDays.max, Math.round(parsed))
+                                )
+                              : 0,
                           },
-                        })
-                      }
+                        });
+                      }}
                       className="w-full bg-[#091122] border border-slate-700 rounded-lg px-2 py-1 text-xs text-white"
                     />
                   </div>
@@ -601,13 +1036,15 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                   </label>
                   <input
                     type="text"
-                    value={(settings.streakConfig?.schedule || [20, 25, 35, 40, 50, 60, 100]).join(', ')}
+                    value={streakScheduleDraft}
                     onChange={(e) => {
-                      const vals = e.target.value
+                      const raw = e.target.value;
+                      setStreakScheduleDraft(raw);
+                      const vals = raw
                         .split(',')
-                        .map((v) => parseInt(v.trim(), 10))
-                        .filter((v) => !isNaN(v) && v > 0);
-                      if (vals.length > 0) {
+                        .map((v) => Number(v.trim()))
+                        .filter((v) => Number.isInteger(v) && v >= 1 && v <= 1000);
+                      if (vals.length === 7) {
                         setSettings({
                           ...settings,
                           streakConfig: {
@@ -615,14 +1052,17 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                             schedule: vals,
                           },
                         });
+                        setSettingsError(null);
                       }
                     }}
                     className="w-full mt-0.5 bg-[#091122] border border-slate-700 rounded-lg px-2.5 py-1 text-xs text-amber-300 font-mono"
                   />
                 </div>
               </div>
+              )}
 
               {/* Mini-Games Configuration */}
+              {(!rewardsSubTabsMode || rewardsSubTab === 'games') && (
               <div className="p-3 rounded-xl bg-[#050a14] border border-slate-800 space-y-2">
                 <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
                   <Gamepad2 className="w-3.5 h-3.5" /> KING Arcade 5 Games Limits
@@ -858,9 +1298,10 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                   </div>
                 )}
               </div>
+              )}
 
               {/* VIP Settings & Downgrade Policy */}
-              {settings.vipConfig && (
+              {settings.vipConfig && (!rewardsSubTabsMode || rewardsSubTab === 'vip') && (
                 <div className="p-3 rounded-xl bg-[#050a14] border border-slate-800 space-y-2.5">
                   <div className="text-xs font-black text-amber-300 flex items-center justify-between">
                     <span className="flex items-center gap-1.5">
@@ -902,21 +1343,24 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                       </select>
                     </div>
                     <div>
-                      <label className="text-[10px] text-slate-400">Max Multiplier Cap (%)</label>
+                      <label className="text-[10px] text-slate-400">Max Multiplier Cap (0–25%)</label>
                       <input
                         type="number"
                         min={0}
-                        max={100}
-                        value={settings.vipConfig.maxMultiplierPercent ?? 50}
-                        onChange={(e) =>
+                        max={25}
+                        value={settings.vipConfig.maxMultiplierPercent ?? 25}
+                        onChange={(e) => {
+                          const parsed = Number(e.target.value);
                           setSettings({
                             ...settings,
                             vipConfig: {
                               ...settings.vipConfig,
-                              maxMultiplierPercent: Number(e.target.value) || 50,
+                              maxMultiplierPercent: Number.isFinite(parsed)
+                                ? Math.max(0, Math.min(25, Math.round(parsed)))
+                                : 0,
                             },
-                          })
-                        }
+                          });
+                        }}
                         className="w-full bg-[#091122] border border-slate-700 rounded-lg px-2 py-1 text-xs text-white"
                       />
                     </div>
@@ -932,16 +1376,16 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                       return (
                         <div
                           key={tKey}
-                          className="flex items-center justify-between gap-2 p-1.5 rounded-lg bg-[#091122] border border-slate-800 text-xs"
+                          className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 p-1.5 rounded-lg bg-[#091122] border border-slate-800 text-xs"
                         >
                           <span className="font-bold text-white capitalize w-20">{tier.label}</span>
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <label className="text-[10px] text-slate-400 flex items-center gap-1">
                               Spend:
                               <input
                                 type="number"
-                                min={0}
-                                max={1000000}
+                                min={100}
+                                max={10000000}
                                 value={tier.minSpend}
                                 onChange={(e) =>
                                   setSettings({
@@ -950,12 +1394,12 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                                       ...settings.vipConfig,
                                       tiers: {
                                         ...settings.vipConfig.tiers,
-                                        [tKey]: { ...tier, minSpend: Number(e.target.value) || 0 },
+                                        [tKey]: { ...tier, minSpend: Math.max(0, Number(e.target.value) || 0) },
                                       },
                                     },
                                   })
                                 }
-                                className="w-16 bg-[#050a14] border border-slate-700 rounded px-1.5 py-0.5 text-xs text-white text-right"
+                                className="w-20 bg-[#050a14] border border-slate-700 rounded px-1.5 py-0.5 text-xs text-white text-right"
                               />
                             </label>
                             <label className="text-[10px] text-slate-400 flex items-center gap-1">
@@ -963,20 +1407,26 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                               <input
                                 type="number"
                                 min={0}
-                                max={100}
+                                max={25}
                                 value={tier.multiplierPercent}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const parsed = Number(e.target.value);
                                   setSettings({
                                     ...settings,
                                     vipConfig: {
                                       ...settings.vipConfig,
                                       tiers: {
                                         ...settings.vipConfig.tiers,
-                                        [tKey]: { ...tier, multiplierPercent: Number(e.target.value) || 0 },
+                                        [tKey]: {
+                                          ...tier,
+                                          multiplierPercent: Number.isFinite(parsed)
+                                            ? Math.max(0, Math.min(25, Math.round(parsed)))
+                                            : 0,
+                                        },
                                       },
                                     },
-                                  })
-                                }
+                                  });
+                                }}
                                 className="w-12 bg-[#050a14] border border-slate-700 rounded px-1.5 py-0.5 text-xs text-amber-300 font-bold text-right"
                               />
                             </label>
@@ -989,6 +1439,7 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
               )}
 
               {/* Redeem Catalog Tiers */}
+              {(!rewardsSubTabsMode || rewardsSubTab === 'redeem') && (
               <div className="p-3 rounded-xl bg-[#050a14] border border-slate-800 space-y-2">
                 <div className="text-xs font-black text-emerald-300 flex items-center gap-1.5">
                   <Ticket className="w-3.5 h-3.5" /> Redeem Catalog Tiers
@@ -1080,15 +1531,208 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                   ))}
                 </div>
               </div>
+              )}
 
-              <button
-                type="submit"
-                disabled={saving}
-                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-110 disabled:opacity-50"
-              >
-                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                <span>Save All Reward Settings</span>
-              </button>
+              {/* Missions Configuration */}
+              {settings.missions && (!rewardsSubTabsMode || rewardsSubTab === 'missions') && (
+                <div className="p-3 rounded-xl bg-[#050a14] border border-slate-800 space-y-2">
+                  <div className="text-xs font-black text-cyan-300 flex items-center gap-1.5">
+                    <Target className="w-3.5 h-3.5" /> Daily &amp; Weekly Missions ({Object.keys(settings.missions).length})
+                  </div>
+                  <div className="space-y-2">
+                    {Object.entries(settings.missions).map(([mKey, m]) => (
+                      <div
+                        key={mKey}
+                        className="p-2.5 rounded-lg bg-[#091122] border border-slate-800 space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="flex items-center gap-2 min-w-0 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(m.enabled)}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  missions: {
+                                    ...settings.missions,
+                                    [mKey]: { ...m, enabled: e.target.checked },
+                                  },
+                                })
+                              }
+                            />
+                            <span className="font-bold text-white truncate">{m.title}</span>
+                          </label>
+                          <span className="text-[10px] font-mono text-slate-400 uppercase shrink-0">
+                            {m.period || 'daily'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div className="sm:col-span-2">
+                            <span className="text-[10px] text-slate-400">Description</span>
+                            <input
+                              type="text"
+                              maxLength={REWARD_VALIDATION_LIMITS.descriptionMaxLength}
+                              value={m.desc}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  missions: {
+                                    ...settings.missions,
+                                    [mKey]: { ...m, desc: e.target.value },
+                                  },
+                                })
+                              }
+                              className="w-full bg-[#050a14] border border-slate-700 rounded px-2 py-1 text-xs text-slate-200"
+                            />
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400">Reward Coins (1–500)</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={500}
+                              value={m.coins}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  missions: {
+                                    ...settings.missions,
+                                    [mKey]: { ...m, coins: Math.max(1, Number(e.target.value) || 1) },
+                                  },
+                                })
+                              }
+                              className="w-full bg-[#050a14] border border-slate-700 rounded px-2 py-1 text-xs text-amber-300 font-bold tabular-nums"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Achievements Configuration */}
+              {settings.achievements && (!rewardsSubTabsMode || rewardsSubTab === 'achievements') && (
+                <div className="p-3 rounded-xl bg-[#050a14] border border-slate-800 space-y-2">
+                  <div className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" /> Milestone Achievements ({Object.keys(settings.achievements).length})
+                  </div>
+                  <div className="space-y-2">
+                    {Object.entries(settings.achievements).map(([aKey, a]) => (
+                      <div
+                        key={aKey}
+                        className="p-2.5 rounded-lg bg-[#091122] border border-slate-800 space-y-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="flex items-center gap-2 min-w-0 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(a.enabled)}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  achievements: {
+                                    ...settings.achievements,
+                                    [aKey]: { ...a, enabled: e.target.checked },
+                                  },
+                                })
+                              }
+                            />
+                            <span className="font-bold text-white truncate">{a.title}</span>
+                          </label>
+                          <span className="text-[10px] font-mono text-slate-400 shrink-0">
+                            {a.metric}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <div>
+                            <span className="text-[10px] text-slate-400">Description</span>
+                            <input
+                              type="text"
+                              maxLength={REWARD_VALIDATION_LIMITS.descriptionMaxLength}
+                              value={a.desc}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  achievements: {
+                                    ...settings.achievements,
+                                    [aKey]: { ...a, desc: e.target.value },
+                                  },
+                                })
+                              }
+                              className="w-full bg-[#050a14] border border-slate-700 rounded px-2 py-1 text-xs text-slate-200"
+                            />
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400">Target</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={1000000}
+                              value={a.target}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  achievements: {
+                                    ...settings.achievements,
+                                    [aKey]: { ...a, target: Math.max(1, Number(e.target.value) || 1) },
+                                  },
+                                })
+                              }
+                              className="w-full bg-[#050a14] border border-slate-700 rounded px-2 py-1 text-xs text-cyan-300 font-bold tabular-nums"
+                            />
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400">Reward Coins</span>
+                            <input
+                              type="number"
+                              min={1}
+                              max={2000}
+                              value={a.rewardCoins}
+                              onChange={(e) =>
+                                setSettings({
+                                  ...settings,
+                                  achievements: {
+                                    ...settings.achievements,
+                                    [aKey]: { ...a, rewardCoins: Math.max(1, Number(e.target.value) || 1) },
+                                  },
+                                })
+                              }
+                              className="w-full bg-[#050a14] border border-slate-700 rounded px-2 py-1 text-xs text-amber-300 font-bold tabular-nums"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {settingsError && (
+                <div className="p-2.5 rounded-xl bg-rose-950/50 border border-rose-500/40 text-xs text-rose-200 font-bold">
+                  {settingsError}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={saving || !savedSettingsSnapshot}
+                  onClick={handleDiscardSettings}
+                  className="px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-slate-300 hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-40"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-110 disabled:opacity-50"
+                >
+                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                  <span>Save All Reward Settings</span>
+                </button>
+              </div>
             </form>
           )}
 
@@ -1107,7 +1751,7 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
 
               {/* Order Filter Bar */}
               <div className="flex items-center gap-1 overflow-x-auto pb-0.5 scrollbar-none">
-                {(['all', 'pending_whatsapp', 'confirmed', 'cancelled', 'refunded'] as const).map((statusKey) => (
+                {(['all', 'pending_whatsapp', 'confirmed', 'cancelled', 'refunded', 'reservation_expired'] as const).map((statusKey) => (
                   <button
                     key={statusKey}
                     type="button"
@@ -1205,12 +1849,12 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                               }
                               className="w-full bg-[#091122] border border-slate-700 rounded px-2 py-1 text-[11px] text-white"
                             />
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                               <button
                                 type="button"
                                 disabled={isProcessing}
-                                onClick={() => void handleOrderVerification(o.orderRef, 'confirm_paid')}
-                                className="flex-1 py-1 px-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
+                                onClick={() => requestOrderVerification(o, 'confirm_paid')}
+                                className="flex-1 py-1.5 px-2 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
                               >
                                 {isProcessing ? <Loader2 className="w-3 h-3 animate-spin" /> : <CheckCircle2 className="w-3 h-3" />}
                                 Confirm Paid &amp; Add VIP Spend
@@ -1218,8 +1862,8 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                               <button
                                 type="button"
                                 disabled={isProcessing}
-                                onClick={() => void handleOrderVerification(o.orderRef, 'cancel')}
-                                className="py-1 px-2.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
+                                onClick={() => requestOrderVerification(o, 'cancel')}
+                                className="py-1.5 px-2.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-300 font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
                               >
                                 <XCircle className="w-3 h-3" />
                                 Cancel
@@ -1231,18 +1875,21 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                         {/* Refund option for confirmed orders */}
                         {o.status === 'confirmed' && (
                           <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                               <input
                                 type="number"
-                                placeholder={`Refund amount (max Rs.${o.finalTotal})`}
+                                min={o.finalTotal === 0 ? 0 : 1}
+                                max={o.finalTotal}
+                                placeholder={`Refund (max Rs.${o.finalTotal})`}
                                 value={orderRefundAmount[o.orderRef] ?? o.finalTotal}
-                                onChange={(e) =>
+                                onChange={(e) => {
+                                  const parsed = Number(e.target.value);
                                   setOrderRefundAmount({
                                     ...orderRefundAmount,
-                                    [o.orderRef]: Number(e.target.value) || 0,
-                                  })
-                                }
-                                className="w-32 bg-[#091122] border border-slate-700 rounded px-2 py-1 text-[11px] text-purple-300 font-bold"
+                                    [o.orderRef]: Number.isFinite(parsed) ? Math.round(parsed) : 0,
+                                  });
+                                }}
+                                className="w-full sm:w-32 bg-[#091122] border border-slate-700 rounded px-2 py-1 text-[11px] text-purple-300 font-bold"
                               />
                               <input
                                 type="text"
@@ -1260,8 +1907,8 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                             <button
                               type="button"
                               disabled={isProcessing}
-                              onClick={() => void handleOrderVerification(o.orderRef, 'refund')}
-                              className="w-full py-1 px-2 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-500/40 text-purple-300 font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
+                              onClick={() => requestOrderVerification(o, 'refund')}
+                              className="w-full py-1.5 px-2 rounded-lg bg-purple-500/20 hover:bg-purple-500/30 border border-purple-500/40 text-purple-300 font-bold text-[10px] flex items-center justify-center gap-1 cursor-pointer disabled:opacity-40"
                             >
                               {isProcessing ? <Loader2 className="w-3 h-3 animate-spin" /> : <DollarSign className="w-3 h-3" />}
                               Process Verified Refund (Deducts VIP Spend)
@@ -1536,16 +2183,13 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
                           </span>
                         ) : (
                           <select
+                            aria-label={`Change status for coupon ${c.code}`}
                             value={c.status}
                             disabled={updatingCouponId === c.id}
                             onChange={(e) => {
                               const next = e.target.value;
-                              if (next === 'active' || next === 'used' || next === 'revoked') {
-                                void handleCouponStatusChange(
-                                  c.id,
-                                  next,
-                                  c.reservedOrderRef || undefined
-                                );
+                              if ((next === 'active' || next === 'used' || next === 'revoked') && next !== c.status) {
+                                requestCouponStatusChange(c, next);
                               }
                             }}
                             className="bg-[#091122] border border-slate-700 rounded-lg px-2 py-1 text-[11px] font-bold text-white cursor-pointer shrink-0"
@@ -1653,6 +2297,69 @@ export function KingShopAdminSection({ isSuperAdminAuthed, showToast }: KingShop
             </div>
           )}
         </>
+      )}
+
+      {/* In-App Admin Action Confirmation Dialog */}
+      {pendingConfirm && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="kingshop-admin-confirm-title"
+          onClick={() => !confirmBusy && setPendingConfirm(null)}
+          className="fixed inset-0 z-[190] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl bg-[#0b1222] border border-amber-500/40 p-4 space-y-3 shadow-2xl"
+          >
+            <div className="flex items-start gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
+                <ShieldAlert className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h4 id="kingshop-admin-confirm-title" className="text-sm font-black text-white">
+                  {pendingConfirm.title}
+                </h4>
+                <p className="text-xs text-slate-300 mt-1">{pendingConfirm.message}</p>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={() => setPendingConfirm(null)}
+                className="px-3 py-1.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-300 hover:text-white cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={async () => {
+                  setConfirmBusy(true);
+                  try {
+                    await pendingConfirm.onConfirm();
+                    setPendingConfirm(null);
+                  } finally {
+                    setConfirmBusy(false);
+                  }
+                }}
+                className={`px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                  pendingConfirm.tone === 'rose'
+                    ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                    : pendingConfirm.tone === 'purple'
+                      ? 'bg-purple-600 hover:bg-purple-500 text-white'
+                      : pendingConfirm.tone === 'emerald'
+                        ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                        : 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                }`}
+              >
+                {confirmBusy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                <span>{pendingConfirm.confirmLabel}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

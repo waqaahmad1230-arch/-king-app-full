@@ -33,6 +33,7 @@ import {
 } from './server/aiBackend.ts';
 import { scrubSecretText } from './server/aiVault.ts';
 import { registerKingShopRoutes } from './server/kingShopBackend.ts';
+import { registerKingPlayRoutes } from './server/kingPlayBackend.ts';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -59,7 +60,7 @@ app.use('/api', (req, res, next) => {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PATCH,DELETE,OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,x-filename');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,x-filename,X-King-Platform');
     res.setHeader('Access-Control-Max-Age', '86400');
   }
   if (req.method === 'OPTIONS') {
@@ -102,11 +103,12 @@ const admin = {
 };
 
 // --- RATE LIMITING MIDDLEWARE FACTORY ---
-function createRateLimiter(options: { windowMs: number; maxRequests: number; message: string }) {
+function createRateLimiter(options: { windowMs: number; maxRequests: number; message: string; maxEntries?: number }) {
   const requests = new Map<string, { count: number; resetTime: number }>();
+  const maxEntries = options.maxEntries ?? 10_000;
 
   // Cleanup expired entries periodically
-  setInterval(() => {
+  const timer = setInterval(() => {
     const now = Date.now();
     for (const [key, value] of requests.entries()) {
       if (now > value.resetTime) {
@@ -114,14 +116,24 @@ function createRateLimiter(options: { windowMs: number; maxRequests: number; mes
       }
     }
   }, options.windowMs);
+  if (typeof timer.unref === 'function') timer.unref();
 
   return (req: express.Request, res: express.Response, next: express.NextFunction) => {
-    const forwarded = req.headers['x-forwarded-for'];
-    const ip = typeof forwarded === 'string' ? forwarded.split(',')[0].trim() : req.socket.remoteAddress || 'unknown';
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
     const now = Date.now();
     let record = requests.get(ip);
 
     if (!record || now > record.resetTime) {
+      if (!record && requests.size >= maxEntries) {
+        for (const [k, v] of requests.entries()) {
+          if (now > v.resetTime) requests.delete(k);
+        }
+        while (requests.size >= maxEntries) {
+          const oldestKey = requests.keys().next().value;
+          if (!oldestKey) break;
+          requests.delete(oldestKey);
+        }
+      }
       record = { count: 1, resetTime: now + options.windowMs };
       requests.set(ip, record);
       return next();
@@ -1150,6 +1162,9 @@ app.post('/api/meta/disconnect', authenticateFirebaseToken, async (req, res) => 
 
 // --- REGISTER KING SHOP REWARDS & WALLET API ROUTES ---
 registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requireSuperAdmin, generalApiRateLimiter);
+
+// --- REGISTER KING PLAY (ISOLATED ADMOB SSV & PRACTICE BENEFITS) API ROUTES ---
+registerKingPlayRoutes(app, adminApp, authenticateFirebaseToken, requireSuperAdmin, generalApiRateLimiter);
 
 // Ensure Express API middleware errors (e.g., malformed JSON or oversized payload) ALWAYS return JSON, never HTML/plain-text
 app.use('/api', (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {

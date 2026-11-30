@@ -439,6 +439,176 @@
         "createdAt": { "type": "string" }
       },
       "required": ["action", "targetType", "targetId", "actorUid", "createdAt"]
+    },
+    "SpecialOffer": {
+      "title": "SpecialOffer",
+      "description": "KING SHOP promotional offer banner or video linked to existing catalog products",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "shortDescription": { "type": "string" },
+        "description": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "mediaType": { "type": "string", "enum": ["image", "video"] },
+        "videoUrl": { "type": "string" },
+        "videoThumbnailUrl": { "type": "string" },
+        "badgeText": { "type": "string" },
+        "originalPrice": { "type": "number" },
+        "discountedPrice": { "type": "number" },
+        "isLimitedOffer": { "type": "boolean" },
+        "productIds": { "type": "array", "items": { "type": "string" } },
+        "startAt": { "type": "string" },
+        "endAt": { "type": "string" },
+        "effectiveStartAt": { "type": "string", "format": "date-time" },
+        "effectiveEndAt": { "type": "string", "format": "date-time" },
+        "isActive": { "type": "boolean" },
+        "displayOrder": { "type": "number" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["title", "productIds", "isActive", "displayOrder", "createdAt", "updatedAt"]
+    },
+    "KingPlaySettings": {
+      "title": "KingPlaySettings",
+      "description": "Server-only configuration and kill switch settings for KING PLAY rewarded ads",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "killSwitchActive": { "type": "boolean" },
+        "androidWrapperOnly": { "type": "boolean" },
+        "testModeOnly": { "type": "boolean" },
+        "allowedAdUnitIds": { "type": "array", "items": { "type": "string" } },
+        "allowedPracticeGameIds": { "type": "array", "items": { "type": "string" } },
+        "enabledBenefits": { "type": "object" },
+        "dailyLimitPerUser": { "type": "number" },
+        "cooldownSeconds": { "type": "number" },
+        "intentTtlSeconds": { "type": "number" },
+        "benefitTtlSeconds": { "type": "number" },
+        "practiceSessionTtlSeconds": { "type": "number" },
+        "ssvMaxTimestampSkewMs": { "type": "number" },
+        "timezone": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["enabled", "killSwitchActive", "androidWrapperOnly", "allowedAdUnitIds", "allowedPracticeGameIds"]
+    },
+    "KingPlayPracticeSession": {
+      "title": "KingPlayPracticeSession",
+      "description": "Server-only active non-coin practice session bound to UID and an allowlisted practice game",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "uid": { "type": "string" },
+        "gameId": { "type": "string" },
+        "mode": { "type": "string", "enum": ["practice"] },
+        "isPracticeOnly": { "type": "boolean" },
+        "monetaryRewardAllowed": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "ended", "expired"] },
+        "createdAt": { "type": "string" },
+        "expiresAt": { "type": "string" }
+      },
+      "required": ["id", "uid", "gameId", "mode", "isPracticeOnly", "monetaryRewardAllowed", "status", "createdAt", "expiresAt"]
+    },
+    "KingPlayAdIntent": {
+      "title": "KingPlayAdIntent",
+      "description": "Server-only short-lived ad intent nonce bound to UID, gameId, practiceSessionId, benefitType, and adUnitId",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "uid": { "type": "string" },
+        "gameId": { "type": "string" },
+        "practiceSessionId": { "type": "string" },
+        "benefitType": { "type": "string", "enum": ["hint", "undo", "reveal_clue"] },
+        "expectedReward": { "type": "object" },
+        "adUnitId": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "verified", "expired", "rejected"] },
+        "ssvTransactionId": { "type": "string" },
+        "benefitId": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "expiresAt": { "type": "string" },
+        "verifiedAt": { "type": "string" }
+      },
+      "required": ["id", "uid", "gameId", "practiceSessionId", "benefitType", "adUnitId", "status", "createdAt", "expiresAt"]
+    },
+    "KingPlaySsvEvent": {
+      "title": "KingPlaySsvEvent",
+      "description": "Server-only replay-proof AdMob SSV ledger keyed by transaction_id",
+      "type": "object",
+      "properties": {
+        "transactionId": { "type": "string" },
+        "intentId": { "type": "string" },
+        "uid": { "type": "string" },
+        "gameId": { "type": "string" },
+        "practiceSessionId": { "type": "string" },
+        "adNetwork": { "type": "string" },
+        "adUnit": { "type": "string" },
+        "expectedAdUnitId": { "type": "string" },
+        "rewardItem": { "type": "string" },
+        "rewardAmount": { "type": "number" },
+        "grantedBenefitType": { "type": "string", "enum": ["hint", "undo", "reveal_clue"] },
+        "benefitId": { "type": "string" },
+        "keyId": { "type": "string" },
+        "signatureVerified": { "type": "boolean" },
+        "timestampMs": { "type": "number" },
+        "settledDuringKillSwitch": { "type": "boolean" },
+        "processedAt": { "type": "string" }
+      },
+      "required": ["transactionId", "intentId", "uid", "adUnit", "grantedBenefitType", "benefitId", "signatureVerified", "processedAt"]
+    },
+    "KingPlayUserLimit": {
+      "title": "KingPlayUserLimit",
+      "description": "Server-only per-user daily rewarded ad quota and cooldown tracker",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "verifiedCount": { "type": "number" },
+        "intentCount": { "type": "number" },
+        "lastIntentAt": { "type": "string" },
+        "lastVerifiedAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["uid", "dateKey", "verifiedCount", "updatedAt"]
+    },
+    "KingPlayBenefit": {
+      "title": "KingPlayBenefit",
+      "description": "Server-only non-monetary gameplay benefit entitlement (hint, undo, reveal_clue)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "uid": { "type": "string" },
+        "gameId": { "type": "string" },
+        "practiceSessionId": { "type": "string" },
+        "benefitType": { "type": "string", "enum": ["hint", "undo", "reveal_clue"] },
+        "remainingUses": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "consumed", "expired", "revoked"] },
+        "monetaryValue": { "type": "number" },
+        "sourceIntentId": { "type": "string" },
+        "ssvTransactionId": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "expiresAt": { "type": "string" },
+        "consumedAt": { "type": "string" },
+        "consumedInSessionId": { "type": "string" }
+      },
+      "required": ["id", "uid", "gameId", "practiceSessionId", "benefitType", "remainingUses", "status", "createdAt", "expiresAt"]
+    },
+    "KingPlayAuditLog": {
+      "title": "KingPlayAuditLog",
+      "description": "Server-only immutable audit trail for KING PLAY SSV, benefits, and admin actions",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "eventType": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "intentId": { "type": "string" },
+        "transactionId": { "type": "string" },
+        "benefitId": { "type": "string" },
+        "reason": { "type": "string" },
+        "details": { "type": "object" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "eventType", "actorUid", "createdAt"]
     }
   },
   "firestore": {
@@ -549,6 +719,38 @@
     "/king_shop_admin_audit/{auditId}": {
       "schema": "KingShopAdminAudit",
       "description": "Server-only Super Admin audit logs for orders, wallet adjustments, and VIP overrides"
+    },
+    "/king_shop_special_offers/{offerId}": {
+      "schema": "SpecialOffer",
+      "description": "Promotional offer cards shown in KING SHOP linked to existing catalog_products"
+    },
+    "/king_play_settings/{configId}": {
+      "schema": "KingPlaySettings",
+      "description": "Server-only KING PLAY rewarded ad settings and kill switch"
+    },
+    "/king_play_practice_sessions/{sessionId}": {
+      "schema": "KingPlayPracticeSession",
+      "description": "Server-only active practice-only gameplay sessions"
+    },
+    "/king_play_ad_intents/{intentId}": {
+      "schema": "KingPlayAdIntent",
+      "description": "Server-only short-lived pre-ad verification intents"
+    },
+    "/king_play_ssv_events/{transactionId}": {
+      "schema": "KingPlaySsvEvent",
+      "description": "Server-only replay-proof AdMob SSV transaction log"
+    },
+    "/king_play_user_limits/{limitKey}": {
+      "schema": "KingPlayUserLimit",
+      "description": "Server-only daily quota and cooldown state for KING PLAY"
+    },
+    "/king_play_benefits/{benefitId}": {
+      "schema": "KingPlayBenefit",
+      "description": "Server-only non-monetary gameplay helper entitlements"
+    },
+    "/king_play_audit_logs/{auditId}": {
+      "schema": "KingPlayAuditLog",
+      "description": "Server-only audit log for KING PLAY SSV and admin actions"
     }
   }
 }
