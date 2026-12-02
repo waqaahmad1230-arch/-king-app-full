@@ -16,7 +16,7 @@ export const db = (() => {
     if (typeof window !== "undefined") {
       return initializeFirestore(
         app,
-        { experimentalForceLongPolling: true },
+        { experimentalAutoDetectLongPolling: true },
         firebaseConfig.firestoreDatabaseId
       );
     }
@@ -37,6 +37,9 @@ if (typeof window !== "undefined") {
 
   // Startup Firestore connectivity validation per Firebase integration guidelines
   void (async function testConnection() {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return;
+    }
     try {
       await getDocFromServer(doc(db, "test", "connection"));
     } catch (error) {

@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Home, Gamepad2, Play, Library } from 'lucide-react';
-import { useAuth } from '. es/context/AuthContext';
+import { useAuth } from './context/AuthContext';
 import PrivacyPolicy from './pages/PrivacyPolicy';
 import TermsOfService from './pages/TermsOfService';
 

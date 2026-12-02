@@ -102,7 +102,7 @@ interface MyKINGChannelProps {
   onClose: () => void;
   currentUser: FirebaseUser | null;
   profileUserId?: string | null;
-  onOpenTab?: (tab: 'home' | 'games' | 'videos' | 'library') => void;
+  onOpenTab?: (tab: 'home' | 'games' | 'videos' | 'library' | 'PRIVACY_POLICY' | 'TERMS_OF_SERVICE') => void;
   onOpenSecretAdminTrigger?: () => void;
 }
 
@@ -1687,27 +1687,48 @@ export default function MyKINGChannel({ isOpen, onClose, currentUser, profileUse
           <div className="bg-[#0b1222] border border-slate-800 p-4 rounded-2xl space-y-3">
             <h3 className="text-xs font-bold text-slate-300 uppercase tracking-wider">Legal</h3>
             <div className="space-y-2">
-              <button 
-                onClick={() => window.open('https://sites.google.com/view/king-app-privacy-policy/home', '_blank')}
-                className="w-full text-left text-xs text-slate-400 hover:text-cyan-400 py-1.5 border-b border-gray-800/50"
+              <a
+                href="/privacy-policy"
+                onClick={(e) => {
+                  if (onOpenTab) {
+                    e.preventDefault();
+                    window.history.pushState({}, '', '/privacy-policy');
+                    onOpenTab('PRIVACY_POLICY');
+                  }
+                }}
+                className="block w-full text-left text-xs text-slate-400 hover:text-cyan-400 py-1.5 border-b border-gray-800/50 cursor-pointer"
               >
                 Privacy Policy
-              </button>
-              <button 
-                onClick={() => window.open('https://sites.google.com/view/king-app-terms-of-service/home', '_blank')}
-                className="w-full text-left text-xs text-slate-400 hover:text-cyan-400 py-1.5 border-b border-gray-800/50"
+              </a>
+              <a
+                href="/terms"
+                onClick={(e) => {
+                  if (onOpenTab) {
+                    e.preventDefault();
+                    window.history.pushState({}, '', '/terms');
+                    onOpenTab('TERMS_OF_SERVICE');
+                  }
+                }}
+                className="block w-full text-left text-xs text-slate-400 hover:text-cyan-400 py-1.5 border-b border-gray-800/50 cursor-pointer"
               >
                 Terms of Service
-              </button>
-              <button 
-                onClick={() => window.open('https://sites.google.com/view/king-app-user-data-deletion/home', '_blank')}
-                className="w-full text-left text-xs text-slate-400 hover:text-cyan-400 py-1.5"
+              </a>
+              <a
+                href="/privacy-policy"
+                onClick={(e) => {
+                  if (onOpenTab) {
+                    e.preventDefault();
+                    window.history.pushState({}, '', '/privacy-policy');
+                    onOpenTab('PRIVACY_POLICY');
+                  }
+                }}
+                className="block w-full text-left text-xs text-slate-400 hover:text-cyan-400 py-1.5 cursor-pointer"
               >
                 User Data Deletion
-              </button>
+              </a>
             </div>
             <p className="text-[9px] text-slate-500 pt-2">
-              Note: The User Data Deletion link provides instructions. Automated account deletion is not implemented in-app.
+              Note: Automated account deletion is not implemented in-app. See our Privacy Policy for deletion requests via waqaahmad1230@gmail.com.
             </p>
           </div>
 
