@@ -5,8 +5,9 @@ import process from 'node:process';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { getFirestore, Timestamp, type Firestore } from 'firebase-admin/firestore';
 import {
+  KING_PLAY_RATE_LIMIT_TTL_GRACE_MS,
   OFFICIAL_TEST_REWARDED_AD_UNIT_ID,
   registerKingPlayRoutes,
   type KingPlayVerifiedUser,
@@ -513,6 +514,266 @@ describe('KING PLAY — Phase 3B.8 Real Firestore Emulator Endpoint Integration 
 
       const rlSnap = await adminDb.collection('king_play_rate_limits').get();
       assert.ok(rlSnap.size >= 2);
+    } finally {
+      await Promise.all([
+        new Promise<void>((resolve) => sA.close(() => resolve())),
+        new Promise<void>((resolve) => sB.close(() => resolve())),
+      ]);
+    }
+  });
+
+  it('6. Phase 3B.12 Firestore Emulator: CRITICAL flood isolation across replicas, same-timestamp log pagination, and allowlist canonicalization', async () => {
+    const { authenticate, requireAdmin, passLimiter } = makeAuthGuards();
+    const replicaOpts = {
+      dbOverride: adminDb,
+      nowProvider: () => simulatedNow,
+      verifierKeysFetcher: async () => ({
+        keys: [{ keyId: KEY_ID, pem: publicPem }],
+        cacheTtlMs: 3600_000,
+      }),
+      ssvLimiterMaxRequests: 200,
+      generalLimiterMaxRequests: 200,
+      alertFloodWindowMs: 60_000,
+      alertFloodMaxNewDocsPerWindow: 2,
+      alertFloodMaxWritesPerWindow: 2,
+      criticalAlertFloodMaxNewDocsPerWindow: 2,
+      criticalAlertFloodMaxWritesPerWindow: 4,
+    };
+
+    const appA = express();
+    const appB = express();
+    registerKingPlayRoutes(appA, adminApp, authenticate, requireAdmin, passLimiter, replicaOpts);
+    registerKingPlayRoutes(appB, adminApp, authenticate, requireAdmin, passLimiter, replicaOpts);
+
+    const sA = await new Promise<http.Server>((resolve) => {
+      const s = appA.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const sB = await new Promise<http.Server>((resolve) => {
+      const s = appB.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const urlA = `http://127.0.0.1:${(sA.address() as { port: number }).port}`;
+    const urlB = `http://127.0.0.1:${(sB.address() as { port: number }).port}`;
+
+    try {
+      // A. Exhaust normal WARNING flood via unauthenticated SSV probes across A & B
+      simulatedNow = new Date(simulatedNow.getTime() + 180_000);
+      const baseSigned = buildSignedSsvQuery({
+        customData: 'kpi_emu_flood',
+        userId: 'alice_uid_123',
+        transactionId: 'tx_emu_flood_01',
+      });
+      await Promise.all([
+        api('GET', '/api/king-play/ads/ssv-callback?bad=1', {}, urlA),
+        api('GET', `/api/king-play/ads/ssv-callback?${baseSigned.replace(/key_id=\d+/, 'key_id=99101')}`, {}, urlB),
+        api('GET', `/api/king-play/ads/ssv-callback?${baseSigned.replace(/key_id=\d+/, 'key_id=99102')}`, {}, urlA),
+      ]);
+
+      // CRITICAL alerts must still persist while normal quota is exhausted, then cap cleanly at criticalMaxNewDocs=2
+      await api('POST', '/api/king-play/admin/kill-switch', { token: 'token-admin', body: { active: true } }, urlA);
+      await api('GET', '/api/king-play/admin/settings', { token: 'token-alice' }, urlB);
+      await api('GET', '/api/king-play/admin/settings', { token: 'token-bob' }, urlA); // 3rd CRITICAL doc capped!
+
+      const windowAlertsSnap = await adminDb
+        .collection('king_play_security_alerts')
+        .where('createdAt', '==', simulatedNow.toISOString())
+        .get();
+      const windowDocs = windowAlertsSnap.docs.map((d) => d.data());
+      assert.equal(windowDocs.filter((d) => d.severity === 'WARNING').length, 2);
+      assert.equal(windowDocs.filter((d) => d.severity === 'CRITICAL').length, 2);
+      assert.ok(windowDocs.some((d) => d.eventType === 'emergency_stop_activated'));
+
+      // B. Mixed-case allowlist canonicalization & forbidden coin-game blocking against Firestore Emulator
+      const badCoin = await api('PATCH', '/api/king-play/admin/settings', {
+        token: 'token-admin',
+        body: { allowedPracticeGameIds: ['SPIN'] },
+      }, urlA);
+      assert.equal(badCoin.status, 403);
+      assert.equal(badCoin.data.code, 'COIN_GAME_FORBIDDEN');
+
+      const mixedPatch = await api('PATCH', '/api/king-play/admin/settings', {
+        token: 'token-admin',
+        body: { killSwitchActive: false, allowedPracticeGameIds: ['AbCdEf12345'] },
+      }, urlA);
+      assert.equal(mixedPatch.status, 200);
+      assert.deepEqual(mixedPatch.data.settings.allowedPracticeGameIds, ['abcdef12345']);
+
+      const sessMixed = await api('POST', '/api/king-play/practice/session', {
+        token: 'token-alice',
+        headers: WRAPPER_HEADERS,
+        body: { gameId: 'AbCdEf12345' },
+      }, urlB);
+      assert.equal(sessMixed.status, 201);
+      assert.equal(sessMixed.data.gameId, 'abcdef12345');
+
+      // C. Same-timestamp tie pagination in real Firestore Emulator (zero duplicates/skips)
+      const tiedIso = '2026-11-30T09:55:00.000Z';
+      for (let i = 0; i < 10; i++) {
+        await adminDb.collection('king_play_audit_logs').doc(`emu_tie_audit_${i}`).set({
+          id: `emu_tie_audit_${i}`,
+          eventType: 'admin_settings_updated',
+          actorUid: 'super_admin_uid',
+          createdAt: tiedIso,
+        });
+        await adminDb.collection('king_play_ssv_events').doc(`emu_tie_tx_${i}`).set({
+          transactionId: `emu_tie_tx_${i}`,
+          intentId: `kpi_${i}`,
+          uid: 'alice_uid_123',
+          gameId: 'abcdef12345',
+          adUnit: '5224354917',
+          grantedBenefitType: 'hint',
+          signatureVerified: true,
+          processedAt: tiedIso,
+        });
+      }
+
+      const seenAudit = new Set<string>();
+      let aCursor: string | null = null;
+      while (true) {
+        const qs = aCursor ? `&auditCursor=${encodeURIComponent(aCursor)}` : '';
+        const res = await api('GET', `/api/king-play/admin/logs?type=audit&limit=4${qs}`, { token: 'token-admin' }, urlA);
+        assert.equal(res.status, 200);
+        for (const item of res.data.auditLogs) {
+          assert.equal(seenAudit.has(item.id), false, `Duplicate tied audit row ${item.id}`);
+          seenAudit.add(item.id);
+        }
+        if (!res.data.hasMoreAudit) break;
+        aCursor = res.data.nextAuditCursor;
+      }
+      for (let i = 0; i < 10; i++) {
+        assert.equal(seenAudit.has(`emu_tie_audit_${i}`), true, `Missing tied audit row emu_tie_audit_${i}`);
+      }
+
+      const seenSsv = new Set<string>();
+      let sCursor: string | null = null;
+      while (true) {
+        const qs = sCursor ? `&ssvCursor=${encodeURIComponent(sCursor)}` : '';
+        const res = await api('GET', `/api/king-play/admin/logs?type=ssv&limit=4${qs}`, { token: 'token-admin' }, urlB);
+        assert.equal(res.status, 200);
+        for (const item of res.data.ssvEvents) {
+          assert.equal(seenSsv.has(item.transactionId), false, `Duplicate tied SSV row ${item.transactionId}`);
+          seenSsv.add(item.transactionId);
+        }
+        if (!res.data.hasMoreSsv) break;
+        sCursor = res.data.nextSsvCursor;
+      }
+      for (let i = 0; i < 10; i++) {
+        assert.equal(seenSsv.has(`emu_tie_tx_${i}`), true, `Missing tied SSV row emu_tie_tx_${i}`);
+      }
+    } finally {
+      await Promise.all([
+        new Promise<void>((resolve) => sA.close(() => resolve())),
+        new Promise<void>((resolve) => sB.close(() => resolve())),
+      ]);
+    }
+  });
+
+  it('7. Phase 3B.14 Firestore Emulator: public_ssv forged-signature flood isolation & Timestamp expireAt on king_play_rate_limits', async () => {
+    const { publicKey: pub2 } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const publicPem2 = pub2.export({ type: 'spki', format: 'pem' }).toString();
+    const KEY_ID_2 = '888999000';
+
+    const { authenticate, requireAdmin, passLimiter } = makeAuthGuards();
+    const replicaOpts = {
+      dbOverride: adminDb,
+      nowProvider: () => simulatedNow,
+      verifierKeysFetcher: async () => ({
+        keys: [
+          { keyId: KEY_ID, pem: publicPem },
+          { keyId: KEY_ID_2, pem: publicPem2 },
+        ],
+        cacheTtlMs: 3600_000,
+      }),
+      ssvLimiterMaxRequests: 200,
+      generalLimiterMaxRequests: 200,
+      intentLimiterMaxRequests: 2,
+      alertFloodWindowMs: 60_000,
+      alertFloodMaxNewDocsPerWindow: 2,
+      alertFloodMaxWritesPerWindow: 3,
+      criticalAlertFloodMaxNewDocsPerWindow: 3,
+      criticalAlertFloodMaxWritesPerWindow: 5,
+      publicSsvAlertFloodMaxNewDocsPerWindow: 2,
+      publicSsvAlertFloodMaxWritesPerWindow: 3,
+    };
+
+    const appA = express();
+    const appB = express();
+    registerKingPlayRoutes(appA, adminApp, authenticate, requireAdmin, passLimiter, replicaOpts);
+    registerKingPlayRoutes(appB, adminApp, authenticate, requireAdmin, passLimiter, replicaOpts);
+
+    const sA = await new Promise<http.Server>((resolve) => {
+      const s = appA.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const sB = await new Promise<http.Server>((resolve) => {
+      const s = appB.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const urlA = `http://127.0.0.1:${(sA.address() as { port: number }).port}`;
+    const urlB = `http://127.0.0.1:${(sB.address() as { port: number }).port}`;
+
+    try {
+      simulatedNow = new Date(simulatedNow.getTime() + 240_000);
+      const keys = [KEY_ID, KEY_ID_2];
+      await Promise.all(
+        Array.from({ length: 6 }, (_, i) => {
+          const baseQ = buildSignedSsvQuery({
+            customData: `kpi_emu_forged_${i}`,
+            userId: `emu_attacker_${i}`,
+            transactionId: `tx_emu_forged_${i}`,
+          })
+            .replace(/key_id=\d+/, `key_id=${keys[i % 2]}`)
+            .replace(/&signature=[^&]+/, '&signature=EEEE_FORGED');
+          return api('GET', `/api/king-play/ads/ssv-callback?${baseQ}`, {}, i % 2 === 0 ? urlA : urlB);
+        })
+      );
+
+      // Verify genuine CRITICAL alerts still persist immediately without interference
+      await api('POST', '/api/king-play/admin/kill-switch', { token: 'token-admin', body: { active: true } }, urlA);
+      await api('GET', '/api/king-play/admin/settings', { token: 'token-alice' }, urlB);
+
+      const floodBucket = Math.floor(simulatedNow.getTime() / 60_000);
+      const floodSnap = await adminDb.collection('king_play_rate_limits').doc(`kpa_flood_${floodBucket}`).get();
+      assert.equal(floodSnap.exists, true);
+      const floodData = floodSnap.data()!;
+      assert.equal(floodData.pubSsvNewDocsCount, 2);
+      assert.ok(floodData.pubSsvWritesCount <= 3);
+      assert.equal(floodData.critNewDocsCount, 2);
+      assert.equal(floodData.critWritesCount, 2);
+      assert.equal(floodData.writesCount, 0);
+
+      // Trigger intent limiter to create kprl_* document and verify Timestamp expireAt on all rate-limit docs
+      await api('PATCH', '/api/king-play/admin/settings', {
+        token: 'token-admin',
+        body: { killSwitchActive: false, allowedPracticeGameIds: [GAME_ID], cooldownSeconds: 0 },
+      }, urlA);
+      const sess = await api('POST', '/api/king-play/practice/session', {
+        token: 'token-alice',
+        headers: WRAPPER_HEADERS,
+        body: { gameId: GAME_ID },
+      }, urlA);
+      await api('POST', '/api/king-play/ads/intent', {
+        token: 'token-alice',
+        headers: WRAPPER_HEADERS,
+        body: { gameId: GAME_ID, practiceSessionId: sess.data.sessionId, benefitType: 'hint' },
+      }, urlA);
+      await api('POST', '/api/king-play/ads/intent', {
+        token: 'token-alice',
+        headers: WRAPPER_HEADERS,
+        body: { gameId: GAME_ID, practiceSessionId: sess.data.sessionId, benefitType: 'undo' },
+      }, urlB);
+      const limitedRes = await api('POST', '/api/king-play/ads/intent', {
+        token: 'token-alice',
+        headers: WRAPPER_HEADERS,
+        body: { gameId: GAME_ID, practiceSessionId: sess.data.sessionId, benefitType: 'reveal_clue' },
+      }, urlA);
+      assert.equal(limitedRes.status, 429);
+
+      const rlSnap = await adminDb.collection('king_play_rate_limits').get();
+      assert.ok(rlSnap.size >= 2);
+      for (const d of rlSnap.docs) {
+        const data = d.data();
+        assert.equal(typeof data.expiresAtMs, 'number', `${d.id} missing expiresAtMs`);
+        assert.equal(data.expireAt instanceof Timestamp, true, `${d.id} expireAt must be Firestore Timestamp`);
+        assert.equal(data.expireAt.toMillis(), data.expiresAtMs + KING_PLAY_RATE_LIMIT_TTL_GRACE_MS);
+      }
     } finally {
       await Promise.all([
         new Promise<void>((resolve) => sA.close(() => resolve())),

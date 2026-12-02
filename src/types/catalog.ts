@@ -1,3 +1,6 @@
+export type MobileCondition = 'new' | 'used';
+export type MobilePtaStatus = 'official_pta_approved' | 'non_pta';
+
 export interface CatalogProduct {
   id: string;
   name: string;
@@ -11,9 +14,22 @@ export interface CatalogProduct {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+
+  // Integrated Mobile fields (when category === 'Mobiles')
+  brand?: string;
+  model?: string;
+  ram?: string;
+  storage?: string;
+  color?: string;
+  condition?: MobileCondition;
+  ptaStatus?: MobilePtaStatus;
+  warranty?: string;
+  installmentEligible?: boolean;
+  minDownPaymentPercent?: number;
+  allowedTenures?: number[];
 }
 
-export type CatalogCategory = 'All' | 'Gaming' | 'Audio' | 'Accessories' | 'Wearables' | string;
+export type CatalogCategory = 'All' | 'Mobiles' | 'Gaming' | 'Audio' | 'Accessories' | 'Wearables' | string;
 
 export type SpecialOfferMediaType = 'image' | 'video';
 

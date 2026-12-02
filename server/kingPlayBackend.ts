@@ -1,13 +1,14 @@
 import { createHash, createPublicKey, randomBytes, verify as cryptoVerify } from 'node:crypto';
 import express from 'express';
 import type { Express, NextFunction, Request, RequestHandler, Response } from 'express';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import type { Firestore } from 'firebase-admin/firestore';
 
 export const KING_PLAY_FIRESTORE_DB_ID = 'ai-studio-king-4e115b8f-6ca5-4501-8ff0-73c2c7c21a47';
 export const GOOGLE_ADMOB_VERIFIER_KEYS_URL = 'https://www.gstatic.com/admob/reward/verifier-keys.json';
 export const OFFICIAL_TEST_REWARDED_AD_UNIT_ID = 'ca-app-pub-3940256099942544/5224354917';
 export const ALLOWED_KING_PLAY_BENEFITS = ['hint', 'undo', 'reveal_clue'] as const;
+export const KING_PLAY_RATE_LIMIT_TTL_GRACE_MS = 5 * 60 * 1000;
 
 export const KING_PLAY_QUOTA_BOUNDS = {
   dailyLimitPerUser: { min: 1, max: 50, default: 10 },
@@ -136,6 +137,10 @@ export interface KingPlayRouteOptions {
   intentLimiterMaxRequests?: number;
   alertFloodMaxWritesPerWindow?: number;
   alertFloodMaxNewDocsPerWindow?: number;
+  criticalAlertFloodMaxWritesPerWindow?: number;
+  criticalAlertFloodMaxNewDocsPerWindow?: number;
+  publicSsvAlertFloodMaxWritesPerWindow?: number;
+  publicSsvAlertFloodMaxNewDocsPerWindow?: number;
   alertFloodWindowMs?: number;
   alertDedupWindowMs?: number;
   generalLimiterMaxRequests?: number;
@@ -144,6 +149,43 @@ export interface KingPlayRouteOptions {
 const VALID_AD_UNIT_REGEX = /^ca-app-pub-\d{10,20}\/\d{6,16}$/;
 const SAFE_ID_REGEX = /^[a-zA-Z0-9_.-]{1,64}$/;
 const SAFE_DOC_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
+export type KingPlayAlertSeverity = 'INFO' | 'WARNING' | 'CRITICAL';
+export type KingPlayAlertQuotaPool = 'normal' | 'critical' | 'public_ssv';
+
+const SERVER_ALERT_SEVERITY_BY_EVENT_TYPE: Readonly<Record<string, KingPlayAlertSeverity>> = Object.freeze({
+  emergency_stop_activated: 'CRITICAL',
+  admob_verifier_key_error: 'CRITICAL',
+  configuration_failure: 'CRITICAL',
+  ssv_binding_mismatch: 'CRITICAL',
+  ssv_ad_unit_mismatch: 'CRITICAL',
+  unauthorized_admin_access: 'CRITICAL',
+  ssv_invalid_signature: 'WARNING',
+  ssv_malformed_callback: 'WARNING',
+  ssv_unknown_key: 'WARNING',
+  ssv_replay_attempt: 'WARNING',
+  ssv_rate_limit_exceeded: 'WARNING',
+  abnormal_request_burst: 'WARNING',
+  quota_abuse: 'WARNING',
+  unauthenticated_admin_access: 'WARNING',
+});
+
+export function resolveServerAlertSeverity(eventType: unknown): KingPlayAlertSeverity {
+  const key = typeof eventType === 'string' ? eventType.trim() : '';
+  return SERVER_ALERT_SEVERITY_BY_EVENT_TYPE[key] || 'WARNING';
+}
+
+export function resolveAlertQuotaPool(eventType: unknown): KingPlayAlertQuotaPool {
+  const key = typeof eventType === 'string' ? eventType.trim() : '';
+  if (key === 'ssv_invalid_signature') {
+    return 'public_ssv';
+  }
+  return resolveServerAlertSeverity(key) === 'CRITICAL' ? 'critical' : 'normal';
+}
+
+function computeRateLimitExpireAt(expiresAtMs: number): Timestamp {
+  return Timestamp.fromMillis(expiresAtMs + KING_PLAY_RATE_LIMIT_TTL_GRACE_MS);
+}
 
 const SSV_REQUIRED_SIGNED_KEYS = new Set([
   'ad_unit',
@@ -224,10 +266,11 @@ export function isPracticeGameAllowed(
   gameId: string,
   settings: KingPlaySettings
 ): { ok: true } | { ok: false; status: number; code: string; message: string } {
-  if (!gameId) {
+  const canonicalId = sanitizeSafeGameId(gameId);
+  if (!canonicalId) {
     return { ok: false, status: 400, code: 'INVALID_GAME_ID', message: 'Valid gameId is required.' };
   }
-  if (isForbiddenCoinGame(gameId)) {
+  if (isForbiddenCoinGame(canonicalId)) {
     return {
       ok: false,
       status: 403,
@@ -235,7 +278,10 @@ export function isPracticeGameAllowed(
       message: 'KING SHOP coin-earning games are strictly prohibited in KING PLAY.',
     };
   }
-  if (!settings.allowedPracticeGameIds.includes(gameId)) {
+  const normalizedAllowlist = settings.allowedPracticeGameIds
+    .map((id) => sanitizeSafeGameId(id))
+    .filter(Boolean);
+  if (!normalizedAllowlist.includes(canonicalId)) {
     return {
       ok: false,
       status: 403,
@@ -900,6 +946,7 @@ function createRateLimiter(
                 windowBucket,
                 count: nextCount,
                 expiresAtMs: resetTime,
+                expireAt: computeRateLimitExpireAt(resetTime),
                 updatedAt: nowIso,
               },
               { merge: false }
@@ -963,28 +1010,79 @@ export function registerKingPlayRoutes(
   const alertFloodWindowMs = clampInt(options.alertFloodWindowMs, 60_000, 1000, 3600_000);
   const alertFloodMaxWritesPerWindow = clampInt(options.alertFloodMaxWritesPerWindow, 25, 1, 500);
   const alertFloodMaxNewDocsPerWindow = clampInt(options.alertFloodMaxNewDocsPerWindow, 10, 1, 200);
+  const criticalMaxWrites = clampInt(
+    options.criticalAlertFloodMaxWritesPerWindow,
+    alertFloodMaxWritesPerWindow,
+    1,
+    500
+  );
+  const criticalMaxNewDocs = clampInt(
+    options.criticalAlertFloodMaxNewDocsPerWindow,
+    alertFloodMaxNewDocsPerWindow,
+    1,
+    200
+  );
+  const publicSsvMaxWrites = clampInt(
+    options.publicSsvAlertFloodMaxWritesPerWindow,
+    Math.min(alertFloodMaxWritesPerWindow, 10),
+    1,
+    500
+  );
+  const publicSsvMaxNewDocs = clampInt(
+    options.publicSsvAlertFloodMaxNewDocsPerWindow,
+    Math.min(alertFloodMaxNewDocsPerWindow, 5),
+    1,
+    200
+  );
+
+  const alertOutageCooldownMs = Math.min(alertFloodWindowMs, 5_000);
 
   let currentFloodBucket = -1;
   let alertWritesInWindow = 0;
   let critWritesInWindow = 0;
-  let inFlightAlertWrites = 0;
+  let publicSsvWritesInWindow = 0;
+  let inFlightNormalAlertWrites = 0;
+  let inFlightCriticalAlertWrites = 0;
+  let inFlightPublicSsvAlertWrites = 0;
+  let normalDocFloodSaturated = false;
+  let critDocFloodSaturated = false;
+  let publicSsvDocFloodSaturated = false;
+  let normalConsecutiveTxFailures = 0;
+  let critConsecutiveTxFailures = 0;
+  let publicSsvConsecutiveTxFailures = 0;
+  let normalOutageCooldownUntilMs = 0;
+  let critOutageCooldownUntilMs = 0;
+  let publicSsvOutageCooldownUntilMs = 0;
   const alertDocIdsInWindow = new Set<string>();
   const critDocIdsInWindow = new Set<string>();
+  const publicSsvDocIdsInWindow = new Set<string>();
 
   function resetAlertFloodTracker() {
     currentFloodBucket = -1;
     alertWritesInWindow = 0;
     critWritesInWindow = 0;
-    inFlightAlertWrites = 0;
+    publicSsvWritesInWindow = 0;
+    inFlightNormalAlertWrites = 0;
+    inFlightCriticalAlertWrites = 0;
+    inFlightPublicSsvAlertWrites = 0;
+    normalDocFloodSaturated = false;
+    critDocFloodSaturated = false;
+    publicSsvDocFloodSaturated = false;
+    normalConsecutiveTxFailures = 0;
+    critConsecutiveTxFailures = 0;
+    publicSsvConsecutiveTxFailures = 0;
+    normalOutageCooldownUntilMs = 0;
+    critOutageCooldownUntilMs = 0;
+    publicSsvOutageCooldownUntilMs = 0;
     alertDocIdsInWindow.clear();
     critDocIdsInWindow.clear();
+    publicSsvDocIdsInWindow.clear();
   }
 
   async function writeSecurityAlert(
     db: Firestore,
     entry: {
       eventType: string;
-      severity: 'INFO' | 'WARNING' | 'CRITICAL';
       summary: string;
       eventId?: string;
       uid?: string;
@@ -999,43 +1097,77 @@ export function registerKingPlayRoutes(
       currentFloodBucket = floodBucket;
       alertWritesInWindow = 0;
       critWritesInWindow = 0;
+      publicSsvWritesInWindow = 0;
+      normalDocFloodSaturated = false;
+      critDocFloodSaturated = false;
+      publicSsvDocFloodSaturated = false;
+      normalConsecutiveTxFailures = 0;
+      critConsecutiveTxFailures = 0;
+      publicSsvConsecutiveTxFailures = 0;
+      normalOutageCooldownUntilMs = 0;
+      critOutageCooldownUntilMs = 0;
+      publicSsvOutageCooldownUntilMs = 0;
       alertDocIdsInWindow.clear();
       critDocIdsInWindow.clear();
+      publicSsvDocIdsInWindow.clear();
     }
 
-    const isCritical = entry.severity === 'CRITICAL';
+    const serverSeverity = resolveServerAlertSeverity(entry.eventType);
+    const quotaPool = resolveAlertQuotaPool(entry.eventType);
     const windowBucket = Math.floor(nowMs / alertDedupWindowMs);
     const safeDedup = String(entry.dedupKey || entry.eventType).replace(/[^a-zA-Z0-9_.:-]/g, '_').slice(0, 128);
     const hash = createHash('sha256').update(`${safeDedup}|w:${windowBucket}`).digest('hex').slice(0, 24);
     const alertDocId = `kpa_${hash}`;
 
-    const criticalMaxWrites = 20;
-    const criticalMaxNewDocs = 20;
-
-    if (isCritical) {
-      if (critWritesInWindow + inFlightAlertWrites >= criticalMaxWrites) {
+    if (quotaPool === 'critical') {
+      if (nowMs < critOutageCooldownUntilMs) {
+        return { persisted: false, throttled: true, reason: 'CRITICAL_ALERT_OUTAGE_COOLDOWN' };
+      }
+      if (critWritesInWindow + inFlightCriticalAlertWrites >= criticalMaxWrites) {
         return { persisted: false, throttled: true, reason: 'CRITICAL_ALERT_FLOOD_THROTTLED' };
       }
-      if (!critDocIdsInWindow.has(alertDocId) && critDocIdsInWindow.size >= criticalMaxNewDocs) {
+      if (!critDocIdsInWindow.has(alertDocId) && (critDocFloodSaturated || critDocIdsInWindow.size >= criticalMaxNewDocs)) {
         return { persisted: false, throttled: true, reason: 'CRITICAL_ALERT_DOC_FLOOD_THROTTLED' };
       }
+    } else if (quotaPool === 'public_ssv') {
+      if (nowMs < publicSsvOutageCooldownUntilMs) {
+        return { persisted: false, throttled: true, reason: 'PUBLIC_SSV_ALERT_OUTAGE_COOLDOWN' };
+      }
+      if (publicSsvWritesInWindow + inFlightPublicSsvAlertWrites >= publicSsvMaxWrites) {
+        return { persisted: false, throttled: true, reason: 'PUBLIC_SSV_ALERT_FLOOD_THROTTLED' };
+      }
+      if (!publicSsvDocIdsInWindow.has(alertDocId) && (publicSsvDocFloodSaturated || publicSsvDocIdsInWindow.size >= publicSsvMaxNewDocs)) {
+        return { persisted: false, throttled: true, reason: 'PUBLIC_SSV_ALERT_DOC_FLOOD_THROTTLED' };
+      }
     } else {
-      if (alertWritesInWindow + inFlightAlertWrites >= alertFloodMaxWritesPerWindow) {
+      if (nowMs < normalOutageCooldownUntilMs) {
+        return { persisted: false, throttled: true, reason: 'ALERT_OUTAGE_COOLDOWN' };
+      }
+      if (alertWritesInWindow + inFlightNormalAlertWrites >= alertFloodMaxWritesPerWindow) {
         return { persisted: false, throttled: true, reason: 'ALERT_FLOOD_THROTTLED' };
       }
-      if (!alertDocIdsInWindow.has(alertDocId) && alertDocIdsInWindow.size >= alertFloodMaxNewDocsPerWindow) {
+      if (!alertDocIdsInWindow.has(alertDocId) && (normalDocFloodSaturated || alertDocIdsInWindow.size >= alertFloodMaxNewDocsPerWindow)) {
         return { persisted: false, throttled: true, reason: 'ALERT_DOC_FLOOD_THROTTLED' };
       }
     }
 
-    inFlightAlertWrites += 1;
-    const isReservedNewDoc = isCritical
-      ? !critDocIdsInWindow.has(alertDocId)
-      : !alertDocIdsInWindow.has(alertDocId);
+    if (quotaPool === 'critical') {
+      inFlightCriticalAlertWrites += 1;
+    } else if (quotaPool === 'public_ssv') {
+      inFlightPublicSsvAlertWrites += 1;
+    } else {
+      inFlightNormalAlertWrites += 1;
+    }
 
+    const activeDocSet =
+      quotaPool === 'critical'
+        ? critDocIdsInWindow
+        : quotaPool === 'public_ssv'
+        ? publicSsvDocIdsInWindow
+        : alertDocIdsInWindow;
+    const isReservedNewDoc = !activeDocSet.has(alertDocId);
     if (isReservedNewDoc) {
-      if (isCritical) critDocIdsInWindow.add(alertDocId);
-      else alertDocIdsInWindow.add(alertDocId);
+      activeDocSet.add(alertDocId);
     }
 
     try {
@@ -1044,6 +1176,7 @@ export function registerKingPlayRoutes(
       const safeUid = typeof entry.uid === 'string' ? entry.uid.slice(0, 128) : '';
       const alertRef = db.collection('king_play_security_alerts').doc(alertDocId);
       const floodRef = db.collection('king_play_rate_limits').doc(`kpa_flood_${floodBucket}`);
+      const floodExpiresAtMs = (floodBucket + 1) * alertFloodWindowMs;
 
       const txRes = await db.runTransaction(async (tx) => {
         const [snap, floodSnap] = await Promise.all([tx.get(alertRef), tx.get(floodRef)]);
@@ -1052,13 +1185,22 @@ export function registerKingPlayRoutes(
         const sharedNewDocs = Math.max(0, Number(floodData.newDocsCount) || 0);
         const sharedCritWrites = Math.max(0, Number(floodData.critWritesCount) || 0);
         const sharedCritNewDocs = Math.max(0, Number(floodData.critNewDocsCount) || 0);
+        const sharedPubSsvWrites = Math.max(0, Number(floodData.pubSsvWritesCount) || 0);
+        const sharedPubSsvNewDocs = Math.max(0, Number(floodData.pubSsvNewDocsCount) || 0);
 
-        if (isCritical) {
+        if (quotaPool === 'critical') {
           if (sharedCritWrites >= criticalMaxWrites) {
             return { persisted: false, throttled: true, reason: 'CRITICAL_ALERT_FLOOD_THROTTLED' };
           }
           if (!snap.exists && sharedCritNewDocs >= criticalMaxNewDocs) {
             return { persisted: false, throttled: true, reason: 'CRITICAL_ALERT_DOC_FLOOD_THROTTLED' };
+          }
+        } else if (quotaPool === 'public_ssv') {
+          if (sharedPubSsvWrites >= publicSsvMaxWrites) {
+            return { persisted: false, throttled: true, reason: 'PUBLIC_SSV_ALERT_FLOOD_THROTTLED' };
+          }
+          if (!snap.exists && sharedPubSsvNewDocs >= publicSsvMaxNewDocs) {
+            return { persisted: false, throttled: true, reason: 'PUBLIC_SSV_ALERT_DOC_FLOOD_THROTTLED' };
           }
         } else {
           if (sharedWrites >= alertFloodMaxWritesPerWindow) {
@@ -1069,17 +1211,21 @@ export function registerKingPlayRoutes(
           }
         }
 
+        const isNewDoc = !snap.exists;
         tx.set(
           floodRef,
           {
             id: floodRef.id,
             limiter: 'alert_flood',
             windowBucket: floodBucket,
-            writesCount: sharedWrites + (isCritical ? 0 : 1),
-            newDocsCount: sharedNewDocs + (isCritical ? 0 : (snap.exists ? 0 : 1)),
-            critWritesCount: sharedCritWrites + (isCritical ? 1 : 0),
-            critNewDocsCount: sharedCritNewDocs + (isCritical && !snap.exists ? 1 : 0),
-            expiresAtMs: (floodBucket + 1) * alertFloodWindowMs,
+            writesCount: sharedWrites + (quotaPool === 'normal' ? 1 : 0),
+            newDocsCount: sharedNewDocs + (quotaPool === 'normal' && isNewDoc ? 1 : 0),
+            critWritesCount: sharedCritWrites + (quotaPool === 'critical' ? 1 : 0),
+            critNewDocsCount: sharedCritNewDocs + (quotaPool === 'critical' && isNewDoc ? 1 : 0),
+            pubSsvWritesCount: sharedPubSsvWrites + (quotaPool === 'public_ssv' ? 1 : 0),
+            pubSsvNewDocsCount: sharedPubSsvNewDocs + (quotaPool === 'public_ssv' && isNewDoc ? 1 : 0),
+            expiresAtMs: floodExpiresAtMs,
+            expireAt: computeRateLimitExpireAt(floodExpiresAtMs),
             updatedAt: nowIso,
           },
           { merge: false }
@@ -1100,7 +1246,7 @@ export function registerKingPlayRoutes(
         tx.set(alertRef, {
           id: alertDocId,
           eventType: entry.eventType,
-          severity: entry.severity,
+          severity: serverSeverity,
           createdAt: nowIso,
           lastSeenAt: nowIso,
           summary: safeSummary,
@@ -1115,23 +1261,68 @@ export function registerKingPlayRoutes(
 
       if (txRes.throttled) {
         if (isReservedNewDoc) {
-          if (isCritical) critDocIdsInWindow.delete(alertDocId);
-          else alertDocIdsInWindow.delete(alertDocId);
+          activeDocSet.delete(alertDocId);
+        }
+        if (txRes.reason === 'ALERT_FLOOD_THROTTLED') {
+          alertWritesInWindow = Math.max(alertWritesInWindow, alertFloodMaxWritesPerWindow);
+        } else if (txRes.reason === 'ALERT_DOC_FLOOD_THROTTLED') {
+          normalDocFloodSaturated = true;
+        } else if (txRes.reason === 'CRITICAL_ALERT_FLOOD_THROTTLED') {
+          critWritesInWindow = Math.max(critWritesInWindow, criticalMaxWrites);
+        } else if (txRes.reason === 'CRITICAL_ALERT_DOC_FLOOD_THROTTLED') {
+          critDocFloodSaturated = true;
+        } else if (txRes.reason === 'PUBLIC_SSV_ALERT_FLOOD_THROTTLED') {
+          publicSsvWritesInWindow = Math.max(publicSsvWritesInWindow, publicSsvMaxWrites);
+        } else if (txRes.reason === 'PUBLIC_SSV_ALERT_DOC_FLOOD_THROTTLED') {
+          publicSsvDocFloodSaturated = true;
         }
         return txRes;
       }
-      if (isCritical) critWritesInWindow += 1;
-      else alertWritesInWindow += 1;
+      if (quotaPool === 'critical') {
+        critWritesInWindow += 1;
+        critConsecutiveTxFailures = 0;
+        critOutageCooldownUntilMs = 0;
+      } else if (quotaPool === 'public_ssv') {
+        publicSsvWritesInWindow += 1;
+        publicSsvConsecutiveTxFailures = 0;
+        publicSsvOutageCooldownUntilMs = 0;
+      } else {
+        alertWritesInWindow += 1;
+        normalConsecutiveTxFailures = 0;
+        normalOutageCooldownUntilMs = 0;
+      }
       return txRes;
     } catch (err) {
-      if (isReservedNewDoc) {
-        if (isCritical) critDocIdsInWindow.delete(alertDocId);
-        else alertDocIdsInWindow.delete(alertDocId);
+      // Count failed attempt and apply L1 cooldown so a Firestore outage cannot bypass flood protection or trigger retry storms
+      if (quotaPool === 'critical') {
+        critWritesInWindow += 1;
+        critConsecutiveTxFailures += 1;
+        if (critConsecutiveTxFailures >= 3) {
+          critOutageCooldownUntilMs = nowMs + alertOutageCooldownMs;
+        }
+      } else if (quotaPool === 'public_ssv') {
+        publicSsvWritesInWindow += 1;
+        publicSsvConsecutiveTxFailures += 1;
+        if (publicSsvConsecutiveTxFailures >= 3) {
+          publicSsvOutageCooldownUntilMs = nowMs + alertOutageCooldownMs;
+        }
+      } else {
+        alertWritesInWindow += 1;
+        normalConsecutiveTxFailures += 1;
+        if (normalConsecutiveTxFailures >= 3) {
+          normalOutageCooldownUntilMs = nowMs + alertOutageCooldownMs;
+        }
       }
       console.warn('[KING PLAY Alert] Failed to persist security alert:', err);
       return { persisted: false, reason: 'PERSISTENCE_FAILED' };
     } finally {
-      inFlightAlertWrites = Math.max(0, inFlightAlertWrites - 1);
+      if (quotaPool === 'critical') {
+        inFlightCriticalAlertWrites = Math.max(0, inFlightCriticalAlertWrites - 1);
+      } else if (quotaPool === 'public_ssv') {
+        inFlightPublicSsvAlertWrites = Math.max(0, inFlightPublicSsvAlertWrites - 1);
+      } else {
+        inFlightNormalAlertWrites = Math.max(0, inFlightNormalAlertWrites - 1);
+      }
     }
   }
 
@@ -1158,7 +1349,6 @@ export function registerKingPlayRoutes(
     async (req, key) => {
       await writeSecurityAlert(getDb(), {
         eventType: 'abnormal_request_burst',
-        severity: 'WARNING',
         summary: `Ad intent rate limit exceeded on ${req.path} for ${key.slice(0, 32)}`,
         uid: (req as any).user?.uid,
         dedupKey: `rate_limit:intent:${key.slice(0, 64)}`,
@@ -1176,7 +1366,6 @@ export function registerKingPlayRoutes(
     async (req, key) => {
       await writeSecurityAlert(getDb(), {
         eventType: 'abnormal_request_burst',
-        severity: 'WARNING',
         summary: `Practice session rate limit exceeded for ${key.slice(0, 32)}`,
         uid: (req as any).user?.uid,
         dedupKey: `rate_limit:session:${key.slice(0, 64)}`,
@@ -1194,7 +1383,6 @@ export function registerKingPlayRoutes(
     async (req, key) => {
       await writeSecurityAlert(getDb(), {
         eventType: 'abnormal_request_burst',
-        severity: 'WARNING',
         summary: `Benefit consume rate limit exceeded for ${key.slice(0, 32)}`,
         uid: (req as any).user?.uid,
         dedupKey: `rate_limit:consume:${key.slice(0, 64)}`,
@@ -1211,8 +1399,7 @@ export function registerKingPlayRoutes(
     options.ssvLimiterMaxEntries ?? 10_000,
     async (_req, key) => {
       await writeSecurityAlert(getDb(), {
-        eventType: 'abnormal_request_burst',
-        severity: 'CRITICAL',
+        eventType: 'ssv_rate_limit_exceeded',
         summary: `SSV callback rate limit exceeded from source ${key.slice(0, 48)}`,
         dedupKey: `rate_limit:ssv:${key.slice(0, 64)}`,
       });
@@ -1259,8 +1446,7 @@ export function registerKingPlayRoutes(
               ? `Unauthenticated admin endpoint request (${req.method} ${req.path})`
               : `Unauthorized Super Admin attempt (${req.method} ${req.path}) by ${actor?.uid || 'unknown'}`;
           void writeSecurityAlert(getDb(), {
-            eventType: 'unauthorized_admin_access',
-            severity: res.statusCode === 403 ? 'CRITICAL' : 'WARNING',
+            eventType: res.statusCode === 403 ? 'unauthorized_admin_access' : 'unauthenticated_admin_access',
             summary,
             uid: actor?.uid,
             dedupKey: `unauth_admin:${stage}:${res.statusCode}:${String(actorKey).slice(0, 48)}`,
@@ -1398,7 +1584,6 @@ export function registerKingPlayRoutes(
     } catch (err: any) {
       await writeSecurityAlert(getDb(), {
         eventType: 'admob_verifier_key_error',
-        severity: 'CRITICAL',
         summary: `AdMob verifier key fetch/validation failed: ${String(err?.message || 'unknown error').slice(0, 120)}`,
         dedupKey: `admob_key_error:${String(err?.message || 'fetch_failed').slice(0, 48)}`,
       });
@@ -1448,7 +1633,6 @@ export function registerKingPlayRoutes(
     if (err instanceof KingPlayConfigError) {
       await writeSecurityAlert(db, {
         eventType: 'configuration_failure',
-        severity: 'CRITICAL',
         summary: `KING PLAY configuration unavailable on ${endpoint}: ${err.message.slice(0, 120)}`,
         dedupKey: `config_failure:${endpoint}`,
       });
@@ -1537,7 +1721,7 @@ export function registerKingPlayRoutes(
         )
         .map((b: any) => ({
           id: b.id,
-          gameId: b.gameId,
+          gameId: sanitizeSafeGameId(b.gameId) || b.gameId,
           practiceSessionId: b.practiceSessionId,
           benefitType: b.benefitType,
           remainingUses: b.remainingUses,
@@ -1804,7 +1988,7 @@ export function registerKingPlayRoutes(
             };
           }
 
-          if (sessionData.gameId !== gameId) {
+          if (sanitizeSafeGameId(sessionData.gameId) !== gameId) {
             return {
               blocked: true as const,
               status: 403,
@@ -1958,7 +2142,6 @@ export function registerKingPlayRoutes(
           if ((txResult as any).quotaAbuse) {
             await writeSecurityAlert(db, {
               eventType: 'quota_abuse',
-              severity: 'WARNING',
               summary: `Quota limit blocked (${txResult.code}) for user ${user.uid} on ${rawBenefit}`,
               uid: user.uid,
               dedupKey: `quota_abuse:${user.uid}:${txResult.code}:${(txResult as any).dateKey || 'utc'}`,
@@ -2002,8 +2185,7 @@ export function registerKingPlayRoutes(
       const errCode = parsed.errorCode || 'MALFORMED_CALLBACK';
       warnRejectedSsv(errCode, nowMs);
       await writeSecurityAlert(db, {
-        eventType: 'ssv_invalid_signature',
-        severity: 'WARNING',
+        eventType: 'ssv_malformed_callback',
         summary: `Rejected malformed/unsigned SSV callback (${errCode})`,
         dedupKey: `ssv_malformed:${errCode}`,
       });
@@ -2035,7 +2217,6 @@ export function registerKingPlayRoutes(
         warnRejectedSsv('UNKNOWN_KEY_ID', nowMs);
         await writeSecurityAlert(db, {
           eventType: 'ssv_unknown_key',
-          severity: 'WARNING',
           summary: `SSV callback rejected due to unknown/unavailable verifier key_id (${keyId})`,
           uid: userId,
           eventId: transactionId,
@@ -2053,7 +2234,6 @@ export function registerKingPlayRoutes(
         warnRejectedSsv('INVALID_SSV_SIGNATURE', nowMs);
         await writeSecurityAlert(db, {
           eventType: 'ssv_invalid_signature',
-          severity: 'CRITICAL',
           summary: `SSV cryptographic signature verification failed for key_id ${keyId}`,
           uid: userId,
           eventId: transactionId,
@@ -2103,7 +2283,6 @@ export function registerKingPlayRoutes(
         });
         await writeSecurityAlert(db, {
           eventType: 'ssv_ad_unit_mismatch',
-          severity: 'CRITICAL',
           summary: `SSV callback presented disallowed ad_unit (${adUnit.slice(0, 48)})`,
           uid: userId,
           eventId: transactionId,
@@ -2224,7 +2403,7 @@ export function registerKingPlayRoutes(
         const sessionData = sessionSnap.data()!;
         if (
           sessionData.uid !== userId ||
-          sessionData.gameId !== intentGameId ||
+          sanitizeSafeGameId(sessionData.gameId) !== intentGameId ||
           sessionData.mode !== 'practice' ||
           sessionData.isPracticeOnly !== true ||
           sessionData.monetaryRewardAllowed !== false ||
@@ -2412,7 +2591,6 @@ export function registerKingPlayRoutes(
         if ((txOutcome as any).quotaAbuse) {
           await writeSecurityAlert(db, {
             eventType: 'quota_abuse',
-            severity: 'WARNING',
             summary: `SSV fulfillment blocked (${txOutcome.code}) for user ${userId}`,
             uid: userId,
             eventId: transactionId,
@@ -2421,7 +2599,6 @@ export function registerKingPlayRoutes(
         } else if (txOutcome.code === 'USER_MISMATCH' || txOutcome.code === 'INTENT_AD_UNIT_MISMATCH') {
           await writeSecurityAlert(db, {
             eventType: 'ssv_binding_mismatch',
-            severity: 'CRITICAL',
             summary: `SSV rejected (${txOutcome.code}) for intent ${intentId}`,
             uid: userId,
             eventId: transactionId,
@@ -2438,7 +2615,6 @@ export function registerKingPlayRoutes(
       if (txOutcome.idempotentReplay) {
         await writeSecurityAlert(db, {
           eventType: 'ssv_replay_attempt',
-          severity: 'WARNING',
           summary: `Duplicate SSV transaction_id replay detected (${transactionId})`,
           uid: userId,
           eventId: transactionId,
@@ -2486,7 +2662,7 @@ export function registerKingPlayRoutes(
         return res.json({
           ok: true,
           intentId: data.id,
-          gameId: data.gameId,
+          gameId: sanitizeSafeGameId(data.gameId) || data.gameId,
           practiceSessionId: data.practiceSessionId,
           benefitType: data.benefitType,
           status: effectiveStatus,
@@ -2607,7 +2783,7 @@ export function registerKingPlayRoutes(
               message: 'Practice session is not restricted to non-monetary practice mode.',
             };
           }
-          if (session.gameId !== gameId) {
+          if (sanitizeSafeGameId(session.gameId) !== gameId) {
             return {
               ok: false as const,
               status: 403,
@@ -2633,7 +2809,7 @@ export function registerKingPlayRoutes(
             };
           }
 
-          if (benefit.gameId !== gameId) {
+          if (sanitizeSafeGameId(benefit.gameId) !== gameId) {
             return {
               ok: false as const,
               status: 403,
@@ -2683,6 +2859,7 @@ export function registerKingPlayRoutes(
             consumedInSessionId: practiceSessionId,
           });
 
+          const canonicalBenefitGameId = sanitizeSafeGameId(benefit.gameId) || gameId;
           tx.set(auditRef, {
             id: auditRef.id,
             eventType: 'benefit_consumed',
@@ -2690,7 +2867,7 @@ export function registerKingPlayRoutes(
             benefitId,
             intentId: benefit.sourceIntentId || '',
             practiceSessionId,
-            details: { gameId: benefit.gameId, benefitType: benefit.benefitType },
+            details: { gameId: canonicalBenefitGameId, benefitType: benefit.benefitType },
             createdAt: nowIso,
           });
 
@@ -2698,7 +2875,7 @@ export function registerKingPlayRoutes(
             ok: true as const,
             status: 200,
             benefitId,
-            gameId: benefit.gameId,
+            gameId: canonicalBenefitGameId,
             practiceSessionId,
             benefitType: benefit.benefitType,
             remainingUses: 0,
@@ -3015,7 +3192,6 @@ export function registerKingPlayRoutes(
         if (active) {
           await writeSecurityAlert(db, {
             eventType: 'emergency_stop_activated',
-            severity: 'CRITICAL',
             summary: `Emergency Kill Switch activated by ${user.email || user.uid}: ${reason || 'Emergency stop'}`,
             uid: user.uid,
             dedupKey: `emergency_stop:${user.uid}`,
@@ -3137,7 +3313,6 @@ export function registerKingPlayRoutes(
       } catch (err: any) {
         await writeSecurityAlert(db, {
           eventType: 'admob_verifier_key_error',
-          severity: 'CRITICAL',
           summary: `Manual AdMob verifier key refresh failed: ${String(err?.message || 'unknown error').slice(0, 120)}`,
           uid: (req as any).user?.uid,
           dedupKey: 'admob_key_error:manual_refresh',

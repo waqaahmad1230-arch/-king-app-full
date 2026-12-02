@@ -30,7 +30,6 @@ import {
   updateKingPlayAdminSettings,
   toggleKingPlayKillSwitch,
   fetchKingPlayAdminStatus,
-  fetchKingPlayAdminLogs,
   fetchKingPlayAdminLogsPage,
   refreshKingPlayVerifierKeys,
   fetchKingPlaySecurityAlertsPage,
@@ -75,10 +74,20 @@ export const KingPlayAdminSection: React.FC<KingPlayAdminSectionProps> = ({
   const [status, setStatus] = useState<KingPlayAdminStatus | null>(null);
   const [dirtySettings, setDirtySettings] = useState<Partial<KingPlayAdminSettings>>({});
 
-  // Logs State
+  // Logs State (independent pagination for SSV & Audit logs)
   const [auditLogs, setAuditLogs] = useState<KingPlayAuditLog[]>([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditLoadingMore, setAuditLoadingMore] = useState(false);
+  const [auditNextCursor, setAuditNextCursor] = useState<string | null>(null);
+  const [auditHasMore, setAuditHasMore] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+
   const [ssvEvents, setSsvEvents] = useState<KingPlaySsvEventLog[]>([]);
-  const [logsLoading, setLogsLoading] = useState(false);
+  const [ssvLoading, setSsvLoading] = useState(false);
+  const [ssvLoadingMore, setSsvLoadingMore] = useState(false);
+  const [ssvNextCursor, setSsvNextCursor] = useState<string | null>(null);
+  const [ssvHasMore, setSsvHasMore] = useState(false);
+  const [ssvError, setSsvError] = useState<string | null>(null);
   const [logFilterQuery, setLogFilterQuery] = useState('');
 
   // Security Alerts State
@@ -220,29 +229,109 @@ export const KingPlayAdminSection: React.FC<KingPlayAdminSectionProps> = ({
     loadInitialData();
   }, [loadInitialData]);
 
-  // Load Logs
-  const loadLogs = useCallback(
-    async (type: 'all' | 'audit' | 'ssv' = 'all') => {
-      if (!isSuperAdminAuthed) return;
-      setLogsLoading(true);
-      try {
-        const logs = await fetchKingPlayAdminLogs(type, 50);
-        setAuditLogs(logs.auditLogs);
-        setSsvEvents(logs.ssvEvents);
-      } catch (err: any) {
-        showToast(err.message || 'Failed to fetch KING PLAY logs');
-      } finally {
-        setLogsLoading(false);
-      }
-    },
-    [isSuperAdminAuthed, showToast]
-  );
+  // Load SSV Logs (independent cursor pagination)
+  const loadSsvEvents = useCallback(async () => {
+    if (!isSuperAdminAuthed) return;
+    setSsvLoading(true);
+    setSsvError(null);
+    try {
+      const page = await fetchKingPlayAdminLogsPage({ type: 'ssv', limit: 50 });
+      setSsvEvents(page.ssvEvents);
+      setSsvHasMore(page.hasMoreSsv);
+      setSsvNextCursor(page.nextSsvCursor);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to fetch KING PLAY SSV events';
+      setSsvError(msg);
+      showToast(msg);
+    } finally {
+      setSsvLoading(false);
+    }
+  }, [isSuperAdminAuthed, showToast]);
+
+  const loadMoreSsvEvents = useCallback(async () => {
+    if (!isSuperAdminAuthed || !ssvNextCursor || ssvLoadingMore) return;
+    setSsvLoadingMore(true);
+    setSsvError(null);
+    try {
+      const page = await fetchKingPlayAdminLogsPage({
+        type: 'ssv',
+        limit: 50,
+        ssvCursor: ssvNextCursor,
+      });
+      setSsvEvents((prev) => {
+        const seen = new Set(prev.map((e) => e.transactionId));
+        const merged = [...prev];
+        for (const item of page.ssvEvents) {
+          if (!seen.has(item.transactionId)) merged.push(item);
+        }
+        return merged;
+      });
+      setSsvHasMore(page.hasMoreSsv);
+      setSsvNextCursor(page.nextSsvCursor);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to load older SSV events';
+      setSsvError(msg);
+      showToast(msg);
+    } finally {
+      setSsvLoadingMore(false);
+    }
+  }, [isSuperAdminAuthed, ssvNextCursor, ssvLoadingMore, showToast]);
+
+  // Load Audit Logs (independent cursor pagination)
+  const loadAuditLogs = useCallback(async () => {
+    if (!isSuperAdminAuthed) return;
+    setAuditLoading(true);
+    setAuditError(null);
+    try {
+      const page = await fetchKingPlayAdminLogsPage({ type: 'audit', limit: 50 });
+      setAuditLogs(page.auditLogs);
+      setAuditHasMore(page.hasMoreAudit);
+      setAuditNextCursor(page.nextAuditCursor);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to fetch KING PLAY audit logs';
+      setAuditError(msg);
+      showToast(msg);
+    } finally {
+      setAuditLoading(false);
+    }
+  }, [isSuperAdminAuthed, showToast]);
+
+  const loadMoreAuditLogs = useCallback(async () => {
+    if (!isSuperAdminAuthed || !auditNextCursor || auditLoadingMore) return;
+    setAuditLoadingMore(true);
+    setAuditError(null);
+    try {
+      const page = await fetchKingPlayAdminLogsPage({
+        type: 'audit',
+        limit: 50,
+        auditCursor: auditNextCursor,
+      });
+      setAuditLogs((prev) => {
+        const seen = new Set(prev.map((l) => l.id));
+        const merged = [...prev];
+        for (const item of page.auditLogs) {
+          if (!seen.has(item.id)) merged.push(item);
+        }
+        return merged;
+      });
+      setAuditHasMore(page.hasMoreAudit);
+      setAuditNextCursor(page.nextAuditCursor);
+    } catch (err: any) {
+      const msg = err?.message || 'Failed to load older audit logs';
+      setAuditError(msg);
+      showToast(msg);
+    } finally {
+      setAuditLoadingMore(false);
+    }
+  }, [isSuperAdminAuthed, auditNextCursor, auditLoadingMore, showToast]);
 
   useEffect(() => {
-    if (activeTab === 'ssv_logs' || activeTab === 'audit_logs') {
-      loadLogs();
+    if (activeTab === 'ssv_logs') {
+      loadSsvEvents();
+    } else if (activeTab === 'audit_logs') {
+      loadAuditLogs();
     }
-  }, [activeTab, loadLogs]);
+  }, [activeTab, loadSsvEvents, loadAuditLogs]);
 
   // Form Value Change Handler
   const handleSettingChange = <K extends keyof KingPlayAdminSettings>(
@@ -359,7 +448,7 @@ export const KingPlayAdminSection: React.FC<KingPlayAdminSectionProps> = ({
       setAllowlistError('Invalid game ID format (alphanumeric, max 64 chars).');
       return;
     }
-    if (currentAllowedGames.includes(cleanId)) {
+    if (currentAllowedGames.some((id) => id.trim().toLowerCase() === cleanId)) {
       setAllowlistError(`Game "${cleanId}" is already allowlisted.`);
       return;
     }
@@ -376,9 +465,10 @@ export const KingPlayAdminSection: React.FC<KingPlayAdminSectionProps> = ({
   };
 
   const handleRemoveGameFromAllowlist = (gameId: string) => {
-    const nextList = currentAllowedGames.filter((id) => id !== gameId);
+    const target = gameId.trim().toLowerCase();
+    const nextList = currentAllowedGames.filter((id) => id.trim().toLowerCase() !== target);
     handleSettingChange('allowedPracticeGameIds', nextList);
-    showToast(`Removed "${gameId}" from allowlist (save required)`);
+    showToast(`Removed "${target || gameId}" from allowlist (save required)`);
   };
 
   // Effective Current Settings (merging base settings + dirty edits)
@@ -898,7 +988,7 @@ export const KingPlayAdminSection: React.FC<KingPlayAdminSectionProps> = ({
                   >
                     <option value="">-- Choose Catalog Game --</option>
                     {allGames
-                      .filter((g) => !FORBIDDEN_COIN_GAMES.has(g.id))
+                      .filter((g) => !FORBIDDEN_COIN_GAMES.has(String(g.id || '').trim().toLowerCase()))
                       .map((g) => (
                         <option key={g.id} value={g.id}>
                           {g.title || g.id} ({g.category || 'Game'})
@@ -1293,93 +1383,149 @@ export const KingPlayAdminSection: React.FC<KingPlayAdminSectionProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => loadLogs('ssv')}
-              disabled={logsLoading}
-              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-300 flex items-center gap-1.5 transition cursor-pointer self-start sm:self-auto"
+              onClick={loadSsvEvents}
+              disabled={ssvLoading}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-300 flex items-center gap-1.5 transition cursor-pointer self-start sm:self-auto disabled:opacity-50"
             >
-              {logsLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+              {ssvLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
               <span>Refresh Events</span>
             </button>
           </div>
 
-          <div className="overflow-x-auto rounded-2xl border border-slate-800/90 bg-[#080d1a]">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-[#050811] border-b border-slate-800/90 text-[11px] text-slate-400 font-bold uppercase tracking-wider">
-                <tr>
-                  <th className="py-3 px-4">Transaction ID</th>
-                  <th className="py-3 px-4">Game</th>
-                  <th className="py-3 px-4">Benefit</th>
-                  <th className="py-3 px-4">User UID</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4">Processed At</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-800/50">
-                {ssvEvents
-                  .filter((event) => {
-                    if (!logFilterQuery.trim()) return true;
-                    const q = logFilterQuery.toLowerCase();
-                    return (
-                      event.transactionId.toLowerCase().includes(q) ||
-                      event.gameId.toLowerCase().includes(q) ||
-                      event.uid.toLowerCase().includes(q)
-                    );
-                  })
-                  .map((event) => (
-                    <tr key={event.transactionId} className="hover:bg-slate-900/40 transition">
-                      <td className="py-3 px-4 font-mono text-[11px] text-slate-300">
-                        <div className="flex items-center gap-1.5">
-                          <span className="truncate max-w-[120px]">{event.transactionId}</span>
-                          <button
-                            type="button"
-                            onClick={() => copyToClipboard(event.transactionId, `tx_${event.transactionId}`)}
-                            className="hover:text-white transition"
-                          >
-                            {copiedField === `tx_${event.transactionId}` ? (
-                              <Check className="w-3 h-3 text-emerald-400" />
-                            ) : (
-                              <Copy className="w-3 h-3 text-slate-500" />
-                            )}
-                          </button>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 font-bold text-white">{event.gameId}</td>
-                      <td className="py-3 px-4">
-                        <span className="text-[11px] font-mono text-blue-300">
-                          {event.grantedBenefitType || 'hint'}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-[11px] text-slate-400">
-                        {event.uid.slice(0, 10)}…
-                      </td>
-                      <td className="py-3 px-4">
-                        {event.signatureVerified ? (
-                          <span className="text-[11px] text-emerald-400 flex items-center gap-1 font-bold">
-                            <CheckCircle2 className="w-3 h-3" />
-                            Verified
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-red-400 flex items-center gap-1 font-bold">
-                            <XCircle className="w-3 h-3" />
-                            Rejected
-                          </span>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-slate-400 text-[11px]">
-                        {event.processedAt ? new Date(event.processedAt).toLocaleString() : '—'}
-                      </td>
+          {ssvError && (
+            <div className="p-3 rounded-xl bg-red-950/30 border border-red-500/40 text-red-200 text-xs flex items-center justify-between gap-3">
+              <span className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+                {ssvError}
+              </span>
+              <button
+                type="button"
+                onClick={loadSsvEvents}
+                className="px-2.5 py-1 rounded-lg bg-red-600/30 hover:bg-red-600/50 border border-red-400/40 text-[11px] font-bold cursor-pointer shrink-0"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {ssvLoading && ssvEvents.length === 0 ? (
+            <div className="p-8 text-center text-slate-400 text-xs border border-slate-800/80 bg-[#080d1a] rounded-2xl flex items-center justify-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+              <span>Loading SSV callback events...</span>
+            </div>
+          ) : (
+            <>
+              <div className="overflow-x-auto rounded-2xl border border-slate-800/90 bg-[#080d1a]">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-[#050811] border-b border-slate-800/90 text-[11px] text-slate-400 font-bold uppercase tracking-wider">
+                    <tr>
+                      <th className="py-3 px-4">Transaction ID</th>
+                      <th className="py-3 px-4">Game</th>
+                      <th className="py-3 px-4">Benefit</th>
+                      <th className="py-3 px-4">User UID</th>
+                      <th className="py-3 px-4">Status</th>
+                      <th className="py-3 px-4">Processed At</th>
                     </tr>
-                  ))}
-                {ssvEvents.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="py-8 text-center text-slate-500 text-xs">
-                      No SSV callbacks recorded in king_play_ssv_events yet.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-800/50">
+                    {ssvEvents
+                      .filter((event) => {
+                        if (!logFilterQuery.trim()) return true;
+                        const q = logFilterQuery.toLowerCase();
+                        return (
+                          event.transactionId.toLowerCase().includes(q) ||
+                          event.gameId.toLowerCase().includes(q) ||
+                          event.uid.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((event) => (
+                        <tr key={event.transactionId} className="hover:bg-slate-900/40 transition">
+                          <td className="py-3 px-4 font-mono text-[11px] text-slate-300">
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate max-w-[120px]">{event.transactionId}</span>
+                              <button
+                                type="button"
+                                onClick={() => copyToClipboard(event.transactionId, `tx_${event.transactionId}`)}
+                                className="hover:text-white transition"
+                              >
+                                {copiedField === `tx_${event.transactionId}` ? (
+                                  <Check className="w-3 h-3 text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-3 h-3 text-slate-500" />
+                                )}
+                              </button>
+                            </div>
+                          </td>
+                          <td className="py-3 px-4 font-bold text-white">{event.gameId}</td>
+                          <td className="py-3 px-4">
+                            <span className="text-[11px] font-mono text-blue-300">
+                              {event.grantedBenefitType || 'hint'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 font-mono text-[11px] text-slate-400">
+                            {event.uid.slice(0, 10)}…
+                          </td>
+                          <td className="py-3 px-4">
+                            {event.signatureVerified ? (
+                              <span className="text-[11px] text-emerald-400 flex items-center gap-1 font-bold">
+                                <CheckCircle2 className="w-3 h-3" />
+                                Verified
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-red-400 flex items-center gap-1 font-bold">
+                                <XCircle className="w-3 h-3" />
+                                Rejected
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4 text-slate-400 text-[11px]">
+                            {event.processedAt ? new Date(event.processedAt).toLocaleString() : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    {!ssvLoading && ssvEvents.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="py-8 text-center text-slate-500 text-xs">
+                          No SSV callbacks recorded in king_play_ssv_events yet.
+                        </td>
+                      </tr>
+                    )}
+                    {!ssvLoading &&
+                      ssvEvents.length > 0 &&
+                      logFilterQuery.trim() &&
+                      ssvEvents.every((event) => {
+                        const q = logFilterQuery.toLowerCase();
+                        return (
+                          !event.transactionId.toLowerCase().includes(q) &&
+                          !event.gameId.toLowerCase().includes(q) &&
+                          !event.uid.toLowerCase().includes(q)
+                        );
+                      }) && (
+                        <tr>
+                          <td colSpan={6} className="py-8 text-center text-slate-500 text-xs">
+                            No SSV events match "{logFilterQuery.trim()}".
+                          </td>
+                        </tr>
+                      )}
+                  </tbody>
+                </table>
+              </div>
+
+              {ssvHasMore && (
+                <div className="pt-2 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={loadMoreSsvEvents}
+                    disabled={ssvLoadingMore}
+                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
+                  >
+                    {ssvLoadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{ssvLoadingMore ? 'Loading older events...' : 'Load Older SSV Events'}</span>
+                  </button>
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
 
@@ -1394,53 +1540,90 @@ export const KingPlayAdminSection: React.FC<KingPlayAdminSectionProps> = ({
             </h3>
             <button
               type="button"
-              onClick={() => loadLogs('audit')}
-              disabled={logsLoading}
-              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-300 flex items-center gap-1.5 transition cursor-pointer"
+              onClick={loadAuditLogs}
+              disabled={auditLoading}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-bold text-slate-300 flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
             >
-              {logsLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
+              {auditLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RotateCcw className="w-3.5 h-3.5" />}
               <span>Refresh Audit Logs</span>
             </button>
           </div>
 
-          <div className="space-y-2">
-            {auditLogs.map((log) => (
-              <div
-                key={log.id}
-                className="p-4 rounded-xl bg-[#080d1a] border border-slate-800/80 space-y-2 text-xs"
+          {auditError && (
+            <div className="p-3 rounded-xl bg-red-950/30 border border-red-500/40 text-red-200 text-xs flex items-center justify-between gap-3">
+              <span className="flex items-center gap-2">
+                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
+                {auditError}
+              </span>
+              <button
+                type="button"
+                onClick={loadAuditLogs}
+                className="px-2.5 py-1 rounded-lg bg-red-600/30 hover:bg-red-600/50 border border-red-400/40 text-[11px] font-bold cursor-pointer shrink-0"
               >
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px]">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono font-bold text-blue-400">
-                      {log.eventType}
+                Retry
+              </button>
+            </div>
+          )}
+
+          {auditLoading && auditLogs.length === 0 ? (
+            <div className="p-8 text-center text-slate-400 text-xs border border-slate-800/80 bg-[#080d1a] rounded-xl flex items-center justify-center gap-2">
+              <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+              <span>Loading admin audit history...</span>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {auditLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="p-4 rounded-xl bg-[#080d1a] border border-slate-800/80 space-y-2 text-xs"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-[11px]">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-blue-400">
+                        {log.eventType}
+                      </span>
+                      <span aria-hidden="true" className="text-slate-600">·</span>
+                      <span className="text-slate-400">{log.actorEmail || log.actorUid || 'System'}</span>
+                    </div>
+                    <span className="text-slate-500 font-mono">
+                      {new Date(log.createdAt).toLocaleString()}
                     </span>
-                    <span aria-hidden="true" className="text-slate-600">·</span>
-                    <span className="text-slate-400">{log.actorEmail || log.actorUid || 'System'}</span>
                   </div>
-                  <span className="text-slate-500 font-mono">
-                    {new Date(log.createdAt).toLocaleString()}
-                  </span>
+
+                  {log.reason && (
+                    <div className="text-slate-300 text-[11px] italic">
+                      Reason: {log.reason}
+                    </div>
+                  )}
+
+                  {log.details && Object.keys(log.details).length > 0 && (
+                    <pre className="p-2.5 rounded-lg bg-[#050811] border border-slate-800 text-[10px] font-mono text-slate-400 overflow-x-auto">
+                      {JSON.stringify(log.details, null, 2)}
+                    </pre>
+                  )}
                 </div>
+              ))}
+              {!auditLoading && auditLogs.length === 0 && (
+                <div className="p-8 text-center text-slate-500 text-xs border border-dashed border-slate-800 rounded-xl">
+                  No admin audit entries found.
+                </div>
+              )}
 
-                {log.reason && (
-                  <div className="text-slate-300 text-[11px] italic">
-                    Reason: {log.reason}
-                  </div>
-                )}
-
-                {log.details && Object.keys(log.details).length > 0 && (
-                  <pre className="p-2.5 rounded-lg bg-[#050811] border border-slate-800 text-[10px] font-mono text-slate-400 overflow-x-auto">
-                    {JSON.stringify(log.details, null, 2)}
-                  </pre>
-                )}
-              </div>
-            ))}
-            {auditLogs.length === 0 && (
-              <div className="p-8 text-center text-slate-500 text-xs border border-dashed border-slate-800 rounded-xl">
-                No admin audit entries found.
-              </div>
-            )}
-          </div>
+              {auditHasMore && (
+                <div className="pt-2 flex justify-center">
+                  <button
+                    type="button"
+                    onClick={loadMoreAuditLogs}
+                    disabled={auditLoadingMore}
+                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-2 transition cursor-pointer disabled:opacity-50"
+                  >
+                    {auditLoadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{auditLoadingMore ? 'Loading older audit logs...' : 'Load Older Audit Logs'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

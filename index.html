@@ -84,9 +84,16 @@
     <meta name="twitter:description" content="Watch viral videos | Reel by KING App" />
     <meta name="twitter:image" content="https://king-app-full.vercel.app/king-logo.png" />
     <script>
-      // Catch and suppress external adsbygoogle errors (e.g. availableWidth=0)
+      // Catch external adsbygoogle errors and opaque cross-origin "Script error." events
       window.addEventListener('error', function(event) {
+        var isOpaqueCrossOriginError =
+          event.message === 'Script error.' &&
+          !event.filename &&
+          !event.lineno &&
+          !event.colno &&
+          !event.error;
         if (
+          isOpaqueCrossOriginError ||
           (event.message && event.message.indexOf('adsbygoogle') !== -1) ||
           (event.error && (event.error.name === 'TagError' || String(event.error).indexOf('adsbygoogle') !== -1)) ||
           (event.filename && event.filename.indexOf('adsbygoogle') !== -1)
@@ -96,7 +103,7 @@
           return true;
         }
       }, true);
-      window.adsbygoogle = window.adsbygoogle || { push: function() {} };
+      window.adsbygoogle = Array.isArray(window.adsbygoogle) ? window.adsbygoogle : [];
     </script>
   </head>
   <body>

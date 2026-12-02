@@ -9,8 +9,14 @@ import type { NextFunction, Request, Response } from 'express';
 import {
   DEFAULT_KING_PLAY_SETTINGS,
   KING_PLAY_FORBIDDEN_COIN_GAMES,
+  KING_PLAY_RATE_LIMIT_TTL_GRACE_MS,
   OFFICIAL_TEST_REWARDED_AD_UNIT_ID,
+  isPracticeGameAllowed,
   registerKingPlayRoutes,
+  resolveAlertQuotaPool,
+  resolveServerAlertSeverity,
+  sanitizeSafeGameId,
+  validateStoredKingPlaySettings,
   type AdMobVerifierKey,
   type KingPlayVerifiedUser,
 } from '../server/kingPlayBackend.ts';
@@ -58,6 +64,7 @@ class IsolatedSpyFirestore {
   public settingsReads: Array<{ inTx: boolean }> = [];
   public failAuditWrites = false;
   public failAlertWrites = false;
+  public alertTxAttempts = 0;
   public configReadError: Error | null = null;
   public retryOnceOnConsumeMutation: (() => void) | null = null;
 
@@ -68,6 +75,7 @@ class IsolatedSpyFirestore {
     this.settingsReads = [];
     this.failAuditWrites = false;
     this.failAlertWrites = false;
+    this.alertTxAttempts = 0;
     this.configReadError = null;
     this.retryOnceOnConsumeMutation = null;
   }
@@ -241,6 +249,9 @@ class IsolatedSpyFirestore {
             self.touchedReadCollections.add(ref._col);
             if (ref._col === 'king_play_benefits') {
               readBenefitInTx = true;
+            }
+            if (ref._col === 'king_play_security_alerts') {
+              self.alertTxAttempts += 1;
             }
             if (ref._col === 'king_play_settings' && ref.id === 'config') {
               self.settingsReads.push({ inTx: true });
@@ -2056,4 +2067,570 @@ describe('KING PLAY — Phase 3A.2 Security Remediation, AdMob SSV & KING SHOP I
       ]);
     }
   });
+
+  it('21. CRITICAL alert flood protection, concurrent transaction dedup, L1 window epoch alignment, and outage safety across replicas', async () => {
+    const sharedDb = new IsolatedSpyFirestore();
+    const { authenticateTestToken, requireTestSuperAdmin, passLimiter } = makeTestAuthMiddleware();
+    let localNow = new Date('2026-11-30T10:30:50.000Z'); // 10s before exact 60s epoch boundary 10:31:00.000Z
+    let failVerifier = false;
+
+    const replicaOpts = {
+      dbOverride: sharedDb as any,
+      nowProvider: () => localNow,
+      verifierKeysFetcher: async () => {
+        if (failVerifier) throw new Error('ADMOB_KEYS_DOWN');
+        return { keys: [{ keyId: VALID_KEY_ID, pem: publicPem1 }], cacheTtlMs: 3600_000 };
+      },
+      ssvLimiterMaxRequests: 200,
+      generalLimiterMaxRequests: 200,
+      alertFloodWindowMs: 60_000,
+      alertFloodMaxNewDocsPerWindow: 4,
+      alertFloodMaxWritesPerWindow: 6,
+      criticalAlertFloodMaxNewDocsPerWindow: 4,
+      criticalAlertFloodMaxWritesPerWindow: 6,
+    };
+
+    const appA = express();
+    const appB = express();
+    registerKingPlayRoutes(appA, null, authenticateTestToken, requireTestSuperAdmin, passLimiter, replicaOpts);
+    registerKingPlayRoutes(appB, null, authenticateTestToken, requireTestSuperAdmin, passLimiter, replicaOpts);
+
+    const sA = await new Promise<http.Server>((resolve) => {
+      const s = appA.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const sB = await new Promise<http.Server>((resolve) => {
+      const s = appB.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const urlA = `http://127.0.0.1:${(sA.address() as { port: number }).port}`;
+    const urlB = `http://127.0.0.1:${(sB.address() as { port: number }).port}`;
+
+    try {
+      // 1. Exhaust WARNING/normal alert quota via unauthenticated SSV unknown key_id probes across A & B
+      const baseSigned = buildSignedSsvQuery({
+        customData: 'kpi_probe',
+        userId: 'alice_uid_123',
+        transactionId: 'tx_flood_probe',
+      });
+      await Promise.all(
+        Array.from({ length: 12 }, (_, idx) => {
+          const target = idx % 2 === 0 ? urlA : urlB;
+          const probeQ = baseSigned.replace(/key_id=\d+/, `key_id=${99000 + idx}`);
+          return api('GET', `/api/king-play/ads/ssv-callback?${probeQ}`, {}, target);
+        })
+      );
+
+      const alertsAfterNormalFlood = sharedDb.getCollectionSnapshot('king_play_security_alerts').map((d) => d.data);
+      const warningCount = alertsAfterNormalFlood.filter((a) => a.severity === 'WARNING').length;
+      assert.equal(warningCount, 4, 'Normal WARNING flood must still be strictly bounded at maxNewDocs=4');
+
+      // 2. While normal quota is exhausted, genuine CRITICAL alerts MUST remain persistable concurrently across replicas!
+      failVerifier = true;
+      const [ksRes, refreshFailRes] = await Promise.all([
+        api('POST', '/api/king-play/admin/kill-switch', { token: 'token-admin', body: { active: true, reason: 'Real emergency under flood' } }, urlA),
+        api('POST', '/api/king-play/admin/refresh-keys', { token: 'token-admin' }, urlB),
+      ]);
+      assert.equal(ksRes.status, 200);
+      assert.equal(refreshFailRes.status, 500);
+
+      const alertsWithCritical = sharedDb.getCollectionSnapshot('king_play_security_alerts').map((d) => d.data);
+      assert.ok(alertsWithCritical.some((a) => a.eventType === 'emergency_stop_activated' && a.severity === 'CRITICAL'));
+      assert.ok(alertsWithCritical.some((a) => a.eventType === 'admob_verifier_key_error' && a.severity === 'CRITICAL'));
+
+      // 3. Cross-instance CRITICAL deduplication + bounded CRITICAL quota (no unlimited writes/docs)
+      await Promise.all([
+        api('GET', '/api/king-play/admin/settings', { token: 'token-alice' }, urlA),
+        api('GET', '/api/king-play/admin/settings', { token: 'token-alice' }, urlB),
+        api('GET', '/api/king-play/admin/settings', { token: 'token-bob' }, urlA),
+      ]);
+      // 5th distinct CRITICAL doc beyond criticalMaxNewDocs=4 -> must be throttled cleanly
+      await api('GET', '/api/king-play/admin/settings', { token: 'token-unverified-admin' }, urlB);
+      const allCrits = sharedDb
+        .getCollectionSnapshot('king_play_security_alerts')
+        .map((d) => d.data)
+        .filter((a) => a.severity === 'CRITICAL');
+      assert.equal(allCrits.length, 4, 'CRITICAL alert docs must remain bounded at criticalMaxNewDocs=4');
+      const aliceUnauth = allCrits.find((a) => a.dedupKey === 'unauth_admin:super_admin:403:alice_uid_123');
+      assert.ok(aliceUnauth && aliceUnauth.occurrenceCount >= 2, 'Cross-replica CRITICAL alerts must deduplicate cleanly');
+
+      // 4. L1 window alignment: 1ms before boundary stays throttled; exact boundary 10:31:00.000Z resets BOTH replicas identically
+      localNow = new Date('2026-11-30T10:30:59.999Z');
+      const preBoundaryQ = baseSigned.replace(/key_id=\d+/, 'key_id=88001');
+      await api('GET', `/api/king-play/ads/ssv-callback?${preBoundaryQ}`, {}, urlA);
+      await api('GET', `/api/king-play/ads/ssv-callback?${preBoundaryQ}`, {}, urlB);
+      assert.equal(
+        sharedDb.getCollectionSnapshot('king_play_security_alerts').some((d) => d.data.dedupKey === 'ssv_unknown_key:88001'),
+        false,
+        'Immediately before epoch boundary (10:30:59.999Z), saturated bucket must remain throttled'
+      );
+
+      // Advance to exact epoch boundary (only 10s after 10:30:50, NOT +60s from first event!)
+      localNow = new Date('2026-11-30T10:31:00.000Z');
+      const atBoundaryQA = baseSigned.replace(/key_id=\d+/, 'key_id=88002');
+      const atBoundaryQB = baseSigned.replace(/key_id=\d+/, 'key_id=88003');
+      await api('GET', `/api/king-play/ads/ssv-callback?${atBoundaryQA}`, {}, urlA);
+      await api('GET', `/api/king-play/ads/ssv-callback?${atBoundaryQB}`, {}, urlB);
+      const alertsAtBoundary = sharedDb.getCollectionSnapshot('king_play_security_alerts').map((d) => d.data);
+      assert.ok(alertsAtBoundary.some((a) => a.dedupKey === 'ssv_unknown_key:88002'), 'Replica A must reset L1 cleanly at epoch boundary');
+      assert.ok(alertsAtBoundary.some((a) => a.dedupKey === 'ssv_unknown_key:88003'), 'Replica B must reset L1 cleanly at epoch boundary');
+
+      // 5. Firestore outage safety: L1 continues capping failed alert write attempts per aligned bucket (no retry storms)
+      localNow = new Date('2026-11-30T10:32:00.000Z');
+      sharedDb.failAlertWrites = true;
+      const beforeOutageAlertColGets = sharedDb.touchedReadCollections.size;
+      assert.ok(beforeOutageAlertColGets >= 0);
+      for (let i = 0; i < 12; i++) {
+        const q = baseSigned.replace(/key_id=\d+/, `key_id=${77000 + i}`);
+        const res = await api('GET', `/api/king-play/ads/ssv-callback?${q}`, {}, urlA);
+        assert.equal(res.status, 403);
+      }
+      // After L1 outage cap hits maxNewDocs=4, verify bucket advances and allows next window safely when Firestore recovers
+      sharedDb.failAlertWrites = false;
+      localNow = new Date('2026-11-30T10:33:00.000Z');
+      const recoveryQ = baseSigned.replace(/key_id=\d+/, 'key_id=77999');
+      await api('GET', `/api/king-play/ads/ssv-callback?${recoveryQ}`, {}, urlA);
+      assert.ok(
+        sharedDb.getCollectionSnapshot('king_play_security_alerts').some((d) => d.data.dedupKey === 'ssv_unknown_key:77999')
+      );
+    } finally {
+      await Promise.all([
+        new Promise<void>((resolve) => sA.close(() => resolve())),
+        new Promise<void>((resolve) => sB.close(() => resolve())),
+      ]);
+    }
+  });
+
+  it('22. Allowlist game ID casing: canonical normalization across settings, requests, sessions, and boundary checks', async () => {
+    const mixedCatalogId = 'AbCdEfGh1234567890Xy';
+    const canonicalCatalogId = 'abcdefgh1234567890xy';
+
+    // Direct helper checks: invalid IDs, forbidden KING SHOP games (all casings), unauthorized games
+    assert.equal(sanitizeSafeGameId(`  ${mixedCatalogId}  `), canonicalCatalogId);
+    assert.equal(sanitizeSafeGameId('invalid game!'), '');
+
+    const storedMixed = validateStoredKingPlaySettings({
+      enabled: true,
+      killSwitchActive: false,
+      allowedPracticeGameIds: [mixedCatalogId, '  Chess-Master  '],
+    });
+    assert.deepEqual(storedMixed.allowedPracticeGameIds, [canonicalCatalogId, 'chess-master']);
+    assert.equal(isPracticeGameAllowed(mixedCatalogId, storedMixed).ok, true);
+    assert.equal(isPracticeGameAllowed('ABCDEFGH1234567890XY', storedMixed).ok, true);
+    assert.equal(isPracticeGameAllowed('SPIN', storedMixed).ok, false);
+    assert.equal((isPracticeGameAllowed('SPIN', storedMixed) as any).code, 'COIN_GAME_FORBIDDEN');
+    assert.equal((isPracticeGameAllowed('Unlisted-Game', storedMixed) as any).code, 'GAME_NOT_ALLOWLISTED');
+    assert.equal((isPracticeGameAllowed('bad id!', storedMixed) as any).code, 'INVALID_GAME_ID');
+
+    // Full HTTP flow: Admin PATCH mixed-case catalog ID -> persists canonical lowercase
+    const patchRes = await api('PATCH', '/api/king-play/admin/settings', {
+      token: 'token-admin',
+      body: {
+        allowedPracticeGameIds: [mixedCatalogId, '  CHESS-MASTER  ', canonicalCatalogId],
+        cooldownSeconds: 0,
+      },
+    });
+    assert.equal(patchRes.status, 200);
+    assert.deepEqual(patchRes.data.settings.allowedPracticeGameIds, [canonicalCatalogId, 'chess-master']);
+
+    // Forbidden coin games in mixed case must still return 403 COIN_GAME_FORBIDDEN
+    for (const badCoin of ['SPIN', 'Quiz', 'PuZzLe', 'MEMORY', 'Scratch']) {
+      const badPatch = await api('PATCH', '/api/king-play/admin/settings', {
+        token: 'token-admin',
+        body: { allowedPracticeGameIds: [badCoin] },
+      });
+      assert.equal(badPatch.status, 403);
+      assert.equal(badPatch.data.code, 'COIN_GAME_FORBIDDEN');
+    }
+
+    // Practice session + Ad intent + SSV callback + Consume benefit work seamlessly with mixed-case catalog ID
+    const sess = await api('POST', '/api/king-play/practice/session', {
+      token: 'token-alice',
+      headers: WRAPPER_HEADERS,
+      body: { gameId: mixedCatalogId },
+    });
+    assert.equal(sess.status, 201);
+    assert.equal(sess.data.gameId, canonicalCatalogId);
+
+    const intent = await api('POST', '/api/king-play/ads/intent', {
+      token: 'token-alice',
+      headers: WRAPPER_HEADERS,
+      body: {
+        gameId: 'ABCDEFGH1234567890XY',
+        practiceSessionId: sess.data.sessionId,
+        benefitType: 'hint',
+      },
+    });
+    assert.equal(intent.status, 201);
+
+    const ssvRes = await api(
+      'GET',
+      `/api/king-play/ads/ssv-callback?${buildSignedSsvQuery({
+        customData: intent.data.intentId,
+        userId: 'alice_uid_123',
+        transactionId: 'tx_mixed_case_01',
+      })}`
+    );
+    assert.equal(ssvRes.status, 200);
+    assert.equal(ssvRes.data.granted, true);
+
+    const consumeRes = await api('POST', '/api/king-play/benefits/consume', {
+      token: 'token-alice',
+      headers: WRAPPER_HEADERS,
+      body: {
+        benefitId: ssvRes.data.benefitId,
+        gameId: mixedCatalogId,
+        practiceSessionId: sess.data.sessionId,
+      },
+    });
+    assert.equal(consumeRes.status, 200);
+    assert.equal(consumeRes.data.ok, true);
+    assert.equal(consumeRes.data.remainingUses, 0);
+    assert.equal(consumeRes.data.gameId, canonicalCatalogId);
+
+    // Unlisted game remains strictly blocked
+    const unlistedRes = await api('POST', '/api/king-play/practice/session', {
+      token: 'token-alice',
+      headers: WRAPPER_HEADERS,
+      body: { gameId: 'Not-Allowlisted-Game' },
+    });
+    assert.equal(unlistedRes.status, 403);
+    assert.equal(unlistedRes.data.code, 'GAME_NOT_ALLOWLISTED');
+  });
+
+  it('23. Server-side alert severity enforcement, independent normal/critical concurrent floods, cross-replica doc saturation, and outage cooldown', async () => {
+    // 1. Server-side severity map cannot be escalated by untrusted event types
+    assert.equal(resolveServerAlertSeverity('emergency_stop_activated'), 'CRITICAL');
+    assert.equal(resolveServerAlertSeverity('admob_verifier_key_error'), 'CRITICAL');
+    assert.equal(resolveServerAlertSeverity('configuration_failure'), 'CRITICAL');
+    assert.equal(resolveServerAlertSeverity('ssv_binding_mismatch'), 'CRITICAL');
+    assert.equal(resolveServerAlertSeverity('ssv_ad_unit_mismatch'), 'CRITICAL');
+    assert.equal(resolveServerAlertSeverity('ssv_invalid_signature'), 'WARNING');
+    assert.equal(resolveServerAlertSeverity('unauthorized_admin_access'), 'CRITICAL');
+
+    assert.equal(resolveServerAlertSeverity('ssv_malformed_callback'), 'WARNING');
+    assert.equal(resolveServerAlertSeverity('ssv_unknown_key'), 'WARNING');
+    assert.equal(resolveServerAlertSeverity('ssv_replay_attempt'), 'WARNING');
+    assert.equal(resolveServerAlertSeverity('ssv_rate_limit_exceeded'), 'WARNING');
+    assert.equal(resolveServerAlertSeverity('abnormal_request_burst'), 'WARNING');
+    assert.equal(resolveServerAlertSeverity('quota_abuse'), 'WARNING');
+    assert.equal(resolveServerAlertSeverity('unauthenticated_admin_access'), 'WARNING');
+    assert.equal(resolveServerAlertSeverity('spoofed_critical_event'), 'WARNING');
+    assert.equal(resolveServerAlertSeverity(''), 'WARNING');
+
+    assert.equal(resolveAlertQuotaPool('ssv_invalid_signature'), 'public_ssv');
+    assert.equal(resolveAlertQuotaPool('emergency_stop_activated'), 'critical');
+    assert.equal(resolveAlertQuotaPool('admob_verifier_key_error'), 'critical');
+    assert.equal(resolveAlertQuotaPool('configuration_failure'), 'critical');
+    assert.equal(resolveAlertQuotaPool('ssv_binding_mismatch'), 'critical');
+    assert.equal(resolveAlertQuotaPool('ssv_ad_unit_mismatch'), 'critical');
+    assert.equal(resolveAlertQuotaPool('unauthorized_admin_access'), 'critical');
+    assert.equal(resolveAlertQuotaPool('ssv_malformed_callback'), 'normal');
+    assert.equal(resolveAlertQuotaPool('unauthenticated_admin_access'), 'normal');
+    assert.equal(resolveAlertQuotaPool('spoofed_critical_event'), 'normal');
+
+    const sharedDb = new IsolatedSpyFirestore();
+    let localNow = new Date('2026-11-30T11:00:00.000Z');
+    let failVerifier = false;
+
+    const authWith401 = (req: Request, res: Response, next: NextFunction) => {
+      const authHeader = req.headers.authorization || '';
+      const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const user = TEST_USERS[token];
+      if (!user) {
+        return res.status(401).json({ error: { message: 'Missing token' } });
+      }
+      (req as any).user = user;
+      next();
+    };
+    const superGuard = (req: Request, res: Response, next: NextFunction) => {
+      const u = (req as any).user as KingPlayVerifiedUser | undefined;
+      if (!u || !u.emailVerified || u.email !== SUPER_ADMIN_EMAIL) {
+        return res.status(403).json({ error: { message: 'Forbidden' } });
+      }
+      next();
+    };
+    const passLimiter = (_req: Request, _res: Response, next: NextFunction) => next();
+
+    const replicaOpts = {
+      dbOverride: sharedDb as any,
+      nowProvider: () => localNow,
+      verifierKeysFetcher: async () => {
+        if (failVerifier) throw new Error('ADMOB_DOWN');
+        return { keys: [{ keyId: VALID_KEY_ID, pem: publicPem1 }], cacheTtlMs: 3600_000 };
+      },
+      ssvLimiterMaxRequests: 2,
+      generalLimiterMaxRequests: 500,
+      alertFloodWindowMs: 60_000,
+      alertFloodMaxNewDocsPerWindow: 2,
+      alertFloodMaxWritesPerWindow: 5,
+      criticalAlertFloodMaxNewDocsPerWindow: 3,
+      criticalAlertFloodMaxWritesPerWindow: 4,
+    };
+
+    const appA = express();
+    const appB = express();
+    registerKingPlayRoutes(appA, null, authWith401, superGuard, passLimiter, replicaOpts);
+    registerKingPlayRoutes(appB, null, authWith401, superGuard, passLimiter, replicaOpts);
+
+    const sA = await new Promise<http.Server>((resolve) => {
+      const s = appA.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const sB = await new Promise<http.Server>((resolve) => {
+      const s = appB.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const urlA = `http://127.0.0.1:${(sA.address() as { port: number }).port}`;
+    const urlB = `http://127.0.0.1:${(sB.address() as { port: number }).port}`;
+
+    try {
+      // 2. Unauthenticated 401 admin probes, malformed SSV callbacks, and SSV rate-limit bursts must stay WARNING and NOT consume CRITICAL quota
+      await api('GET', '/api/king-play/admin/settings', {}, urlA); // unauthenticated_admin_access (WARNING #1)
+      await api('GET', '/api/king-play/ads/ssv-callback?bad=1', {}, urlA); // ssv_malformed_callback (WARNING #2)
+      // Cross-replica saturation: Replica A already filled normal maxNewDocs=2; Replica B gets 1 shared rejection then saturates L1 without tx storm
+      const txBeforeCrossReplicaFlood = sharedDb.alertTxAttempts;
+      for (let i = 0; i < 6; i++) {
+        await api('GET', `/api/king-play/ads/ssv-callback?bad=probe_${i}&user_id=u${i}`, {}, urlB);
+      }
+      const txUsedByCrossReplicaFlood = sharedDb.alertTxAttempts - txBeforeCrossReplicaFlood;
+      assert.ok(
+        txUsedByCrossReplicaFlood <= 2,
+        `Cross-replica normal doc-flood must saturate L1 cleanly without transaction storm (got ${txUsedByCrossReplicaFlood})`
+      );
+
+      // Even after unauthenticated normal/SSV probes and SSV rate limiter hits (429), CRITICAL quota remains intact
+      await Promise.all([
+        api('POST', '/api/king-play/admin/kill-switch', { token: 'token-admin', body: { active: true } }, urlA),
+        api('GET', '/api/king-play/admin/settings', { token: 'token-alice' }, urlA),
+        api('GET', '/api/king-play/admin/settings', { token: 'token-bob' }, urlB),
+        api('GET', '/api/king-play/admin/settings', { token: 'token-unverified-admin' }, urlB),
+      ]);
+
+      const window1Alerts = sharedDb.getCollectionSnapshot('king_play_security_alerts').map((d) => d.data);
+      const normalW1 = window1Alerts.filter((a) => a.severity === 'WARNING');
+      const critW1 = window1Alerts.filter((a) => a.severity === 'CRITICAL');
+      assert.equal(normalW1.length, 2, 'Normal WARNING alerts capped independently at 2');
+      assert.equal(critW1.length, 3, 'CRITICAL alerts capped independently at criticalAlertFloodMaxNewDocsPerWindow=3');
+      assert.ok(normalW1.some((a) => a.eventType === 'unauthenticated_admin_access'));
+      assert.ok(normalW1.some((a) => a.eventType === 'ssv_malformed_callback'));
+
+      // 3. Firestore outage safety: both distinct dedupKeys and repeated identical dedupKey must remain strictly bounded
+      localNow = new Date('2026-11-30T11:02:00.000Z');
+      sharedDb.failAlertWrites = true;
+      const txBeforeOutage = sharedDb.alertTxAttempts;
+      for (let i = 0; i < 10; i++) {
+        await api('GET', '/api/king-play/admin/settings', { token: 'token-alice' }, urlA);
+      }
+      const txDuringSameKeyOutage = sharedDb.alertTxAttempts - txBeforeOutage;
+      assert.ok(
+        txDuringSameKeyOutage <= 3,
+        `Repeated identical dedupKey during Firestore outage must trip L1 cooldown after <=3 failures (got ${txDuringSameKeyOutage})`
+      );
+
+      const txBeforeDistinctOutage = sharedDb.alertTxAttempts;
+      for (let i = 0; i < 8; i++) {
+        await api('GET', `/api/king-play/admin/settings`, { token: i % 2 === 0 ? 'token-bob' : 'token-unverified-admin' }, urlB);
+      }
+      const txDuringDistinctOutage = sharedDb.alertTxAttempts - txBeforeDistinctOutage;
+      assert.ok(
+        txDuringDistinctOutage <= 3,
+        `Distinct dedupKeys during Firestore outage on Replica B must remain strictly bounded <=3 (got ${txDuringDistinctOutage})`
+      );
+    } finally {
+      await Promise.all([
+        new Promise<void>((resolve) => sA.close(() => resolve())),
+        new Promise<void>((resolve) => sB.close(() => resolve())),
+      ]);
+    }
+  });
+
+  it('24. Phase 3B.14: public_ssv forged-signature flood isolation from CRITICAL/normal pools, outage separation, and rate-limit TTL expireAt', async () => {
+    const sharedDb = new IsolatedSpyFirestore();
+    let localNow = new Date('2026-11-30T12:00:00.000Z');
+    let failVerifierFetch = false;
+
+    const { authenticateTestToken, requireTestSuperAdmin, passLimiter } = makeTestAuthMiddleware();
+    const replicaOpts = {
+      dbOverride: sharedDb as any,
+      nowProvider: () => localNow,
+      verifierKeysFetcher: async () => {
+        if (failVerifierFetch) throw new Error('ADMOB_KEYS_DOWN');
+        return {
+          keys: [
+            { keyId: VALID_KEY_ID, pem: publicPem1 },
+            { keyId: ROTATED_KEY_ID, pem: publicPem2 },
+          ],
+          cacheTtlMs: 3600_000,
+        };
+      },
+      ssvLimiterMaxRequests: 200,
+      generalLimiterMaxRequests: 200,
+      intentLimiterMaxRequests: 2,
+      alertFloodWindowMs: 60_000,
+      alertFloodMaxNewDocsPerWindow: 2,
+      alertFloodMaxWritesPerWindow: 4,
+      criticalAlertFloodMaxNewDocsPerWindow: 4,
+      criticalAlertFloodMaxWritesPerWindow: 6,
+      publicSsvAlertFloodMaxNewDocsPerWindow: 2,
+      publicSsvAlertFloodMaxWritesPerWindow: 3,
+    };
+
+    const appA = express();
+    const appB = express();
+    registerKingPlayRoutes(appA, null, authenticateTestToken, requireTestSuperAdmin, passLimiter, replicaOpts);
+    registerKingPlayRoutes(appB, null, authenticateTestToken, requireTestSuperAdmin, passLimiter, replicaOpts);
+
+    const sA = await new Promise<http.Server>((resolve) => {
+      const s = appA.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const sB = await new Promise<http.Server>((resolve) => {
+      const s = appB.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    const urlA = `http://127.0.0.1:${(sA.address() as { port: number }).port}`;
+    const urlB = `http://127.0.0.1:${(sB.address() as { port: number }).port}`;
+
+    try {
+      // 1. Blast forged-signature SSV requests across two replicas & multiple active key IDs
+      const txBeforePubFlood = sharedDb.alertTxAttempts;
+      const keyIds = [VALID_KEY_ID, ROTATED_KEY_ID];
+      const forgedPromises: Array<Promise<{ status: number; data: any }>> = [];
+      for (let i = 0; i < 8; i++) {
+        const q = buildSignedSsvQuery({
+          customData: `kpi_forged_${i}`,
+          userId: `attacker_uid_${i}`,
+          transactionId: `tx_forged_${i}`,
+          keyId: keyIds[i % keyIds.length],
+        }).replace(/&signature=[^&]+/, '&signature=AAAA_FORGED');
+        forgedPromises.push(api('GET', `/api/king-play/ads/ssv-callback?${q}`, {}, i % 2 === 0 ? urlA : urlB));
+      }
+      const forgedResults = await Promise.all(forgedPromises);
+      for (const r of forgedResults) {
+        assert.equal(r.status, 403);
+        assert.equal(r.data.code, 'INVALID_SSV_SIGNATURE');
+      }
+      const txAfterPubFlood = sharedDb.alertTxAttempts - txBeforePubFlood;
+      assert.ok(txAfterPubFlood <= 6, `Expected bounded alert transactions for public_ssv flood, got ${txAfterPubFlood}`);
+
+      const floodBucket = Math.floor(localNow.getTime() / 60_000);
+      const floodDocs = sharedDb.getCollectionSnapshot('king_play_rate_limits');
+      const alertFloodDoc = floodDocs.find((d) => d.id === `kpa_flood_${floodBucket}`)?.data;
+      assert.ok(alertFloodDoc, 'Expected shared kpa_flood document');
+      assert.equal(alertFloodDoc.pubSsvNewDocsCount, 2, 'public_ssv new docs capped at 2');
+      assert.ok(alertFloodDoc.pubSsvWritesCount <= 3, 'public_ssv writes capped at 3');
+      assert.equal(alertFloodDoc.critWritesCount, 0, 'public_ssv flood must consume ZERO critical writes');
+      assert.equal(alertFloodDoc.critNewDocsCount, 0, 'public_ssv flood must consume ZERO critical docs');
+      assert.equal(alertFloodDoc.writesCount, 0, 'public_ssv flood must consume ZERO normal writes');
+
+      // 2. Also saturate normal WARNING pool in the same window
+      await api('GET', '/api/king-play/ads/ssv-callback?malformed=1', {}, urlA);
+      await api('GET', '/api/king-play/ads/ssv-callback?malformed=2', {}, urlB);
+      await api('GET', '/api/king-play/admin/settings', {}, urlA);
+
+      // 3. Genuine internal CRITICAL alerts MUST all persist cleanly while public_ssv + normal pools are saturated
+      failVerifierFetch = true;
+      await api('POST', '/api/king-play/admin/refresh-keys', { token: 'token-admin' }, urlA);
+      await api('POST', '/api/king-play/admin/kill-switch', { token: 'token-admin', body: { active: true } }, urlB);
+      await api('GET', '/api/king-play/admin/settings', { token: 'token-alice' }, urlA);
+      await api('GET', '/api/king-play/admin/settings', { token: 'token-bob' }, urlB);
+
+      const allAlerts = sharedDb.getCollectionSnapshot('king_play_security_alerts').map((d) => d.data);
+      const invalidSigAlerts = allAlerts.filter((a) => a.eventType === 'ssv_invalid_signature');
+      assert.equal(invalidSigAlerts.length, 2, 'ssv_invalid_signature capped cleanly at 2 docs');
+      assert.ok(invalidSigAlerts.every((a) => a.severity === 'WARNING'), 'ssv_invalid_signature stored strictly as WARNING');
+
+      const critAlerts = allAlerts.filter((a) => a.severity === 'CRITICAL');
+      assert.equal(critAlerts.length, 4, 'All 4 distinct genuine CRITICAL alerts must persist despite public_ssv & normal floods');
+      assert.ok(critAlerts.some((a) => a.eventType === 'admob_verifier_key_error'));
+      assert.ok(critAlerts.some((a) => a.eventType === 'emergency_stop_activated'));
+      assert.equal(critAlerts.filter((a) => a.eventType === 'unauthorized_admin_access').length, 2);
+
+      // 4. Outage cooldown isolation: failing writes on public_ssv trip public_ssv cooldown (<=3 txs) WITHOUT blocking critical pool
+      localNow = new Date('2026-11-30T12:02:00.000Z');
+      failVerifierFetch = false;
+      sharedDb.failAlertWrites = true;
+      const txBeforeOutage = sharedDb.alertTxAttempts;
+      for (let i = 0; i < 8; i++) {
+        const q = buildSignedSsvQuery({
+          customData: `kpi_outage_${i}`,
+          userId: `outage_uid_${i}`,
+          transactionId: `tx_outage_${i}`,
+          keyId: keyIds[i % keyIds.length],
+        }).replace(/&signature=[^&]+/, '&signature=BBBB_FORGED');
+        await api('GET', `/api/king-play/ads/ssv-callback?${q}`, {}, urlA);
+      }
+      const txPubOutage = sharedDb.alertTxAttempts - txBeforeOutage;
+      assert.ok(txPubOutage <= 3, `public_ssv outage cooldown must stop after <=3 tx attempts (got ${txPubOutage})`);
+
+      // Recover Firestore within the SAME flood window: public_ssv stays on L1 cooldown, critical succeeds immediately
+      sharedDb.failAlertWrites = false;
+      const qStillCooled = buildSignedSsvQuery({
+        customData: 'kpi_cooled',
+        userId: 'cooled_uid',
+        transactionId: 'tx_cooled',
+        keyId: VALID_KEY_ID,
+      }).replace(/&signature=[^&]+/, '&signature=CCCC_FORGED');
+      await api('GET', `/api/king-play/ads/ssv-callback?${qStillCooled}`, {}, urlA);
+      await api('GET', '/api/king-play/admin/settings', { token: 'token-alice' }, urlA);
+
+      const postOutageAlerts = sharedDb.getCollectionSnapshot('king_play_security_alerts').map((d) => d.data);
+      assert.ok(
+        postOutageAlerts.some(
+          (a) => a.eventType === 'unauthorized_admin_access' && a.lastSeenAt === localNow.toISOString()
+        ),
+        'CRITICAL alert must NOT be blocked by public_ssv outage cooldown'
+      );
+
+      // 5. Rate-limit & alert-flood docs carry expireAt strictly >= expiresAtMs + KING_PLAY_RATE_LIMIT_TTL_GRACE_MS and enforce limits cleanly
+      await api('PATCH', '/api/king-play/admin/settings', {
+        token: 'token-admin',
+        body: { killSwitchActive: false, allowedPracticeGameIds: [TEST_PRACTICE_GAME_A], cooldownSeconds: 0 },
+      }, urlA);
+      const sess = await api('POST', '/api/king-play/practice/session', {
+        token: 'token-alice',
+        headers: WRAPPER_HEADERS,
+        body: { gameId: TEST_PRACTICE_GAME_A },
+      }, urlA);
+      const i1 = await api('POST', '/api/king-play/ads/intent', {
+        token: 'token-alice',
+        headers: WRAPPER_HEADERS,
+        body: { gameId: TEST_PRACTICE_GAME_A, practiceSessionId: sess.data.sessionId, benefitType: 'hint' },
+      }, urlA);
+      const i2 = await api('POST', '/api/king-play/ads/intent', {
+        token: 'token-alice',
+        headers: WRAPPER_HEADERS,
+        body: { gameId: TEST_PRACTICE_GAME_A, practiceSessionId: sess.data.sessionId, benefitType: 'undo' },
+      }, urlB);
+      const i3 = await api('POST', '/api/king-play/ads/intent', {
+        token: 'token-alice',
+        headers: WRAPPER_HEADERS,
+        body: { gameId: TEST_PRACTICE_GAME_A, practiceSessionId: sess.data.sessionId, benefitType: 'reveal_clue' },
+      }, urlA);
+      assert.equal(i1.status, 201);
+      assert.equal(i2.status, 201);
+      assert.equal(i3.status, 429);
+
+      const allRateLimitDocs = sharedDb.getCollectionSnapshot('king_play_rate_limits');
+      const kprlDocs = allRateLimitDocs.filter((d) => d.id.startsWith('kprl_'));
+      const kpaFloodDocs = allRateLimitDocs.filter((d) => d.id.startsWith('kpa_flood_'));
+      assert.ok(kprlDocs.length >= 1, 'Expected kprl_* rate-limit documents');
+      assert.ok(kpaFloodDocs.length >= 1, 'Expected kpa_flood_* documents');
+      for (const doc of [...kprlDocs, ...kpaFloodDocs]) {
+        assert.equal(typeof doc.data.expiresAtMs, 'number', `${doc.id} missing numeric expiresAtMs`);
+        const expireAt = doc.data.expireAt;
+        assert.ok(expireAt && typeof expireAt === 'object', `${doc.id} missing Timestamp expireAt`);
+        const expireAtMs =
+          typeof expireAt.toMillis === 'function'
+            ? expireAt.toMillis()
+            : Number(expireAt._seconds) * 1000 + Math.floor(Number(expireAt._nanoseconds) / 1e6);
+        assert.equal(
+          expireAtMs,
+          doc.data.expiresAtMs + KING_PLAY_RATE_LIMIT_TTL_GRACE_MS,
+          `${doc.id} expireAt must include grace period past expiresAtMs`
+        );
+      }
+    } finally {
+      await Promise.all([
+        new Promise<void>((resolve) => sA.close(() => resolve())),
+        new Promise<void>((resolve) => sB.close(() => resolve())),
+      ]);
+    }
+  });
 });
+

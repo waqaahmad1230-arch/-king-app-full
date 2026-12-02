@@ -3608,6 +3608,16 @@ export function registerKingShopRoutes(
     unitPrice: number;
     quantity: number;
     lineTotal: number;
+    mobileSpecs?: {
+      brand?: string;
+      model?: string;
+      ram?: string;
+      storage?: string;
+      color?: string;
+      ptaStatus?: string;
+      condition?: string;
+      warranty?: string;
+    };
   }
 
   async function resolveTrustedCheckoutItems(
@@ -3669,9 +3679,29 @@ export function registerKingShopRoutes(
         });
       }
 
+      let mobileSpecs: ResolvedCheckoutItem['mobileSpecs'] = undefined;
+      if (
+        category.toLowerCase() === 'mobiles' ||
+        data.brand ||
+        data.model ||
+        data.ram ||
+        data.storage
+      ) {
+        mobileSpecs = {
+          brand: typeof data.brand === 'string' ? data.brand.trim() : undefined,
+          model: typeof data.model === 'string' ? data.model.trim() : undefined,
+          ram: typeof data.ram === 'string' ? data.ram.trim() : undefined,
+          storage: typeof data.storage === 'string' ? data.storage.trim() : undefined,
+          color: typeof data.color === 'string' ? data.color.trim() : undefined,
+          ptaStatus: typeof data.ptaStatus === 'string' ? data.ptaStatus.trim() : undefined,
+          condition: typeof data.condition === 'string' ? data.condition.trim() : undefined,
+          warranty: typeof data.warranty === 'string' ? data.warranty.trim() : undefined,
+        };
+      }
+
       const lineTotal = unitPrice * quantity;
       subtotal += lineTotal;
-      items.push({ productId, name, category, unitPrice, quantity, lineTotal });
+      items.push({ productId, name, category, unitPrice, quantity, lineTotal, mobileSpecs });
     }
 
     return { items, subtotal };
@@ -3777,7 +3807,32 @@ export function registerKingShopRoutes(
     reservationExpiresAt?: string;
   }): { message: string; whatsappUrl: string; whatsappAppUrl: string } {
     const itemsText = params.items
-      .map((item) => `• ${item.name} x${item.quantity} — Rs. ${item.lineTotal.toLocaleString()}`)
+      .map((item) => {
+        let text = `• ${item.name} x${item.quantity} — Rs. ${item.lineTotal.toLocaleString()}`;
+        if (item.mobileSpecs) {
+          const specParts: string[] = [];
+          if (item.mobileSpecs.brand || item.mobileSpecs.model) {
+            specParts.push([item.mobileSpecs.brand, item.mobileSpecs.model].filter(Boolean).join(' '));
+          }
+          if (item.mobileSpecs.ram || item.mobileSpecs.storage) {
+            specParts.push([item.mobileSpecs.ram, item.mobileSpecs.storage].filter(Boolean).join('/'));
+          }
+          if (item.mobileSpecs.color) specParts.push(item.mobileSpecs.color);
+          if (item.mobileSpecs.ptaStatus) {
+            specParts.push(item.mobileSpecs.ptaStatus === 'official_pta_approved' ? 'PTA Approved' : 'Non-PTA');
+          }
+          if (item.mobileSpecs.condition) {
+            specParts.push(item.mobileSpecs.condition === 'used' ? 'Used' : 'Brand New');
+          }
+          if (specParts.length > 0) {
+            text += `\n  📱 Specs: ${specParts.join(' | ')}`;
+          }
+          if (item.mobileSpecs.warranty) {
+            text += `\n  🛡️ Warranty: ${item.mobileSpecs.warranty}`;
+          }
+        }
+        return text;
+      })
       .join('\n');
 
     const lines = [

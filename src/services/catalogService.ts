@@ -126,7 +126,20 @@ export function subscribeCatalogProducts(
           videoUrls: Array.isArray(data.videoUrls) ? data.videoUrls : [],
           isActive: data.isActive !== false,
           createdAt: data.createdAt || new Date().toISOString(),
-          updatedAt: data.updatedAt || new Date().toISOString()
+          updatedAt: data.updatedAt || new Date().toISOString(),
+
+          // Integrated Mobile phone attributes
+          brand: data.brand || undefined,
+          model: data.model || undefined,
+          ram: data.ram || undefined,
+          storage: data.storage || undefined,
+          color: data.color || undefined,
+          condition: data.condition || undefined,
+          ptaStatus: data.ptaStatus || undefined,
+          warranty: data.warranty || undefined,
+          installmentEligible: data.installmentEligible !== undefined ? Boolean(data.installmentEligible) : undefined,
+          minDownPaymentPercent: data.minDownPaymentPercent !== undefined ? Number(data.minDownPaymentPercent) : undefined,
+          allowedTenures: Array.isArray(data.allowedTenures) ? data.allowedTenures : undefined,
         };
 
         if (includeInactive || item.isActive) {
@@ -245,6 +258,21 @@ export async function createCatalogProduct(
   if (productData.discountPrice !== undefined && productData.discountPrice !== null && !isNaN(Number(productData.discountPrice))) {
     payload.discountPrice = Number(productData.discountPrice);
   }
+
+  // Preserve Mobile Smartphone attributes
+  if (productData.brand) payload.brand = productData.brand.trim();
+  if (productData.model) payload.model = productData.model.trim();
+  if (productData.ram) payload.ram = productData.ram.trim();
+  if (productData.storage) payload.storage = productData.storage.trim();
+  if (productData.color) payload.color = productData.color.trim();
+  if (productData.condition) payload.condition = productData.condition;
+  if (productData.ptaStatus) payload.ptaStatus = productData.ptaStatus;
+  if (productData.warranty) payload.warranty = productData.warranty.trim();
+  if (productData.installmentEligible !== undefined) payload.installmentEligible = Boolean(productData.installmentEligible);
+  if (productData.minDownPaymentPercent !== undefined && !isNaN(Number(productData.minDownPaymentPercent))) {
+    payload.minDownPaymentPercent = Number(productData.minDownPaymentPercent);
+  }
+  if (Array.isArray(productData.allowedTenures)) payload.allowedTenures = productData.allowedTenures;
 
   // Immediately mark seen on the admin's own device so the admin does not get a badge for their own upload
   let prevLastSeen: string | null = null;
@@ -367,13 +395,51 @@ function buildWhatsAppOrderMessage(product: CatalogProduct, quantity = 1): strin
       : product.originalPrice;
   const subtotal = effectivePrice * qty;
 
-  return `Hello KING SHOP! 👑
-I want to order:
-🛍️ Product: ${product.name}
-📦 Quantity: ${qty}
-💰 Subtotal: Rs. ${subtotal.toLocaleString()}
-🏷️ Category: ${product.category}
-Please confirm order!`;
+  const lines = [
+    'Hello KING SHOP! 👑',
+    'I want to order:',
+    `🛍️ Product: ${product.name}`,
+    `📦 Quantity: ${qty}`,
+    `💰 Subtotal: Rs. ${subtotal.toLocaleString()}`,
+    `🏷️ Category: ${product.category}`
+  ];
+
+  if (
+    (product.category || '').toLowerCase() === 'mobiles' ||
+    product.brand ||
+    product.model ||
+    product.ram ||
+    product.storage
+  ) {
+    const specsList: string[] = [];
+    if (product.brand || product.model) {
+      specsList.push([product.brand, product.model].filter(Boolean).join(' '));
+    }
+    if (product.ram && product.storage) {
+      specsList.push(`${product.ram}/${product.storage}`);
+    } else if (product.storage) {
+      specsList.push(product.storage);
+    } else if (product.ram) {
+      specsList.push(product.ram);
+    }
+    if (product.color) specsList.push(product.color);
+    if (product.ptaStatus) {
+      specsList.push(product.ptaStatus === 'official_pta_approved' ? 'PTA Approved' : 'Non-PTA');
+    }
+    if (product.condition) {
+      specsList.push(product.condition === 'used' ? 'Used' : 'Brand New');
+    }
+
+    if (specsList.length > 0) {
+      lines.push(`📱 Specs: ${specsList.join(' | ')}`);
+    }
+    if (product.warranty) {
+      lines.push(`🛡️ Warranty: ${product.warranty}`);
+    }
+  }
+
+  lines.push('Please confirm order!');
+  return lines.join('\n');
 }
 
 /**

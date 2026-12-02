@@ -225,6 +225,31 @@ describe('KING PLAY — Phase 3B.8 Interactive Admin UI DOM Tests', () => {
       dedupKey: 'ui_warn:0',
     });
 
+    // Seed 55 SSV events and 55 Audit logs for independent log cursor pagination tests
+    for (let i = 0; i < 55; i++) {
+      const ts = new Date(baseMs + i * 2000).toISOString();
+      const txId = `tx_ui_${String(i).padStart(3, '0')}`;
+      await db.collection('king_play_ssv_events').doc(txId).set({
+        transactionId: txId,
+        intentId: `kpi_ui_${i}`,
+        uid: 'alice_uid_123',
+        gameId: 'chess-practice',
+        grantedBenefitType: 'hint',
+        signatureVerified: true,
+        processedAt: ts,
+      });
+
+      const aId = `audit_ui_${String(i).padStart(3, '0')}`;
+      await db.collection('king_play_audit_logs').doc(aId).set({
+        id: aId,
+        eventType: 'admin_settings_updated',
+        actorUid: 'super_admin_uid',
+        actorEmail: SUPER_ADMIN_EMAIL,
+        reason: `Seeded audit entry #${i}`,
+        createdAt: ts,
+      });
+    }
+
     const app = express();
     const authMw = (req: Request, res: Response, next: NextFunction) => {
       if (req.headers.authorization !== 'Bearer token-admin') {
@@ -257,6 +282,7 @@ describe('KING PLAY — Phase 3B.8 Interactive Admin UI DOM Tests', () => {
     (globalThis as any).document = dom.window.document;
     (globalThis as any).HTMLElement = dom.window.HTMLElement;
     (globalThis as any).HTMLInputElement = dom.window.HTMLInputElement;
+    (globalThis as any).HTMLSelectElement = dom.window.HTMLSelectElement;
     (globalThis as any).HTMLTextAreaElement = dom.window.HTMLTextAreaElement;
     (globalThis as any).HTMLButtonElement = dom.window.HTMLButtonElement;
     (globalThis as any).Node = dom.window.Node;
@@ -293,7 +319,11 @@ describe('KING PLAY — Phase 3B.8 Interactive Admin UI DOM Tests', () => {
         React.createElement(KingPlayAdminSection, {
           isSuperAdminAuthed: true,
           showToast: (msg: string) => toasts.push(msg),
-          allGames: [{ id: 'chess-practice', title: 'Chess Practice', category: 'Strategy' }],
+          allGames: [
+            { id: 'chess-practice', title: 'Chess Practice', category: 'Strategy' },
+            { id: 'AbCdEfGh1234567890Xy', title: 'Mixed Catalog Game', category: 'Arcade' },
+            { id: 'SPIN', title: 'Forbidden Spin', category: 'Casino' },
+          ],
         })
       );
     });
@@ -439,5 +469,142 @@ describe('KING PLAY — Phase 3B.8 Interactive Admin UI DOM Tests', () => {
 
     cfgSnap = await db.collection('king_play_settings').doc('config').get();
     assert.equal(cfgSnap.data()?.killSwitchActive, false);
+  });
+
+  it('4. Allowed Practice Games UI normalizes mixed-case catalog IDs, filters forbidden coin games, and persists canonical lowercase', async () => {
+    await act(async () => {
+      findButtonByText(container, 'Practice Allowlist').click();
+    });
+    await waitFor(() => container.textContent?.includes('Select from Published Catalog'));
+
+    const selectEl = container.querySelector('select') as HTMLSelectElement;
+    assert.ok(selectEl, 'Expected catalog select element');
+    const optionValues = Array.from(selectEl.options).map((o) => o.value);
+    assert.equal(optionValues.includes('SPIN'), false, 'Forbidden uppercase SPIN game must be excluded from catalog picker');
+    assert.equal(optionValues.includes('AbCdEfGh1234567890Xy'), true);
+
+    const nativeSelectSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLSelectElement.prototype, 'value')!.set!;
+    await act(async () => {
+      nativeSelectSetter.call(selectEl, 'AbCdEfGh1234567890Xy');
+      selectEl.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    });
+    await waitFor(() => container.textContent?.includes('abcdefgh1234567890xy'));
+
+    // Duplicate detection is case-insensitive
+    const customInput = container.querySelector('input[placeholder*="runner-3d"]') as HTMLInputElement;
+    assert.ok(customInput);
+    const nativeInputSetter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!;
+    await act(async () => {
+      nativeInputSetter.call(customInput, 'ABCDEFGH1234567890XY');
+      customInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      findButtonByText(container, 'Add').click();
+    });
+    await waitFor(() => container.textContent?.includes('is already allowlisted'));
+
+    await act(async () => {
+      findButtonByText(container, 'Save Changes').click();
+    });
+    await waitFor(() => toasts.filter((t) => t === 'KING PLAY settings saved successfully').length >= 2);
+
+    const cfgSnap = await db.collection('king_play_settings').doc('config').get();
+    assert.deepEqual(cfgSnap.data()?.allowedPracticeGameIds, ['abcdefgh1234567890xy']);
+  });
+
+  it('5. SSV & Audit Logs tabs support independent cursor pagination, Load More, error/retry, and duplicate prevention', async () => {
+    // Part A: SSV Events tab independent cursor pagination (>50 rows)
+    await act(async () => {
+      findButtonByText(container, 'SSV Events').click();
+    });
+    await waitFor(() => Boolean(container.textContent?.includes('tx_ui_054')));
+    assert.equal(container.textContent?.includes('tx_ui_000'), false, 'Oldest row must not appear before Load More');
+
+    const loadMoreSsvBtn = findButtonByText(container, 'Load Older SSV Events');
+    await act(async () => {
+      loadMoreSsvBtn.click();
+    });
+    await waitFor(() => Boolean(container.textContent?.includes('tx_ui_000')));
+    assert.equal(container.textContent?.includes('Load Older SSV Events'), false, 'Button hides when SSV cursor exhausted');
+
+    const ssvRows = container.querySelectorAll('tbody tr');
+    assert.equal(ssvRows.length, 55, 'All 55 SSV events loaded with zero duplicates or skips');
+
+    // Part B: Error + Retry state on SSV logs tab
+    const currentFetch = globalThis.fetch;
+    globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (urlStr.includes('/api/king-play/admin/logs')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: false, error: { message: 'Temporary SSV logs failure' } }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        );
+      }
+      return currentFetch(input, init);
+    };
+    await act(async () => {
+      findButtonByText(container, 'Refresh Events').click();
+    });
+    await waitFor(() => Boolean(container.textContent?.includes('Temporary SSV logs failure') && container.textContent?.includes('Retry')));
+    globalThis.fetch = currentFetch;
+    await act(async () => {
+      findButtonByText(container, 'Retry').click();
+    });
+    await waitFor(() => Boolean(!container.textContent?.includes('Temporary SSV logs failure') && container.textContent?.includes('tx_ui_054')));
+
+    // Part C: Admin Audit History independent cursor pagination (>50 rows)
+    await act(async () => {
+      findButtonByText(container, 'Admin Audit History').click();
+    });
+    await waitFor(() => Boolean(container.textContent?.includes('Seeded audit entry #54')));
+    assert.equal(container.textContent?.includes('Seeded audit entry #0'), false);
+
+    const loadMoreAuditBtn = findButtonByText(container, 'Load Older Audit Logs');
+    await act(async () => {
+      loadMoreAuditBtn.click();
+    });
+    await waitFor(() => Boolean(container.textContent?.includes('Seeded audit entry #0')));
+    assert.equal(container.textContent?.includes('Load Older Audit Logs'), false);
+
+    // Part D: Refreshing Audit Logs does NOT clear SSV state & vice versa (requests stay isolated by type)
+    const loggedUrls: string[] = [];
+    const spyBaseFetch = globalThis.fetch;
+    globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (urlStr.includes('/api/king-play/admin/logs')) loggedUrls.push(urlStr);
+      return spyBaseFetch(input, init);
+    };
+    await act(async () => {
+      findButtonByText(container, 'Refresh Audit Logs').click();
+    });
+    await waitFor(() => loggedUrls.some((u) => u.includes('type=audit')));
+    assert.equal(loggedUrls.some((u) => u.includes('type=ssv')), false, 'Audit refresh must NOT fetch or reset SSV events');
+    assert.ok(container.textContent?.includes('Seeded audit entry #54'));
+
+    // Also verify independent Audit error/retry banner
+    loggedUrls.length = 0;
+    globalThis.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (urlStr.includes('/api/king-play/admin/logs')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ ok: false, error: { message: 'Temporary Audit logs failure' } }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        );
+      }
+      return spyBaseFetch(input, init);
+    };
+    await act(async () => {
+      findButtonByText(container, 'Refresh Audit Logs').click();
+    });
+    await waitFor(() => Boolean(container.textContent?.includes('Temporary Audit logs failure') && container.textContent?.includes('Retry')));
+    globalThis.fetch = spyBaseFetch;
+    await act(async () => {
+      findButtonByText(container, 'Retry').click();
+    });
+    await waitFor(() => Boolean(!container.textContent?.includes('Temporary Audit logs failure') && container.textContent?.includes('Seeded audit entry #54')));
   });
 });

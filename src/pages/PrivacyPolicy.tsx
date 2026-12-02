@@ -9,14 +9,16 @@ export default function PrivacyPolicy() {
         
         <section className="space-y-2">
           <h2 className="text-xl font-bold">1. Information We Collect</h2>
-          <p className="text-sm text-slate-300">
-            To provide the "King Auto Sher" service (auto-posting of shayari), we collect the following:
-            <ul className="list-disc pl-5 mt-2 space-y-1">
+          <div className="text-sm text-slate-300 space-y-2">
+            <p>
+              To provide the "King Auto Sher" service (auto-posting of shayari), we collect the following:
+            </p>
+            <ul className="list-disc pl-5 space-y-1">
               <li>Name (from your Google/Facebook profile)</li>
               <li>Profile Picture (from your Google/Facebook profile)</li>
               <li>Page data (if you authorize us to post to your Facebook Pages)</li>
             </ul>
-          </p>
+          </div>
         </section>
 
         <section className="space-y-2">

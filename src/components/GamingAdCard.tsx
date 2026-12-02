@@ -2,15 +2,12 @@ import React, { useEffect } from 'react';
 
 const GamingAdCard: React.FC = () => {
   useEffect(() => {
-    // Remove any previously injected adsbygoogle scripts to prevent unhandled TagError
+    // Remove any previously injected adsbygoogle scripts and preserve array contract
     try {
       const scripts = document.querySelectorAll('script[src*="adsbygoogle.js"]');
       scripts.forEach((s) => s.remove());
-      if (typeof window !== 'undefined') {
-        (window as any).adsbygoogle = {
-          push: () => {},
-          loaded: true,
-        };
+      if (typeof window !== 'undefined' && !Array.isArray((window as any).adsbygoogle)) {
+        (window as any).adsbygoogle = [];
       }
     } catch {
       // safe fallback

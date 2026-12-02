@@ -507,8 +507,8 @@ describe('KING PLAY — Phase 3B Admin Panel Security & Integration Test Suite',
   it('5. Practice allowlist restrictions: rejects all 5 coin games and unallowlisted games', async () => {
     const { api, close } = await setupAdminTestServer();
     try {
-      // Attempt to inject each of the 5 forbidden coin games into allowlist
-      const forbiddenGames = ['spin', 'quiz', 'puzzle', 'memory', 'scratch'];
+      // Attempt to inject each of the 5 forbidden coin games (including mixed/uppercase) into allowlist
+      const forbiddenGames = ['spin', 'SPIN', 'quiz', 'Quiz', 'puzzle', 'memory', 'scratch', 'ScRaTcH'];
       for (const coinGame of forbiddenGames) {
         const res = await api('PATCH', '/api/king-play/admin/settings', {
           token: 'token-admin',
@@ -518,11 +518,13 @@ describe('KING PLAY — Phase 3B Admin Panel Security & Integration Test Suite',
         assert.equal(res.data.code, 'COIN_GAME_FORBIDDEN');
       }
 
-      // Configure safe allowlist with one game
-      await api('PATCH', '/api/king-play/admin/settings', {
+      // Configure safe allowlist with mixed-case IDs -> normalized and deduplicated canonically lowercase
+      const mixedPatch = await api('PATCH', '/api/king-play/admin/settings', {
         token: 'token-admin',
-        body: { allowedPracticeGameIds: ['safe-chess-game'] },
+        body: { allowedPracticeGameIds: ['Safe-Chess-Game', 'safe-chess-game', 'CatalogGame123Xy'] },
       });
+      assert.equal(mixedPatch.status, 200);
+      assert.deepEqual(mixedPatch.data.settings.allowedPracticeGameIds, ['safe-chess-game', 'cataloggame123xy']);
 
       // Unallowlisted game rejected with 403
       const unallowlisted = await api('POST', '/api/king-play/practice/session', {
@@ -1035,6 +1037,81 @@ describe('KING PLAY — Phase 3B Admin Panel Security & Integration Test Suite',
       assert.equal(allSsv.length, 65);
       assert.equal(new Set(allSsv.map((x) => x.transactionId)).size, 65);
       assert.equal(allSsv[64].transactionId, 'tx_000');
+    } finally {
+      await close();
+    }
+  });
+
+  it('13. Admin Logs: same-timestamp tie pagination produces zero duplicates/skips and malformed/missing cursors fail with 400 INVALID_CURSOR', async () => {
+    const { api, db, close } = await setupAdminTestServer();
+    try {
+      const auditCol = db.collection('king_play_audit_logs');
+      const ssvCol = db.collection('king_play_ssv_events');
+      const tiedIso = '2026-11-30T08:00:00.000Z';
+
+      for (let i = 0; i < 15; i++) {
+        const aId = `audit_tie_${String(i).padStart(2, '0')}`;
+        await auditCol.doc(aId).set({
+          id: aId,
+          eventType: 'admin_settings_updated',
+          actorUid: 'super_admin_uid',
+          createdAt: tiedIso,
+        });
+
+        const sId = `tx_tie_${String(i).padStart(2, '0')}`;
+        await ssvCol.doc(sId).set({
+          transactionId: sId,
+          intentId: `kpi_tie_${i}`,
+          uid: 'alice_uid_123',
+          gameId: 'chess-practice',
+          adUnit: '5224354917',
+          grantedBenefitType: 'hint',
+          signatureVerified: true,
+          processedAt: tiedIso,
+        });
+      }
+
+      // Paginate 15 tied audit logs in pages of 5
+      const collectedAudit: string[] = [];
+      let aCursor: string | undefined;
+      for (let p = 0; p < 5; p++) {
+        const qs = aCursor ? `&auditCursor=${encodeURIComponent(aCursor)}` : '';
+        const res = await api('GET', `/api/king-play/admin/logs?type=audit&limit=5${qs}`, { token: 'token-admin' });
+        assert.equal(res.status, 200);
+        assert.equal(res.data.ssvEvents.length, 0, 'Audit-only query must not return SSV events');
+        collectedAudit.push(...res.data.auditLogs.map((x: any) => x.id));
+        if (!res.data.hasMoreAudit) break;
+        aCursor = res.data.nextAuditCursor;
+      }
+      assert.equal(collectedAudit.length, 15);
+      assert.equal(new Set(collectedAudit).size, 15, 'Same-timestamp audit pagination must have zero duplicates or skips');
+
+      // Paginate 15 tied SSV events in pages of 5
+      const collectedSsv: string[] = [];
+      let sCursor: string | undefined;
+      for (let p = 0; p < 5; p++) {
+        const qs = sCursor ? `&ssvCursor=${encodeURIComponent(sCursor)}` : '';
+        const res = await api('GET', `/api/king-play/admin/logs?type=ssv&limit=5${qs}`, { token: 'token-admin' });
+        assert.equal(res.status, 200);
+        assert.equal(res.data.auditLogs.length, 0, 'SSV-only query must not return audit logs');
+        collectedSsv.push(...res.data.ssvEvents.map((x: any) => x.transactionId));
+        if (!res.data.hasMoreSsv) break;
+        sCursor = res.data.nextSsvCursor;
+      }
+      assert.equal(collectedSsv.length, 15);
+      assert.equal(new Set(collectedSsv).size, 15, 'Same-timestamp SSV pagination must have zero duplicates or skips');
+
+      // Malformed and nonexistent cursors fail closed with 400 INVALID_CURSOR
+      for (const badQs of [
+        'type=audit&auditCursor=bad$cursor',
+        'type=audit&auditCursor=missing_audit_doc',
+        'type=ssv&ssvCursor=bad$cursor',
+        'type=ssv&ssvCursor=missing_ssv_doc',
+      ]) {
+        const badRes = await api('GET', `/api/king-play/admin/logs?${badQs}`, { token: 'token-admin' });
+        assert.equal(badRes.status, 400);
+        assert.equal(badRes.data.code, 'INVALID_CURSOR');
+      }
     } finally {
       await close();
     }

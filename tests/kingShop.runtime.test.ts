@@ -2477,4 +2477,62 @@ describe('KING SHOP Phase 10 Isolated Express Runtime Verification (In-Memory Tr
     assert.ok(coRes.data.whatsappUrl.startsWith('https://wa.me/923258448284?text='));
     assert.ok(coRes.data.whatsappAppUrl.startsWith('whatsapp://send?phone=923258448284&text='));
   });
+
+  it('27. KING MOBILE: Verified smartphone catalog integration, trusted server pricing & WhatsApp checkout with phone specs', async () => {
+    // 1. Seed flagship mobile phone product into catalog_products
+    await memDb.collection('catalog_products').doc('mobile_iphone15_pro').set({
+      name: 'Apple iPhone 15 Pro Max 256GB Natural Titanium',
+      category: 'Mobiles',
+      brand: 'Apple',
+      model: 'iPhone 15 Pro Max',
+      ram: '8GB',
+      storage: '256GB',
+      color: 'Natural Titanium',
+      condition: 'new',
+      ptaStatus: 'official_pta_approved',
+      warranty: '1 Year Apple Official Warranty',
+      installmentEligible: true,
+      minDownPaymentPercent: 30,
+      allowedTenures: [3, 6, 9, 12],
+      originalPrice: 495000,
+      discountPrice: 479999,
+      stock: 4,
+      isActive: true,
+    });
+
+    // 2. Client submits order with malicious spoofed pricing in payload - server MUST compute subtotal purely from Firestore record
+    const coRes = await api('POST', '/api/shop/checkout/whatsapp', 'token-bob', {
+      items: [{ productId: 'mobile_iphone15_pro', quantity: 1, spoofedPrice: 100 }],
+      idempotencyKey: 'mobile_checkout_test_01',
+    });
+
+    assert.equal(coRes.status, 200);
+    assert.equal(coRes.data.subtotal, 479999, 'Subtotal must strictly match Firestore discountPrice');
+    assert.equal(coRes.data.finalTotal, 479999);
+    assert.ok(coRes.data.orderRef.startsWith('ORD-'));
+
+    // 3. Verify decoded WhatsApp message payload includes all smartphone specifications
+    const decodedMessage = decodeURIComponent(coRes.data.whatsappUrl.split('?text=')[1]);
+    assert.ok(decodedMessage.includes('Apple iPhone 15 Pro Max 256GB Natural Titanium'));
+    assert.ok(decodedMessage.includes('Apple iPhone 15 Pro Max'));
+    assert.ok(decodedMessage.includes('8GB/256GB'));
+    assert.ok(decodedMessage.includes('Natural Titanium'));
+    assert.ok(decodedMessage.includes('PTA Approved'));
+    assert.ok(decodedMessage.includes('Brand New'));
+    assert.ok(decodedMessage.includes('1 Year Apple Official Warranty'));
+    assert.ok(decodedMessage.includes('Rs. 479,999'));
+
+    // 4. Verify out-of-stock guard on mobile phone
+    await memDb.collection('catalog_products').doc('mobile_iphone15_pro').update({ stock: 0 });
+    const oosRes = await api('POST', '/api/shop/checkout/whatsapp', 'token-bob', {
+      items: [{ productId: 'mobile_iphone15_pro', quantity: 1 }],
+      idempotencyKey: 'mobile_checkout_oos',
+    });
+    assert.equal(oosRes.status, 400);
+    assert.ok(oosRes.data.error.message.includes('does not have enough stock'));
+
+    // 5. Verify KING PLAY isolation: Mobile checkout must not modify KING PLAY state, coins or passes
+    const playWalletCheck = await memDb.collection('king_play_profiles').doc('bob_uid_456').get();
+    assert.equal(playWalletCheck.exists, false, 'KING PLAY profiles must remain completely untouched');
+  });
 });

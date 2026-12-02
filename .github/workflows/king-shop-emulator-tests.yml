@@ -9,8 +9,11 @@ on:
       - 'server/kingShopBackend.ts'
       - 'server/kingPlayBackend.ts'
       - 'src/services/kingShopFrontendService.ts'
+      - 'src/services/kingPlayAdminService.ts'
       - 'src/components/KingShopRewardsSection.tsx'
       - 'src/components/KingShopAdminSection.tsx'
+      - 'src/components/KingPlayAdminSection.tsx'
+      - 'tests/firestore.follow.rules.test.ts'
       - 'tests/kingShop.*.test.ts'
       - 'tests/kingPlay.*.test.ts'
 
@@ -42,6 +45,9 @@ jobs:
       - name: TypeScript Lint & Vite Build
         run: npm run lint && npm run build
 
+      - name: Run Firestore Follow Rules Tests (demo-king-rules-test)
+        run: npm run test:rules
+
       - name: Run Isolated KING Shop Runtime Tests
         run: npm run test:shop:runtime
 
@@ -51,5 +57,14 @@ jobs:
       - name: Run Isolated KING Play Runtime Tests
         run: npm run test:play:runtime
 
+      - name: Run KING Play Admin API & Pagination Tests
+        run: npm run test:play:admin
+
+      - name: Run KING Play Admin UI DOM Tests
+        run: npm run test:play:ui
+
       - name: Run Firestore Security Rules & Emulator Suite (KING Play)
         run: npm run test:play:rules
+
+      - name: Run KING Play Backend Integration Tests against Firestore Emulator (demo-king-rules-test)
+        run: npm run test:play:emulator

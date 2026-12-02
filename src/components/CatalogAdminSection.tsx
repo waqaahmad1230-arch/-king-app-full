@@ -59,6 +59,17 @@ export function CatalogAdminSection({
   const [stock, setStock] = useState('10');
   const [isActive, setIsActive] = useState(true);
 
+  // Mobile Phone Specifications (when category === 'Mobiles')
+  const [mobileBrand, setMobileBrand] = useState('Apple');
+  const [mobileModel, setMobileModel] = useState('');
+  const [mobileRam, setMobileRam] = useState('8GB');
+  const [mobileStorage, setMobileStorage] = useState('256GB');
+  const [mobileColor, setMobileColor] = useState('');
+  const [mobileCondition, setMobileCondition] = useState<'new' | 'used'>('new');
+  const [mobilePtaStatus, setMobilePtaStatus] = useState<'official_pta_approved' | 'non_pta'>('official_pta_approved');
+  const [mobileWarranty, setMobileWarranty] = useState('1 Year Official Brand Warranty');
+  const [mobileInstallmentEligible, setMobileInstallmentEligible] = useState(true);
+
   // Existing Uploaded Media URLs (when editing)
   const [existingImageUrls, setExistingImageUrls] = useState<string[]>([]);
   const [existingVideoUrls, setExistingVideoUrls] = useState<string[]>([]);
@@ -108,6 +119,15 @@ export function CatalogAdminSection({
     setDiscountPrice('');
     setStock('10');
     setIsActive(true);
+    setMobileBrand('Apple');
+    setMobileModel('');
+    setMobileRam('8GB');
+    setMobileStorage('256GB');
+    setMobileColor('');
+    setMobileCondition('new');
+    setMobilePtaStatus('official_pta_approved');
+    setMobileWarranty('1 Year Official Brand Warranty');
+    setMobileInstallmentEligible(true);
     setExistingImageUrls([]);
     setExistingVideoUrls([]);
     setSelectedPhotoFiles([]);
@@ -132,6 +152,15 @@ export function CatalogAdminSection({
     setDiscountPrice(product.discountPrice ? product.discountPrice.toString() : '');
     setStock(product.stock.toString());
     setIsActive(product.isActive);
+    setMobileBrand(product.brand || 'Apple');
+    setMobileModel(product.model || '');
+    setMobileRam(product.ram || '8GB');
+    setMobileStorage(product.storage || '256GB');
+    setMobileColor(product.color || '');
+    setMobileCondition(product.condition || 'new');
+    setMobilePtaStatus(product.ptaStatus || 'official_pta_approved');
+    setMobileWarranty(product.warranty || '1 Year Official Brand Warranty');
+    setMobileInstallmentEligible(product.installmentEligible !== undefined ? product.installmentEligible : true);
     setExistingImageUrls(product.imageUrls || []);
     setExistingVideoUrls(product.videoUrls || []);
     setIsFormOpen(true);
@@ -295,7 +324,7 @@ export function CatalogAdminSection({
       const discPriceNum = discountPrice ? parseFloat(discountPrice) : undefined;
       const stockNum = parseInt(stock, 10) || 0;
 
-      const productPayload = {
+      const productPayload: Record<string, any> = {
         name: name.trim(),
         description: description.trim(),
         originalPrice: origPriceNum,
@@ -307,11 +336,25 @@ export function CatalogAdminSection({
         isActive: Boolean(isActive)
       };
 
+      if (category.trim().toLowerCase() === 'mobiles') {
+        productPayload.brand = mobileBrand.trim();
+        productPayload.model = mobileModel.trim();
+        productPayload.ram = mobileRam.trim();
+        productPayload.storage = mobileStorage.trim();
+        productPayload.color = mobileColor.trim();
+        productPayload.condition = mobileCondition;
+        productPayload.ptaStatus = mobilePtaStatus;
+        productPayload.warranty = mobileWarranty.trim();
+        productPayload.installmentEligible = Boolean(mobileInstallmentEligible);
+        productPayload.minDownPaymentPercent = 25;
+        productPayload.allowedTenures = [3, 6, 9, 12];
+      }
+
       if (editingProductId) {
         await updateCatalogProduct(editingProductId, productPayload);
         showToast('Product updated successfully! 🛍️');
       } else {
-        await createCatalogProduct(productPayload);
+        await createCatalogProduct(productPayload as any);
         showToast('Product created and published to Catalog! 🛍️');
       }
 
@@ -479,32 +522,192 @@ export function CatalogAdminSection({
               </div>
 
               {/* Category & Stock */}
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-slate-300">Category *</label>
-                  <input
-                    type="text"
-                    required
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value)}
-                    placeholder="e.g. Gaming, Audio, Wearables"
-                    className="w-full bg-[#050a14] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-3 py-2 focus:outline-none"
-                  />
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-300">Category *</label>
+                    <input
+                      type="text"
+                      required
+                      value={category}
+                      onChange={(e) => setCategory(e.target.value)}
+                      placeholder="e.g. Mobiles, Gaming, Audio"
+                      className="w-full bg-[#050a14] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-3 py-2 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-slate-300">Stock Quantity *</label>
+                    <input
+                      type="number"
+                      min="0"
+                      required
+                      value={stock}
+                      onChange={(e) => setStock(e.target.value)}
+                      placeholder="e.g. 15"
+                      className="w-full bg-[#050a14] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-3 py-2 focus:outline-none"
+                    />
+                  </div>
                 </div>
 
-                <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-slate-300">Stock Quantity *</label>
-                  <input
-                    type="number"
-                    min="0"
-                    required
-                    value={stock}
-                    onChange={(e) => setStock(e.target.value)}
-                    placeholder="e.g. 15"
-                    className="w-full bg-[#050a14] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-3 py-2 focus:outline-none"
-                  />
+                {/* Quick Category Selector Pills */}
+                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+                  {['Mobiles', 'Gaming', 'Audio', 'Accessories', 'Wearables'].map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategory(cat)}
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition cursor-pointer shrink-0 ${
+                        category.toLowerCase() === cat.toLowerCase()
+                          ? 'bg-amber-500 text-slate-950 font-black shadow-sm'
+                          : 'bg-[#121622] text-slate-400 border border-slate-800 hover:text-white'
+                      }`}
+                    >
+                      {cat === 'Mobiles' ? '📱 Mobiles' : cat}
+                    </button>
+                  ))}
                 </div>
               </div>
+
+              {/* KING MOBILE — Smartphone Specifications (Shown only when category === 'Mobiles') */}
+              {category.trim().toLowerCase() === 'mobiles' && (
+                <div className="p-3 bg-[#060c18] border border-blue-500/30 rounded-2xl space-y-3">
+                  <div className="flex items-center justify-between pb-1.5 border-b border-blue-500/20">
+                    <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                      📱 KING MOBILE Specifications
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                      Mobile Category Active
+                    </span>
+                  </div>
+
+                  {/* Brand & Model */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-300">Brand *</label>
+                      <select
+                        value={mobileBrand}
+                        onChange={(e) => setMobileBrand(e.target.value)}
+                        className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
+                      >
+                        <option value="Apple">Apple</option>
+                        <option value="Samsung">Samsung</option>
+                        <option value="Xiaomi">Xiaomi / Redmi</option>
+                        <option value="Infinix">Infinix</option>
+                        <option value="Tecno">Tecno</option>
+                        <option value="Vivo">Vivo</option>
+                        <option value="Oppo">Oppo</option>
+                        <option value="Realme">Realme</option>
+                        <option value="Google">Google Pixel</option>
+                        <option value="OnePlus">OnePlus</option>
+                        <option value="Other">Other Brand</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-300">Model Name</label>
+                      <input
+                        type="text"
+                        value={mobileModel}
+                        onChange={(e) => setMobileModel(e.target.value)}
+                        placeholder="e.g. iPhone 15 Pro Max, S24 Ultra"
+                        className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* RAM & Storage */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-300">RAM</label>
+                      <select
+                        value={mobileRam}
+                        onChange={(e) => setMobileRam(e.target.value)}
+                        className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
+                      >
+                        <option value="4GB">4GB</option>
+                        <option value="6GB">6GB</option>
+                        <option value="8GB">8GB</option>
+                        <option value="12GB">12GB</option>
+                        <option value="16GB">16GB</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-300">Internal Storage</label>
+                      <select
+                        value={mobileStorage}
+                        onChange={(e) => setMobileStorage(e.target.value)}
+                        className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
+                      >
+                        <option value="64GB">64GB</option>
+                        <option value="128GB">128GB</option>
+                        <option value="256GB">256GB</option>
+                        <option value="512GB">512GB</option>
+                        <option value="1TB">1TB</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Color & Warranty */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-300">Color Variant</label>
+                      <input
+                        type="text"
+                        value={mobileColor}
+                        onChange={(e) => setMobileColor(e.target.value)}
+                        placeholder="e.g. Natural Titanium, Black"
+                        className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-300">Warranty Details</label>
+                      <input
+                        type="text"
+                        value={mobileWarranty}
+                        onChange={(e) => setMobileWarranty(e.target.value)}
+                        placeholder="e.g. 1 Year Official Brand Warranty"
+                        className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* PTA Status & Condition */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-300">PTA Status *</label>
+                      <select
+                        value={mobilePtaStatus}
+                        onChange={(e) => setMobilePtaStatus(e.target.value as any)}
+                        className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
+                      >
+                        <option value="official_pta_approved">Official PTA Approved 🛡️</option>
+                        <option value="non_pta">Non-PTA / Physical SIM / eSIM</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[10px] font-bold text-slate-300">Condition *</label>
+                      <select
+                        value={mobileCondition}
+                        onChange={(e) => setMobileCondition(e.target.value as any)}
+                        className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
+                      >
+                        <option value="new">Brand New (Box Pack / Sealed)</option>
+                        <option value="used">Used / Pre-Owned</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Installment Eligibility Note */}
+                  <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20 text-[10px] text-amber-200/90 leading-relaxed">
+                    💡 <strong>Installment / Qist Readiness:</strong> Phase 1 cash checkout is fully active. Qist metadata (25-30% down-payment, 3/6/9/12 months) will be stored and activated in Phase 2 upon financing partner onboarding.
+                  </div>
+                </div>
+              )}
 
               {/* Pricing (Original & Discount) */}
               <div className="grid grid-cols-2 gap-2">

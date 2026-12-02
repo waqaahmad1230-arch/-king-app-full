@@ -192,7 +192,18 @@
         },
         "isActive": { "type": "boolean" },
         "createdAt": { "type": "string" },
-        "updatedAt": { "type": "string" }
+        "updatedAt": { "type": "string" },
+        "brand": { "type": "string" },
+        "model": { "type": "string" },
+        "ram": { "type": "string" },
+        "storage": { "type": "string" },
+        "color": { "type": "string" },
+        "condition": { "type": "string" },
+        "ptaStatus": { "type": "string" },
+        "warranty": { "type": "string" },
+        "installmentEligible": { "type": "boolean" },
+        "minDownPaymentPercent": { "type": "number" },
+        "allowedTenures": { "type": "array" }
       },
       "required": ["name", "originalPrice", "stock", "category", "imageUrls", "isActive"]
     },
@@ -475,12 +486,18 @@
       "properties": {
         "enabled": { "type": "boolean" },
         "killSwitchActive": { "type": "boolean" },
+        "rewardedAdsEnabled": { "type": "boolean" },
         "androidWrapperOnly": { "type": "boolean" },
         "testModeOnly": { "type": "boolean" },
         "allowedAdUnitIds": { "type": "array", "items": { "type": "string" } },
         "allowedPracticeGameIds": { "type": "array", "items": { "type": "string" } },
         "enabledBenefits": { "type": "object" },
         "dailyLimitPerUser": { "type": "number" },
+        "hintDailyLimit": { "type": "number" },
+        "undoDailyLimit": { "type": "number" },
+        "revealDailyLimit": { "type": "number" },
+        "totalDailyBenefits": { "type": "number" },
+        "maxBenefitsPerSession": { "type": "number" },
         "cooldownSeconds": { "type": "number" },
         "intentTtlSeconds": { "type": "number" },
         "benefitTtlSeconds": { "type": "number" },
@@ -503,6 +520,8 @@
         "mode": { "type": "string", "enum": ["practice"] },
         "isPracticeOnly": { "type": "boolean" },
         "monetaryRewardAllowed": { "type": "boolean" },
+        "benefitsGrantedCount": { "type": "number" },
+        "lastBenefitGrantedAt": { "type": "string" },
         "status": { "type": "string", "enum": ["active", "ended", "expired"] },
         "createdAt": { "type": "string" },
         "expiresAt": { "type": "string" }
@@ -557,12 +576,14 @@
     },
     "KingPlayUserLimit": {
       "title": "KingPlayUserLimit",
-      "description": "Server-only per-user daily rewarded ad quota and cooldown tracker",
+      "description": "Server-only per-user daily rewarded ad quota, per-benefit counts, and cooldown tracker",
       "type": "object",
       "properties": {
         "uid": { "type": "string" },
         "dateKey": { "type": "string" },
         "verifiedCount": { "type": "number" },
+        "totalBenefitsCount": { "type": "number" },
+        "benefitCounts": { "type": "object" },
         "intentCount": { "type": "number" },
         "lastIntentAt": { "type": "string" },
         "lastVerifiedAt": { "type": "string" },
@@ -602,6 +623,7 @@
         "actorUid": { "type": "string" },
         "actorEmail": { "type": "string" },
         "intentId": { "type": "string" },
+        "practiceSessionId": { "type": "string" },
         "transactionId": { "type": "string" },
         "benefitId": { "type": "string" },
         "reason": { "type": "string" },
@@ -609,6 +631,48 @@
         "createdAt": { "type": "string" }
       },
       "required": ["id", "eventType", "actorUid", "createdAt"]
+    },
+    "KingPlaySecurityAlert": {
+      "title": "KingPlaySecurityAlert",
+      "description": "Server-only deduplicated security alerts with server-determined severity and admin acknowledgement state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "eventType": { "type": "string" },
+        "severity": { "type": "string", "enum": ["INFO", "WARNING", "CRITICAL"] },
+        "createdAt": { "type": "string" },
+        "lastSeenAt": { "type": "string" },
+        "summary": { "type": "string" },
+        "eventId": { "type": "string" },
+        "uid": { "type": "string" },
+        "occurrenceCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "acknowledged"] },
+        "acknowledgedBy": { "type": "string" },
+        "acknowledgedAt": { "type": "string" },
+        "dedupKey": { "type": "string" }
+      },
+      "required": ["id", "eventType", "severity", "createdAt", "lastSeenAt", "summary", "occurrenceCount", "status", "dedupKey"]
+    },
+    "KingPlayRateLimit": {
+      "title": "KingPlayRateLimit",
+      "description": "Server-only atomic multi-instance rate-limit windows and isolated alert-flood counters with Firestore Timestamp TTL expiration",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "limiter": { "type": "string" },
+        "windowBucket": { "type": "number" },
+        "count": { "type": "number" },
+        "writesCount": { "type": "number" },
+        "newDocsCount": { "type": "number" },
+        "critWritesCount": { "type": "number" },
+        "critNewDocsCount": { "type": "number" },
+        "pubSsvWritesCount": { "type": "number" },
+        "pubSsvNewDocsCount": { "type": "number" },
+        "expiresAtMs": { "type": "number" },
+        "expireAt": { "type": "string", "format": "date-time", "description": "Firestore Timestamp used for automatic Firestore TTL deletion after window expiration" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "limiter", "windowBucket", "expiresAtMs", "expireAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -751,6 +815,14 @@
     "/king_play_audit_logs/{auditId}": {
       "schema": "KingPlayAuditLog",
       "description": "Server-only audit log for KING PLAY SSV and admin actions"
+    },
+    "/king_play_security_alerts/{alertId}": {
+      "schema": "KingPlaySecurityAlert",
+      "description": "Server-only deduplicated security alerts for KING PLAY SSV, configuration, and admin guardrails"
+    },
+    "/king_play_rate_limits/{rateLimitId}": {
+      "schema": "KingPlayRateLimit",
+      "description": "Server-only multi-instance API rate limiters and isolated alert flood buckets with Timestamp TTL field expireAt"
     }
   }
 }

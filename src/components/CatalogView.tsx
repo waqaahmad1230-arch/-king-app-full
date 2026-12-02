@@ -23,7 +23,12 @@ import {
   Minus,
   Plus,
   AlertCircle,
-  RotateCcw
+  RotateCcw,
+  Smartphone,
+  Cpu,
+  HardDrive,
+  Info,
+  Calendar
 } from 'lucide-react';
 import { Html5Qrcode } from 'html5-qrcode';
 import kingLogo from '../assets/king-logo.png';
@@ -48,6 +53,10 @@ import {
 import { useAuth } from '../context/AuthContext';
 import KingShopRewardsSection from './KingShopRewardsSection';
 import KingSpecialOffersCarousel from './KingSpecialOffersCarousel';
+import KingMobileTypesCarousel, {
+  getMobileBrandKey,
+  getMobileBrandLabel,
+} from './KingMobileTypesCarousel';
 import SpecialOfferDetailsModal from './SpecialOfferDetailsModal';
 
 interface CatalogViewProps {
@@ -84,6 +93,15 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
     reservationExpiresAt: string;
     finalTotal: number;
   } | null>(null);
+
+  // Integrated Mobile Sub-Filters
+  const [mobileBrandFilter, setMobileBrandFilter] = useState<string>('All');
+  const [mobileConditionFilter, setMobileConditionFilter] = useState<'All' | 'new' | 'used'>('All');
+  const [mobilePtaFilter, setMobilePtaFilter] = useState<'All' | 'official_pta_approved' | 'non_pta'>('All');
+  const [mobileStorageFilter, setMobileStorageFilter] = useState<string>('All');
+
+  // Mobile Product Detail Payment Tab: 'cash' vs 'qist'
+  const [mobilePaymentTab, setMobilePaymentTab] = useState<'cash' | 'qist'>('cash');
 
   // Smart Scanner Search Modal State
   const [isSearchModalOpen, setIsSearchModalOpen] = useState(false);
@@ -260,7 +278,7 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isSearchModalOpen]);
 
-  // Extract unique categories from products (excluding duplicates of 'All')
+  // Extract unique categories dynamically from published products in Firestore (Admin-managed)
   const categories = Array.from(
     new Set([
       'All',
@@ -413,7 +431,7 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
     }, 900);
   };
 
-  // Filter products by search query and category
+  // Filter products by search query, category, and mobile attributes
   const filteredProducts = products.filter(product => {
     const q = searchQuery.trim().toLowerCase();
     const matchesSearch =
@@ -421,13 +439,40 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
       product.id.toLowerCase().includes(q) ||
       product.name.toLowerCase().includes(q) ||
       product.description.toLowerCase().includes(q) ||
-      product.category.toLowerCase().includes(q);
+      product.category.toLowerCase().includes(q) ||
+      (product.brand && product.brand.toLowerCase().includes(q)) ||
+      (product.model && product.model.toLowerCase().includes(q)) ||
+      (product.storage && product.storage.toLowerCase().includes(q)) ||
+      (product.color && product.color.toLowerCase().includes(q));
 
     const matchesCategory =
       selectedCategory === 'All' ||
       (product.category || '').trim().toLowerCase() === selectedCategory.toLowerCase();
 
-    return matchesSearch && matchesCategory;
+    if (!matchesSearch || !matchesCategory) return false;
+
+    // Mobile Sub-Filters (active when selectedCategory is Mobiles)
+    if (selectedCategory.toLowerCase() === 'mobiles') {
+      if (mobileBrandFilter !== 'All') {
+        const prodBrand = getMobileBrandKey(product).toLowerCase();
+        const rawBrand = (product.brand || '').toLowerCase();
+        const filterVal = mobileBrandFilter.toLowerCase();
+        if (prodBrand !== filterVal && rawBrand !== filterVal) {
+          return false;
+        }
+      }
+      if (mobileConditionFilter !== 'All' && (product.condition || 'new') !== mobileConditionFilter) {
+        return false;
+      }
+      if (mobilePtaFilter !== 'All' && (product.ptaStatus || 'official_pta_approved') !== mobilePtaFilter) {
+        return false;
+      }
+      if (mobileStorageFilter !== 'All' && (product.storage || '').toLowerCase() !== mobileStorageFilter.toLowerCase()) {
+        return false;
+      }
+    }
+
+    return true;
   });
 
   const handleSelectOffer = (offer: SpecialOffer) => {
@@ -454,6 +499,7 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
     setAppliedQuote(null);
     setCouponError(null);
     setCheckoutIdempKey('');
+    setMobilePaymentTab('cash');
     window.scrollTo({ top: 0, behavior: 'smooth' });
     void trackMissionActivity('browse_products', product.id)
       .then((res) => {
@@ -900,199 +946,354 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
                 </p>
               </div>
 
-              {/* Quantity, Voucher Validation & Verified WhatsApp Checkout */}
-              <div className="pt-2 space-y-3 border-t border-neutral-800/80">
-                {/* Quantity Selector */}
-                <div className="flex items-center justify-between bg-[#060a14] border border-slate-800 rounded-2xl px-3 py-2">
-                  <div>
-                    <div className="text-[11px] font-black text-white">Order Quantity</div>
-                    <div className="text-[10px] text-slate-400">
-                      Subtotal: Rs.{' '}
-                      {(
-                        (selectedProduct.discountPrice || selectedProduct.originalPrice) * orderQty
-                      ).toLocaleString()}
+              {/* Specialized Smartphone Specifications Grid */}
+              {selectedProduct.category.toLowerCase() === 'mobiles' && (
+                <div className="p-3.5 rounded-2xl bg-[#060c18] border border-blue-500/30 space-y-2.5">
+                  <div className="flex items-center justify-between pb-1.5 border-b border-blue-500/20">
+                    <span className="text-xs font-black text-amber-300 flex items-center gap-1.5">
+                      <Smartphone className="w-4 h-4 text-amber-400" />
+                      Smartphone Specifications
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/40">
+                      KING MOBILE
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    {/* Brand */}
+                    <div className="p-2 rounded-xl bg-[#091222] border border-slate-800">
+                      <span className="text-[10px] text-slate-400 block font-semibold">Brand</span>
+                      <span className="font-bold text-white">{selectedProduct.brand || 'Flagship'}</span>
+                    </div>
+
+                    {/* Model */}
+                    <div className="p-2 rounded-xl bg-[#091222] border border-slate-800">
+                      <span className="text-[10px] text-slate-400 block font-semibold">Model</span>
+                      <span className="font-bold text-white truncate block">{selectedProduct.model || selectedProduct.name}</span>
+                    </div>
+
+                    {/* RAM & Storage */}
+                    <div className="p-2 rounded-xl bg-[#091222] border border-slate-800">
+                      <span className="text-[10px] text-slate-400 block font-semibold">Memory &amp; Storage</span>
+                      <span className="font-bold text-amber-300">
+                        {selectedProduct.ram && selectedProduct.storage 
+                          ? `${selectedProduct.ram} RAM / ${selectedProduct.storage}` 
+                          : (selectedProduct.storage || selectedProduct.ram || 'Standard')}
+                      </span>
+                    </div>
+
+                    {/* Color */}
+                    <div className="p-2 rounded-xl bg-[#091222] border border-slate-800">
+                      <span className="text-[10px] text-slate-400 block font-semibold">Color Variant</span>
+                      <span className="font-bold text-white">{selectedProduct.color || 'Standard Edition'}</span>
+                    </div>
+
+                    {/* PTA Status */}
+                    <div className="p-2 rounded-xl bg-[#091222] border border-slate-800">
+                      <span className="text-[10px] text-slate-400 block font-semibold">PTA Approval</span>
+                      <span className={`font-bold flex items-center gap-1 ${
+                        selectedProduct.ptaStatus === 'official_pta_approved' || !selectedProduct.ptaStatus
+                          ? 'text-emerald-400'
+                          : 'text-amber-400'
+                      }`}>
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                        {selectedProduct.ptaStatus === 'non_pta' ? 'Non-PTA / Physical SIM' : 'Official PTA Approved'}
+                      </span>
+                    </div>
+
+                    {/* Condition */}
+                    <div className="p-2 rounded-xl bg-[#091222] border border-slate-800">
+                      <span className="text-[10px] text-slate-400 block font-semibold">Condition</span>
+                      <span className="font-bold text-cyan-300">
+                        {selectedProduct.condition === 'used' ? 'Pre-Owned / Used' : 'Brand New (Box Pack)'}
+                      </span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      aria-label="Decrease quantity"
-                      disabled={orderQty <= 1}
-                      onClick={() => {
-                        setOrderQty((q) => Math.max(1, q - 1));
-                        setAppliedQuote(null);
-                        setCheckoutIdempKey('');
-                      }}
-                      className="w-7 h-7 rounded-lg bg-[#141414] border border-slate-700 flex items-center justify-center text-white disabled:opacity-40 cursor-pointer"
-                    >
-                      <Minus className="w-3.5 h-3.5" />
-                    </button>
-                    <span className="w-6 text-center text-xs font-black text-amber-300">{orderQty}</span>
-                    <button
-                      type="button"
-                      aria-label="Increase quantity"
-                      disabled={orderQty >= Math.min(20, Math.max(1, selectedProduct.stock || 1))}
-                      onClick={() => {
-                        setOrderQty((q) =>
-                          Math.min(20, Math.max(1, selectedProduct.stock || 1), q + 1)
-                        );
-                        setAppliedQuote(null);
-                        setCheckoutIdempKey('');
-                      }}
-                      className="w-7 h-7 rounded-lg bg-[#141414] border border-slate-700 flex items-center justify-center text-white disabled:opacity-40 cursor-pointer"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
 
-                {/* Voucher / Promo Code Box */}
-                <div className="p-3 rounded-2xl bg-[#060a14] border border-amber-500/25 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-black text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
-                      <Ticket className="w-3.5 h-3.5 text-amber-400" />
-                      KING Voucher Code (Optional)
+                  {/* Warranty Banner */}
+                  {selectedProduct.warranty && (
+                    <div className="p-2 rounded-xl bg-slate-900/80 border border-slate-800 text-[11px] text-slate-300 flex items-center gap-1.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span><strong>Warranty:</strong> {selectedProduct.warranty}</span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Payment Mode Selection (For Mobiles) */}
+              {selectedProduct.category.toLowerCase() === 'mobiles' && (
+                <div className="p-1 rounded-2xl bg-[#080d1a] border border-blue-500/30 flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setMobilePaymentTab('cash')}
+                    className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                      mobilePaymentTab === 'cash'
+                        ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 shadow-md'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <span>💵 Full Cash Purchase</span>
+                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/20 font-mono">Active</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setMobilePaymentTab('qist')}
+                    className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                      mobilePaymentTab === 'qist'
+                        ? 'bg-blue-600 text-white shadow-md'
+                        : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    <span>📅 Monthly Qist</span>
+                    <span className="text-[8px] px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 font-bold border border-blue-400/30">
+                      Coming Soon
                     </span>
-                    {appliedQuote && (
+                  </button>
+                </div>
+              )}
+
+              {/* Installments (Qist) Coming Soon Informational View */}
+              {selectedProduct.category.toLowerCase() === 'mobiles' && mobilePaymentTab === 'qist' ? (
+                <div className="p-4 rounded-2xl bg-[#060c18] border border-blue-500/40 space-y-3">
+                  <div className="flex items-center gap-2">
+                    <div className="w-8 h-8 rounded-xl bg-blue-500/20 border border-blue-400/40 flex items-center justify-center text-blue-300 shrink-0">
+                      <Calendar className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-black text-white">Monthly Installments (Qist) Plan</h4>
+                      <p className="text-[10px] text-blue-300">Phase 2 Financing Partner Integration</p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div className="p-2.5 rounded-xl bg-[#091222] border border-slate-800">
+                      <span className="text-[10px] text-slate-400 block">Estimated Down Payment</span>
+                      <span className="font-black text-amber-300">
+                        {selectedProduct.minDownPaymentPercent || 25}% (Rs.{' '}
+                        {Math.round(((selectedProduct.discountPrice || selectedProduct.originalPrice) * (selectedProduct.minDownPaymentPercent || 25)) / 100).toLocaleString()})
+                      </span>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-[#091222] border border-slate-800">
+                      <span className="text-[10px] text-slate-400 block">Available Tenures</span>
+                      <span className="font-black text-white">3, 6, 9, 12 Months</span>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-xl bg-blue-950/40 border border-blue-500/30 text-[11px] text-blue-200 space-y-1">
+                    <div className="font-bold flex items-center gap-1.5 text-blue-300">
+                      <Info className="w-3.5 h-3.5 shrink-0" />
+                      <span>Financing Notice &amp; Compliance</span>
+                    </div>
+                    <p className="text-[10px] leading-relaxed text-slate-300">
+                      Monthly Installments (Qist) are currently pending licensed banking partner onboarding. No loans, interest, or unverified advance payments are collected.
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setMobilePaymentTab('cash')}
+                    className="w-full py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs transition cursor-pointer flex items-center justify-center gap-2"
+                  >
+                    <span>Proceed with 100% Cash Purchase on WhatsApp →</span>
+                  </button>
+                </div>
+              ) : (
+                /* Quantity, Voucher Validation & Verified WhatsApp Checkout */
+                <div className="pt-2 space-y-3 border-t border-neutral-800/80">
+                  {/* Quantity Selector */}
+                  <div className="flex items-center justify-between bg-[#060a14] border border-slate-800 rounded-2xl px-3 py-2">
+                    <div>
+                      <div className="text-[11px] font-black text-white">Order Quantity</div>
+                      <div className="text-[10px] text-slate-400">
+                        Subtotal: Rs.{' '}
+                        {(
+                          (selectedProduct.discountPrice || selectedProduct.originalPrice) * orderQty
+                        ).toLocaleString()}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
                       <button
                         type="button"
+                        aria-label="Decrease quantity"
+                        disabled={orderQty <= 1}
                         onClick={() => {
-                          setCouponInput('');
+                          setOrderQty((q) => Math.max(1, q - 1));
+                          setAppliedQuote(null);
+                          setCheckoutIdempKey('');
+                        }}
+                        className="w-7 h-7 rounded-lg bg-[#141414] border border-slate-700 flex items-center justify-center text-white disabled:opacity-40 cursor-pointer"
+                      >
+                        <Minus className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="w-6 text-center text-xs font-black text-amber-300">{orderQty}</span>
+                      <button
+                        type="button"
+                        aria-label="Increase quantity"
+                        disabled={orderQty >= Math.min(20, Math.max(1, selectedProduct.stock || 1))}
+                        onClick={() => {
+                          setOrderQty((q) =>
+                            Math.min(20, Math.max(1, selectedProduct.stock || 1), q + 1)
+                          );
+                          setAppliedQuote(null);
+                          setCheckoutIdempKey('');
+                        }}
+                        className="w-7 h-7 rounded-lg bg-[#141414] border border-slate-700 flex items-center justify-center text-white disabled:opacity-40 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Voucher / Promo Code Box */}
+                  <div className="p-3 rounded-2xl bg-[#060a14] border border-amber-500/25 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+                        <Ticket className="w-3.5 h-3.5 text-amber-400" />
+                        KING Voucher Code (Optional)
+                      </span>
+                      {appliedQuote && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCouponInput('');
+                            setAppliedQuote(null);
+                            setCouponError(null);
+                            setCheckoutIdempKey('');
+                          }}
+                          className="text-[10px] font-bold text-slate-400 hover:text-white cursor-pointer"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={couponInput}
+                        onChange={(e) => {
+                          setCouponInput(e.target.value.toUpperCase());
                           setAppliedQuote(null);
                           setCouponError(null);
                           setCheckoutIdempKey('');
                         }}
-                        className="text-[10px] font-bold text-slate-400 hover:text-white cursor-pointer"
+                        placeholder="Enter voucher code (e.g. KING-...)"
+                        className="flex-1 min-w-0 bg-[#121212] border border-slate-700 focus:border-amber-400 rounded-xl px-2.5 py-2 text-xs font-mono text-white focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={isValidatingCoupon || !couponInput.trim()}
+                        onClick={() => void handleApplyCoupon()}
+                        className="px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500 hover:text-slate-950 font-black text-xs transition shrink-0 disabled:opacity-40 cursor-pointer"
                       >
-                        Remove
+                        {isValidatingCoupon ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Apply'}
                       </button>
+                    </div>
+
+                    {/* Active User Voucher Quick-Select Chips */}
+                    {availableCoupons.length > 0 && (
+                      <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
+                        {availableCoupons.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            disabled={isValidatingCoupon || isCheckingOut}
+                            onClick={() => {
+                              if (isValidatingCoupon || isCheckingOut) return;
+                              setCouponInput(c.code);
+                              void handleApplyCoupon(c.code);
+                            }}
+                            className={`px-2 py-1 rounded-lg border text-[10px] font-mono font-bold shrink-0 cursor-pointer transition disabled:opacity-50 ${
+                              appliedQuote?.coupon.code === c.code
+                                ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                                : 'bg-[#141414] border-slate-700 text-amber-300 hover:border-amber-400'
+                            }`}
+                          >
+                            {c.title} ({c.code})
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
+                    {couponError && (
+                      <div className="p-2 rounded-xl bg-rose-950/60 border border-rose-500/40 text-[11px] text-rose-200 flex items-center gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                        <span>{couponError}</span>
+                      </div>
+                    )}
+
+                    {appliedQuote && (
+                      <div className="p-2.5 rounded-xl bg-emerald-950/40 border border-emerald-500/40 space-y-1 text-[11px]">
+                        <div className="flex items-center justify-between text-slate-300">
+                          <span>Server Subtotal</span>
+                          <span className="font-bold">Rs. {appliedQuote.subtotal.toLocaleString()}</span>
+                        </div>
+                        <div className="flex items-center justify-between text-emerald-300">
+                          <span>{appliedQuote.freeDelivery ? 'Voucher Benefit' : 'Verified Discount'}</span>
+                          <span className="font-black">
+                            {appliedQuote.freeDelivery
+                              ? 'FREE DELIVERY'
+                              : `- Rs. ${appliedQuote.discountAmount.toLocaleString()}`}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between pt-1 border-t border-emerald-500/30 text-white font-black text-xs">
+                          <span>Final Payable</span>
+                          <span className="text-amber-300">Rs. {appliedQuote.finalTotal.toLocaleString()}</span>
+                        </div>
+                      </div>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={couponInput}
-                      onChange={(e) => {
-                        setCouponInput(e.target.value.toUpperCase());
-                        setAppliedQuote(null);
-                        setCouponError(null);
-                        setCheckoutIdempKey('');
-                      }}
-                      placeholder="Enter voucher code (e.g. KING-...)"
-                      className="flex-1 min-w-0 bg-[#121212] border border-slate-700 focus:border-amber-400 rounded-xl px-2.5 py-2 text-xs font-mono text-white focus:outline-none"
-                    />
-                    <button
-                      type="button"
-                      disabled={isValidatingCoupon || !couponInput.trim()}
-                      onClick={() => void handleApplyCoupon()}
-                      className="px-3 py-2 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 hover:bg-amber-500 hover:text-slate-950 font-black text-xs transition shrink-0 disabled:opacity-40 cursor-pointer"
-                    >
-                      {isValidatingCoupon ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Apply'}
-                    </button>
-                  </div>
-
-                  {/* Active User Voucher Quick-Select Chips */}
-                  {availableCoupons.length > 0 && (
-                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
-                      {availableCoupons.map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          disabled={isValidatingCoupon || isCheckingOut}
-                          onClick={() => {
-                            if (isValidatingCoupon || isCheckingOut) return;
-                            setCouponInput(c.code);
-                            void handleApplyCoupon(c.code);
-                          }}
-                          className={`px-2 py-1 rounded-lg border text-[10px] font-mono font-bold shrink-0 cursor-pointer transition disabled:opacity-50 ${
-                            appliedQuote?.coupon.code === c.code
-                              ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
-                              : 'bg-[#141414] border-slate-700 text-amber-300 hover:border-amber-400'
-                          }`}
-                        >
-                          {c.title} ({c.code})
-                        </button>
-                      ))}
+                  {pendingReservation && (
+                    <div className="p-2.5 rounded-xl bg-amber-950/40 border border-amber-500/40 flex items-center justify-between gap-2 text-[11px]">
+                      <div className="min-w-0">
+                        <div className="font-black text-amber-300 truncate">
+                          Voucher Held for {pendingReservation.orderRef}
+                        </div>
+                        <div className="text-[10px] text-slate-300 truncate">
+                          Code {pendingReservation.couponCode} • Final Rs.{' '}
+                          {pendingReservation.finalTotal.toLocaleString()}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleReleasePendingReservation()}
+                        className="px-2.5 py-1.5 rounded-lg bg-neutral-900 border border-amber-500/40 text-amber-200 hover:bg-neutral-800 font-bold text-[10px] flex items-center gap-1 shrink-0 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Release
+                      </button>
                     </div>
                   )}
 
-                  {couponError && (
-                    <div className="p-2 rounded-xl bg-rose-950/60 border border-rose-500/40 text-[11px] text-rose-200 flex items-center gap-1.5">
-                      <AlertCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                      <span>{couponError}</span>
-                    </div>
-                  )}
-
-                  {appliedQuote && (
-                    <div className="p-2.5 rounded-xl bg-emerald-950/40 border border-emerald-500/40 space-y-1 text-[11px]">
-                      <div className="flex items-center justify-between text-slate-300">
-                        <span>Server Subtotal</span>
-                        <span className="font-bold">Rs. {appliedQuote.subtotal.toLocaleString()}</span>
-                      </div>
-                      <div className="flex items-center justify-between text-emerald-300">
-                        <span>{appliedQuote.freeDelivery ? 'Voucher Benefit' : 'Verified Discount'}</span>
-                        <span className="font-black">
-                          {appliedQuote.freeDelivery
-                            ? 'FREE DELIVERY'
-                            : `- Rs. ${appliedQuote.discountAmount.toLocaleString()}`}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between pt-1 border-t border-emerald-500/30 text-white font-black text-xs">
-                        <span>Final Payable</span>
-                        <span className="text-amber-300">Rs. {appliedQuote.finalTotal.toLocaleString()}</span>
-                      </div>
-                    </div>
-                  )}
+                  <button
+                    type="button"
+                    disabled={isCheckingOut || selectedProduct.stock <= 0}
+                    onClick={() => void handleWhatsAppOrder()}
+                    className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-sm uppercase tracking-wider shadow-lg shadow-emerald-900/40 flex items-center justify-center gap-2 active:scale-95 transition cursor-pointer disabled:opacity-50"
+                  >
+                    {isCheckingOut ? (
+                      <Loader2 className="w-5 h-5 animate-spin shrink-0" />
+                    ) : (
+                      <MessageCircle className="w-5 h-5 fill-white text-emerald-600 shrink-0" />
+                    )}
+                    <span>
+                      {selectedProduct.stock <= 0
+                        ? 'Out of Stock'
+                        : appliedQuote
+                          ? `Order on WhatsApp • Rs. ${appliedQuote.finalTotal.toLocaleString()}`
+                          : couponInput.trim()
+                            ? 'Verify Voucher & Order on WhatsApp'
+                            : 'Order via WhatsApp Now'}
+                    </span>
+                  </button>
+                  <p className="text-[10px] font-bold text-slate-400 text-center">
+                    ⚡ Opens native WhatsApp chat directly with owner <span className="font-mono text-emerald-400">(923258448284)</span>
+                  </p>
                 </div>
-
-                {pendingReservation && (
-                  <div className="p-2.5 rounded-xl bg-amber-950/40 border border-amber-500/40 flex items-center justify-between gap-2 text-[11px]">
-                    <div className="min-w-0">
-                      <div className="font-black text-amber-300 truncate">
-                        Voucher Held for {pendingReservation.orderRef}
-                      </div>
-                      <div className="text-[10px] text-slate-300 truncate">
-                        Code {pendingReservation.couponCode} • Final Rs.{' '}
-                        {pendingReservation.finalTotal.toLocaleString()}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleReleasePendingReservation()}
-                      className="px-2.5 py-1.5 rounded-lg bg-neutral-900 border border-amber-500/40 text-amber-200 hover:bg-neutral-800 font-bold text-[10px] flex items-center gap-1 shrink-0 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      Release
-                    </button>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  disabled={isCheckingOut || selectedProduct.stock <= 0}
-                  onClick={() => void handleWhatsAppOrder()}
-                  className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-black text-sm uppercase tracking-wider shadow-lg shadow-emerald-900/40 flex items-center justify-center gap-2 active:scale-95 transition cursor-pointer disabled:opacity-50"
-                >
-                  {isCheckingOut ? (
-                    <Loader2 className="w-5 h-5 animate-spin shrink-0" />
-                  ) : (
-                    <MessageCircle className="w-5 h-5 fill-white text-emerald-600 shrink-0" />
-                  )}
-                  <span>
-                    {selectedProduct.stock <= 0
-                      ? 'Out of Stock'
-                      : appliedQuote
-                        ? `Order on WhatsApp • Rs. ${appliedQuote.finalTotal.toLocaleString()}`
-                        : couponInput.trim()
-                          ? 'Verify Voucher & Order on WhatsApp'
-                          : 'Order via WhatsApp Now'}
-                  </span>
-                </button>
-                <p className="text-[10px] font-bold text-slate-400 text-center">
-                  ⚡ Opens native WhatsApp chat directly with owner <span className="font-mono text-emerald-400">(923258448284)</span>
-                </p>
-              </div>
+              )}
 
             </div>
 
@@ -1121,15 +1322,6 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
             {/* KING Shop Rewards & Wallet Hub */}
             <KingShopRewardsSection refreshTrigger={rewardsRefreshTrigger} />
 
-            {/* KING SPECIAL OFFERS Carousel directly below Rewards Hub */}
-            <KingSpecialOffersCarousel
-              offers={specialOffers}
-              isLoading={isOffersLoading}
-              nowMs={serverNowMs}
-              onSelectOffer={handleSelectOffer}
-              onOrderOffer={handleOrderOfferFromCard}
-            />
-
             {/* Sticky Category Filters Row + 42x42px Smart Search Icon Box right below 56px TopHeader */}
             <div className="sticky top-[56px] z-[90] -mx-3 px-3 py-2 mt-0 bg-[#0A0A0A]/95 backdrop-blur-md border-b border-neutral-900 space-y-2">
               <div className="flex items-center gap-2">
@@ -1141,7 +1333,12 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
                       <button
                         key={cat}
                         type="button"
-                        onClick={() => setSelectedCategory(cat)}
+                        onClick={() => {
+                          setSelectedCategory(cat);
+                          if (cat.toLowerCase() !== 'mobiles') {
+                            setMobileBrandFilter('All');
+                          }
+                        }}
                         className={`px-3 py-2 rounded-xl text-xs font-black tracking-wide shrink-0 transition cursor-pointer ${
                           isSelected
                             ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 shadow-md shadow-amber-500/30'
@@ -1172,6 +1369,8 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
                 </button>
               </div>
 
+              {/* Mobile Sub-Filters removed per requirement */}
+
               {/* Active Search Chip (shown only when a search filter is active) */}
               {searchQuery.trim() && (
                 <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#141414] border border-[#D4AF37]/40 text-xs">
@@ -1188,7 +1387,59 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
                   </button>
                 </div>
               )}
+
+              {/* Active Mobile Brand Filter Chip */}
+              {selectedCategory.toLowerCase() === 'mobiles' && mobileBrandFilter !== 'All' && (
+                <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#141414] border border-amber-500/40 text-xs">
+                  <span className="text-slate-300 truncate">
+                    Mobile Brand: <strong className="text-amber-300">{getMobileBrandLabel(mobileBrandFilter)}</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setMobileBrandFilter('All')}
+                    className="text-slate-400 hover:text-white flex items-center gap-1 text-[11px] font-bold shrink-0 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Reset Brand
+                  </button>
+                </div>
+              )}
             </div>
+
+            {/* Mobile Brands Carousel when Mobiles selected, or KING SPECIAL OFFERS for other categories */}
+            {selectedCategory.toLowerCase() === 'mobiles' ? (
+              <KingMobileTypesCarousel
+                mobileProducts={products.filter((p) => (p.category || '').trim().toLowerCase() === 'mobiles')}
+                isLoading={isLoading}
+                selectedBrand={mobileBrandFilter}
+                onSelectBrand={setMobileBrandFilter}
+              />
+            ) : (
+              (() => {
+                const categoryFilteredOffers = specialOffers.filter((offer) => {
+                  if (selectedCategory.toLowerCase() === 'all') return true;
+                  // If offer has linked products, check if any product matches selectedCategory
+                  const matchedProducts = products.filter((p) => (offer.productIds || []).includes(p.id));
+                  if (matchedProducts.length > 0) {
+                    return matchedProducts.some((p) => (p.category || '').trim().toLowerCase() === selectedCategory.toLowerCase());
+                  }
+                  // Fallback: check offer title or badge
+                  return (offer.title + ' ' + (offer.badgeText || '')).toLowerCase().includes(selectedCategory.toLowerCase());
+                });
+
+                if (categoryFilteredOffers.length === 0) return null;
+
+                return (
+                  <KingSpecialOffersCarousel
+                    offers={categoryFilteredOffers}
+                    isLoading={isOffersLoading}
+                    nowMs={serverNowMs}
+                    onSelectOffer={handleSelectOffer}
+                    onOrderOffer={handleOrderOfferFromCard}
+                  />
+                );
+              })()
+            )}
 
             {/* Product Grid (Two-column on mobile) */}
             {isLoading ? (
@@ -1205,16 +1456,17 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
                 </div>
                 <h3 className="text-sm font-black text-white">No Products Found</h3>
                 <p className="text-xs text-slate-400 max-w-xs mx-auto">
-                  {searchQuery || selectedCategory !== 'All' 
+                  {searchQuery || selectedCategory !== 'All' || mobileBrandFilter !== 'All'
                     ? 'No items matched your search filter. Try clearing filters.' 
                     : 'The catalog is currently empty. Check back soon for new arrivals!'}
                 </p>
-                {(searchQuery || selectedCategory !== 'All') && (
+                {(searchQuery || selectedCategory !== 'All' || mobileBrandFilter !== 'All') && (
                   <button
                     type="button"
                     onClick={() => {
                       setSearchQuery('');
                       setSelectedCategory('All');
+                      setMobileBrandFilter('All');
                     }}
                     className="text-xs font-bold px-4 py-2 rounded-xl bg-amber-500 text-slate-950 hover:bg-amber-400 transition cursor-pointer shadow-md"
                   >
@@ -1269,21 +1521,44 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
                           )}
                         </div>
 
-                        {/* Category Tag */}
-                        <div className="absolute bottom-1.5 left-1.5 pointer-events-none">
-                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/70 text-slate-300 backdrop-blur-sm">
+                        {/* Category & PTA Tag */}
+                        <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between pointer-events-none gap-1">
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-black/70 text-slate-300 backdrop-blur-sm truncate">
                             {product.category}
                           </span>
+                          {product.category.toLowerCase() === 'mobiles' && product.ptaStatus && (
+                            <span className={`text-[8px] font-black px-1.5 py-0.5 rounded backdrop-blur-sm shrink-0 flex items-center gap-0.5 ${
+                              product.ptaStatus === 'official_pta_approved'
+                                ? 'bg-emerald-950/85 text-emerald-300 border border-emerald-500/40'
+                                : 'bg-slate-900/85 text-amber-300 border border-amber-500/40'
+                            }`}>
+                              <ShieldCheck className="w-2.5 h-2.5" />
+                              {product.ptaStatus === 'official_pta_approved' ? 'PTA' : 'Non-PTA'}
+                            </span>
+                          )}
                         </div>
                       </div>
 
                       {/* Content Section */}
                       <div className="p-2.5 flex-1 flex flex-col justify-between space-y-2">
                         
-                        {/* Title */}
-                        <h3 className="text-xs font-bold text-white line-clamp-2 leading-snug group-hover:text-amber-300 transition-colors">
-                          {product.name}
-                        </h3>
+                        {/* Title & Mobile specs */}
+                        <div>
+                          <h3 className="text-xs font-bold text-white line-clamp-2 leading-snug group-hover:text-amber-300 transition-colors">
+                            {product.name}
+                          </h3>
+                          {product.category.toLowerCase() === 'mobiles' && (
+                            <div className="text-[10px] text-cyan-400 font-mono mt-0.5 truncate flex items-center gap-1">
+                              <span>
+                                {[
+                                  product.brand,
+                                  product.ram && product.storage ? `${product.ram}/${product.storage}` : (product.storage || product.ram),
+                                  product.condition === 'used' ? 'Used' : 'New'
+                                ].filter(Boolean).join(' • ')}
+                              </span>
+                            </div>
+                          )}
+                        </div>
 
                         {/* Pricing & Stock */}
                         <div className="space-y-1 pt-1 border-t border-slate-800/80">
