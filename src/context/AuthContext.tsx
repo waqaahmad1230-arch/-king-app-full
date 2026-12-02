@@ -124,7 +124,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isAuthPendingRef.current = true;
     try {
       const provider = new GoogleAuthProvider();
-      provider.addScope('https://www.googleapis.com/auth/youtube.upload');
       provider.setCustomParameters({ prompt: 'select_account' });
       const result = await signInWithPopup(auth, provider);
       if (result.user && !result.user.isAnonymous) {
