@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Home, Gamepad2, Play, Library } from 'lucide-react';
-import { useAuth } from './context/AuthContext';
+import { useAuth } from '. es/context/AuthContext';
 import PrivacyPolicy from './pages/PrivacyPolicy';
+import TermsOfService from './pages/TermsOfService';
 
 import TopHeader from './components/TopHeader';
 import HomeView from './components/HomeView';
@@ -58,8 +59,11 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [showSplash]);
 
+  const normalizeRoutePath = (pathname: string) =>
+    pathname.toLowerCase().replace(/\/+$/, '') || '/';
+
   const [activeTab, setActiveTab] = useState<string>(() => {
-    const path = typeof window !== 'undefined' ? window.location.pathname.toLowerCase() : '';
+    const path = typeof window !== 'undefined' ? normalizeRoutePath(window.location.pathname) : '/';
     const initialWatchId = typeof window !== 'undefined'
       ? extractWatchVideoId(window.location.pathname, window.location.search)
       : null;
@@ -67,13 +71,14 @@ export default function App() {
     if (path === '/gamepix') return 'GAMEPIX';
     if (path === '/catalog' || path === '/shop') return 'CATALOG';
     if (path === '/privacy-policy') return 'PRIVACY_POLICY';
+    if (path === '/terms' || path === '/terms-of-service') return 'TERMS_OF_SERVICE';
     return 'HOME';
   });
   const [gamingTab, setGamingTab] = useState<string>('LOBBY');
 
   React.useEffect(() => {
     const handlePopState = () => {
-      const path = window.location.pathname.toLowerCase();
+      const path = normalizeRoutePath(window.location.pathname);
       const poppedWatchId = extractWatchVideoId(window.location.pathname, window.location.search);
       if (poppedWatchId) {
         setWatchVideoId(poppedWatchId);
@@ -84,6 +89,12 @@ export default function App() {
       } else if (path === '/catalog' || path === '/shop') {
         setWatchVideoId(null);
         setActiveTab('CATALOG');
+      } else if (path === '/privacy-policy') {
+        setWatchVideoId(null);
+        setActiveTab('PRIVACY_POLICY');
+      } else if (path === '/terms' || path === '/terms-of-service') {
+        setWatchVideoId(null);
+        setActiveTab('TERMS_OF_SERVICE');
       } else {
         setWatchVideoId(null);
         setActiveTab('HOME');
@@ -270,7 +281,27 @@ export default function App() {
           />
         );
       case 'PRIVACY_POLICY':
-        return <PrivacyPolicy />;
+        return (
+          <PrivacyPolicy
+            onBack={() => {
+              setActiveTab('HOME');
+              if (normalizeRoutePath(window.location.pathname) !== '/') {
+                window.history.pushState({}, '', '/');
+              }
+            }}
+          />
+        );
+      case 'TERMS_OF_SERVICE':
+        return (
+          <TermsOfService
+            onBack={() => {
+              setActiveTab('HOME');
+              if (normalizeRoutePath(window.location.pathname) !== '/') {
+                window.history.pushState({}, '', '/');
+              }
+            }}
+          />
+        );
       default:
         return (
           <HomeView
@@ -319,6 +350,7 @@ export default function App() {
       'CATALOG',
       'SHOP',
       'PRIVACY_POLICY',
+      'TERMS_OF_SERVICE',
     ].includes(normalizedTab);
   const isHeaderAllowedTab =
     isHomeTab ||
@@ -386,8 +418,15 @@ export default function App() {
             setIsVideoFullScreen(false);
             setIsChildOverlayOpen(false);
             setActiveTab(tab);
-            const currentPath = window.location.pathname.toLowerCase();
-            if (currentPath === '/gamepix' || currentPath === '/catalog' || currentPath === '/shop') {
+            const currentPath = normalizeRoutePath(window.location.pathname);
+            if (
+              currentPath === '/gamepix' ||
+              currentPath === '/catalog' ||
+              currentPath === '/shop' ||
+              currentPath === '/privacy-policy' ||
+              currentPath === '/terms' ||
+              currentPath === '/terms-of-service'
+            ) {
               window.history.pushState({}, '', '/');
             }
           }}
