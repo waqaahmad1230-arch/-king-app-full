@@ -34,6 +34,8 @@ import {
 import { scrubSecretText } from './server/aiVault.ts';
 import { registerKingShopRoutes } from './server/kingShopBackend.ts';
 import { registerKingPlayRoutes } from './server/kingPlayBackend.ts';
+import { registerCubeShooterRoutes } from './server/cubeShooterBackend.ts';
+import { registerCube200Routes } from './server/cube200Backend.ts';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -1165,6 +1167,12 @@ registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requireSuperAdm
 
 // --- REGISTER KING PLAY (ISOLATED ADMOB SSV & PRACTICE BENEFITS) API ROUTES ---
 registerKingPlayRoutes(app, adminApp, authenticateFirebaseToken, requireSuperAdmin, generalApiRateLimiter);
+
+// --- REGISTER KING PLAY CUBE SHOOTER 3D SHOP & SSV API ROUTES ---
+registerCubeShooterRoutes(app, adminApp, authenticateFirebaseToken, generalApiRateLimiter);
+
+// --- REGISTER KING PLAY 200 LEVEL CUBE GAME API ROUTES ---
+registerCube200Routes(app, adminApp, authenticateFirebaseToken, generalApiRateLimiter);
 
 // Ensure Express API middleware errors (e.g., malformed JSON or oversized payload) ALWAYS return JSON, never HTML/plain-text
 app.use('/api', (err: any, _req: express.Request, res: express.Response, next: express.NextFunction) => {

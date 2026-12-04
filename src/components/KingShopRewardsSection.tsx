@@ -812,34 +812,34 @@ export default function KingShopRewardsSection({
           )}
         </div>
 
-        {/* 8-Section Navigation Grid (Mobile-First, 4 cols) */}
-        <div className="grid grid-cols-4 gap-2 mt-4 pt-3 border-t border-amber-500/20">
+        {/* Main Dashboard - Exactly 5 Options */}
+        <div className="grid grid-cols-5 gap-2 mt-4 pt-3 border-t border-amber-500/20">
           <button
             type="button"
-            onClick={() => void handleOpenModal('streak')}
-            className="p-2 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-orange-500/20 hover:border-orange-500/50 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
+            onClick={() => void handleOpenModal('wallet')}
+            className="p-2.5 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-amber-500/30 hover:border-amber-500/60 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
           >
-            <div className="w-8 h-8 rounded-xl bg-orange-500/10 border border-orange-500/30 flex items-center justify-center text-orange-400 group-hover:scale-110 transition">
-              <Flame className="w-4 h-4" />
+            <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 group-hover:scale-110 transition">
+              <Coins className="w-4 h-4" />
             </div>
-            <span className="text-[10px] font-black text-white leading-tight text-center">7d Streak</span>
+            <span className="text-[10px] font-black text-white leading-tight text-center">Wallet</span>
           </button>
 
           <button
             type="button"
-            onClick={() => void handleOpenModal('arcade')}
-            className="p-2 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-amber-500/20 hover:border-amber-500/50 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
+            onClick={() => void handleOpenModal('streak')}
+            className="p-2.5 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-orange-500/30 hover:border-orange-500/60 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
           >
-            <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 group-hover:scale-110 transition">
-              <Gamepad2 className="w-4 h-4" />
+            <div className="w-8 h-8 rounded-xl bg-orange-500/10 border border-orange-500/30 flex items-center justify-center text-orange-400 group-hover:scale-110 transition">
+              <Calendar className="w-4 h-4" />
             </div>
-            <span className="text-[10px] font-black text-white leading-tight text-center">Arcade (5)</span>
+            <span className="text-[10px] font-black text-white leading-tight text-center">Daily Bonus</span>
           </button>
 
           <button
             type="button"
             onClick={() => void handleOpenModal('missions')}
-            className="p-2 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-cyan-500/20 hover:border-cyan-500/50 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
+            className="p-2.5 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-cyan-500/30 hover:border-cyan-500/60 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
           >
             <div className="w-8 h-8 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 group-hover:scale-110 transition">
               <Target className="w-4 h-4" />
@@ -849,58 +849,56 @@ export default function KingShopRewardsSection({
 
           <button
             type="button"
-            onClick={() => void handleOpenModal('vip')}
-            className="p-2 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-yellow-500/20 hover:border-yellow-500/50 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
+            onClick={() => void handleOpenModal('arcade')}
+            className="p-2.5 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-amber-500/30 hover:border-amber-500/60 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
           >
-            <div className="w-8 h-8 rounded-xl bg-yellow-500/10 border border-yellow-500/30 flex items-center justify-center text-yellow-400 group-hover:scale-110 transition">
-              <Crown className="w-4 h-4" />
+            <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 group-hover:scale-110 transition">
+              <Gamepad2 className="w-4 h-4" />
             </div>
-            <span className="text-[10px] font-black text-white leading-tight text-center">VIP Loyalty</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleOpenModal('achievements')}
-            className="p-2 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-blue-500/20 hover:border-blue-500/50 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
-          >
-            <div className="w-8 h-8 rounded-xl bg-blue-500/10 border border-blue-500/30 flex items-center justify-center text-blue-400 group-hover:scale-110 transition">
-              <Award className="w-4 h-4" />
-            </div>
-            <span className="text-[10px] font-black text-white leading-tight text-center">Badges (10)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleOpenModal('leaderboard')}
-            className="p-2 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-purple-500/20 hover:border-purple-500/50 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
-          >
-            <div className="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/30 flex items-center justify-center text-purple-300 group-hover:scale-110 transition">
-              <Trophy className="w-4 h-4" />
-            </div>
-            <span className="text-[10px] font-black text-white leading-tight text-center">Ranking</span>
+            <span className="text-[10px] font-black text-white leading-tight text-center">Arcade</span>
           </button>
 
           <button
             type="button"
             onClick={() => void handleOpenModal('redeem')}
-            className="p-2 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-emerald-500/20 hover:border-emerald-500/50 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
+            className="p-2.5 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-emerald-500/30 hover:border-emerald-500/60 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
           >
             <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition">
               <Gift className="w-4 h-4" />
             </div>
             <span className="text-[10px] font-black text-white leading-tight text-center">Redeem</span>
           </button>
+        </div>
 
-          <button
-            type="button"
-            onClick={() => void handleOpenModal('wallet')}
-            className="p-2 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-slate-700/40 hover:border-slate-500 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
-          >
-            <div className="w-8 h-8 rounded-xl bg-slate-800 flex items-center justify-center text-slate-300 group-hover:scale-110 transition">
-              <History className="w-4 h-4" />
-            </div>
-            <span className="text-[10px] font-black text-white leading-tight text-center">Ledger</span>
-          </button>
+        {/* Secondary Section - More Rewards & Stats */}
+        <div className="mt-2.5 pt-2 border-t border-neutral-800 flex items-center justify-between gap-2 px-1">
+          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">More Stats:</span>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => void handleOpenModal('leaderboard')}
+              className="px-2.5 py-1 rounded-xl bg-[#141414] hover:bg-[#1a1a1a] border border-purple-500/20 text-purple-300 text-[10px] font-black flex items-center gap-1 transition cursor-pointer"
+            >
+              <Trophy className="w-3 h-3 text-purple-400" />
+              <span>Ranking</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleOpenModal('achievements')}
+              className="px-2.5 py-1 rounded-xl bg-[#141414] hover:bg-[#1a1a1a] border border-blue-500/20 text-blue-300 text-[10px] font-black flex items-center gap-1 transition cursor-pointer"
+            >
+              <Award className="w-3 h-3 text-blue-400" />
+              <span>Badges</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleOpenModal('vip')}
+              className="px-2.5 py-1 rounded-xl bg-[#141414] hover:bg-[#1a1a1a] border border-yellow-500/20 text-yellow-300 text-[10px] font-black flex items-center gap-1 transition cursor-pointer"
+            >
+              <Crown className="w-3 h-3 text-yellow-400" />
+              <span>VIP</span>
+            </button>
+          </div>
         </div>
       </div>
 

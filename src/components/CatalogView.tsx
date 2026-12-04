@@ -41,6 +41,7 @@ import {
 } from '../services/catalogService';
 import { subscribeSpecialOffers } from '../services/specialOffersService';
 import { resolveOfferProducts } from '../utils/specialOffers';
+import { openDirectWhatsAppChat } from '../utils/whatsappOrder';
 import {
   trackMissionActivity,
   fetchKingWallet,
@@ -614,7 +615,11 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
       });
       setAppliedQuote(null);
       setRewardsRefreshTrigger((prev) => prev + 1);
-      window.location.href = res.whatsappUrl;
+      openDirectWhatsAppChat({
+        message: res.whatsappMessage || '',
+        fallbackWebUrl: res.whatsappUrl,
+        phoneNumber: '923258448284',
+      });
     } catch (err: any) {
       setCouponError(err?.message || 'Failed to verify voucher for WhatsApp checkout.');
     } finally {

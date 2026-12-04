@@ -20,6 +20,10 @@
       "destination": "/api/meta?path=:path*"
     },
     {
+      "source": "/api/shop/:path*",
+      "destination": "/api/shop?path=:path*"
+    },
+    {
       "source": "/watch/:id",
       "has": [
         {

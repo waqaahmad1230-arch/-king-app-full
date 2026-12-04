@@ -16,8 +16,10 @@ import { CatalogProduct, SpecialOffer } from '../types/catalog';
 import { handleFirestoreError, OperationType } from './firestoreErrorHandler';
 import {
   generateSpecialOfferWhatsAppUrl,
+  buildSpecialOfferWhatsAppMessage,
   type SpecialOfferWhatsAppOptions,
 } from '../utils/specialOffers';
+import { openDirectWhatsAppChat } from '../utils/whatsappOrder';
 
 export const DEFAULT_DEMO_PRODUCTS: CatalogProduct[] = [
   {
@@ -153,6 +155,7 @@ export function subscribeCatalogProducts(
       if (list.length === 0 && !includeInactive) {
         callback(DEFAULT_DEMO_PRODUCTS);
       } else {
+        // Return strictly real items without demo mixing
         callback(list);
       }
     },
@@ -465,8 +468,13 @@ export function generateWhatsAppOrderUrl(
  */
 export function orderOnWhatsApp(product: CatalogProduct, customNumber?: string, quantity = 1): void {
   if (typeof window === 'undefined') return;
-  const url = generateWhatsAppOrderUrl(product, customNumber, false, quantity);
-  window.location.href = url;
+  const message = buildWhatsAppOrderMessage(product, quantity);
+  const fallbackWebUrl = generateWhatsAppOrderUrl(product, customNumber, false, quantity);
+  openDirectWhatsAppChat({
+    message,
+    phoneNumber: customNumber || OWNER_WHATSAPP,
+    fallbackWebUrl,
+  });
 }
 
 export const handleOrderWhatsApp = orderOnWhatsApp;
@@ -486,7 +494,12 @@ export function orderSpecialOfferOnWhatsApp(
   customNumber?: string
 ): void {
   if (typeof window === 'undefined') return;
-  const url = generateSpecialOfferOrderUrl(offer, options, customNumber);
-  window.location.href = url;
+  const message = buildSpecialOfferWhatsAppMessage(offer, options);
+  const fallbackWebUrl = generateSpecialOfferOrderUrl(offer, options, customNumber);
+  openDirectWhatsAppChat({
+    message,
+    phoneNumber: customNumber || OWNER_WHATSAPP,
+    fallbackWebUrl,
+  });
 }
 

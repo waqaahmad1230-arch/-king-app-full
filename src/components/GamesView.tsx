@@ -4,8 +4,11 @@ import AdMobBannerAd from './AdMobBannerAd';
 import { games as staticVerifiedGames, Game } from '../data/games';
 import { db } from '../firebase';
 import { collection, onSnapshot } from 'firebase/firestore';
-import { Play, Sparkles, AlertCircle, RotateCcw, Gamepad2, Star } from 'lucide-react';
+import { Play, Sparkles, AlertCircle, RotateCcw, Gamepad2, Star, Flame, Crown } from 'lucide-react';
 import { isGameApprovedAndPublished } from '../services/centralContentService';
+import { BlockBlast3DGame } from './games/BlockBlast3D/BlockBlast3DGame';
+import { CubeShooter3DGame } from './games/CubeShooter3D/CubeShooter3DGame';
+import { Cube200Game } from './games/Cube200Game/Cube200Game';
 
 // Maintained for backward compatibility with other components
 export interface GameItem {
@@ -89,10 +92,13 @@ export default function GamesView({
   const [currentCategory, setCurrentCategory] = useState<string>('all');
   const [visibleCount, setVisibleCount] = useState<number>(24);
   const [activeGame, setActiveGame] = useState<Game | null>(null);
+  const [isBlockBlastOpen, setIsBlockBlastOpen] = useState<boolean>(false);
+  const [isCubeShooterOpen, setIsCubeShooterOpen] = useState<boolean>(false);
+  const [isCube200Open, setIsCube200Open] = useState<boolean>(false);
 
   useEffect(() => {
-    onOverlayChange?.(Boolean(activeGame));
-  }, [activeGame, onOverlayChange]);
+    onOverlayChange?.(Boolean(activeGame || isBlockBlastOpen || isCubeShooterOpen || isCube200Open));
+  }, [activeGame, isBlockBlastOpen, isCubeShooterOpen, isCube200Open, onOverlayChange]);
 
   // Firestore subscription state
   const [firestoreGames, setFirestoreGames] = useState<Game[]>([]);
@@ -260,7 +266,137 @@ export default function GamesView({
         })}
       </div>
 
-      {/* 2. FEATURED SEPARATE CARD AT TOP: "Play & Enjoy" / "GamePix Zone" (PURPLE GRADIENT) */}
+      {/* 2. HERO FEATURED SEPARATE GAME: 200 LEVEL CUBE GAME */}
+      <div
+        onClick={() => setIsCube200Open(true)}
+        className="my-2.5 p-4 rounded-3xl bg-gradient-to-r from-[#071912] via-[#0c162b] to-[#1a1306] border-2 border-emerald-400/70 shadow-[0_0_28px_rgba(16,185,129,0.22)] cursor-pointer group active:scale-[0.98] transition-all relative overflow-hidden select-none"
+      >
+        <div className="relative z-10 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-500 via-teal-600 to-cyan-700 border border-emerald-300/60 flex items-center justify-center shadow-lg shadow-emerald-950/80 shrink-0 group-hover:scale-105 transition-transform">
+              <span className="text-2xl select-none">🎯</span>
+              <div className="absolute -bottom-1 -right-1 px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 font-black text-[8px] uppercase tracking-wider shadow">
+                200
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-black text-white tracking-wide group-hover:text-emerald-200 transition-colors flex items-center gap-1.5">
+                  <span>200 Level Cube Game</span>
+                  <span className="text-emerald-400 text-xs">🇵🇰</span>
+                </h3>
+                <span className="text-[9px] bg-emerald-500/30 text-emerald-200 px-2 py-0.5 rounded-full font-black uppercase tracking-wider border border-emerald-400/40 shrink-0">
+                  SEPARATE GAME
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300/90 mt-0.5 truncate leading-snug">
+                5 auto-aim turrets, color-matched lanes &amp; Pakistan 1–200 stages!
+              </p>
+              <div className="flex items-center gap-2 mt-1 text-[10px] text-emerald-300/90 font-bold">
+                <span>🗺️ Karachi to Pakistan Finale</span>
+                <span>•</span>
+                <span className="text-amber-300 font-mono">Ad-Rewarded Shop</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="shrink-0 flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-emerald-400 to-cyan-400 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl shadow-[0_0_20px_rgba(16,185,129,0.4)] group-hover:brightness-110 transition-all">
+            <span>Play</span>
+            <span className="text-sm leading-none">→</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 2A. HERO FEATURED ORIGINAL GAME: KING 3D CUBE SHOOTER */}
+      <div
+        onClick={() => setIsCubeShooterOpen(true)}
+        className="my-2.5 p-4 rounded-3xl bg-gradient-to-r from-[#161205] via-[#0c1427] to-[#081c2c] border-2 border-amber-400/70 shadow-[0_0_32px_rgba(255,215,0,0.22)] cursor-pointer group active:scale-[0.98] transition-all relative overflow-hidden select-none"
+      >
+        <div className="absolute top-0 right-0 -mt-8 -mr-8 w-40 h-40 bg-amber-400/15 rounded-full blur-3xl pointer-events-none group-hover:bg-amber-400/25 transition-colors" />
+
+        <div className="relative z-10 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-cyan-500 via-blue-600 to-indigo-700 border border-cyan-300/60 flex items-center justify-center shadow-lg shadow-cyan-950/80 shrink-0 group-hover:scale-105 transition-transform">
+              <span className="text-2xl select-none">🧊</span>
+              <div className="absolute -bottom-1 -right-1 px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 font-black text-[8px] uppercase tracking-wider shadow">
+                3D
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-black text-white tracking-wide group-hover:text-amber-200 transition-colors flex items-center gap-1.5">
+                  <span>KING 3D Cube Shooter</span>
+                  <span className="text-cyan-400 text-xs">⚡</span>
+                </h3>
+                <span className="text-[9px] bg-gradient-to-r from-amber-500/30 to-yellow-500/30 text-amber-200 px-2 py-0.5 rounded-full font-black uppercase tracking-wider border border-amber-400/40 shrink-0">
+                  NEW 3D
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300/90 mt-0.5 truncate leading-snug">
+                5-cube salvo blasts, nested 3D voxel targets &amp; Ads-Rewarded Store!
+              </p>
+              <div className="flex items-center gap-2 mt-1 text-[10px] text-cyan-300/90 font-bold">
+                <span>🎯 Level 0 Tutorial + Stages</span>
+                <span>•</span>
+                <span className="text-amber-300 font-mono">Store &amp; Boosters</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="shrink-0 flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-cyan-400 to-blue-500 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl shadow-[0_0_20px_rgba(0,240,255,0.4)] group-hover:brightness-110 transition-all">
+            <span>Play</span>
+            <span className="text-sm leading-none">→</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 2B. HERO FEATURED ORIGINAL GAME: KING 3D BLOCK BLAST */}
+      <div
+        onClick={() => setIsBlockBlastOpen(true)}
+        className="my-2.5 p-4 rounded-3xl bg-gradient-to-r from-[#0d1627] via-[#09152b] to-[#12233f] border-2 border-cyan-500/60 shadow-[0_0_30px_rgba(0,240,255,0.25)] cursor-pointer group active:scale-[0.98] transition-all relative overflow-hidden select-none"
+      >
+        <div className="absolute top-0 right-0 -mt-8 -mr-8 w-40 h-40 bg-cyan-500/15 rounded-full blur-3xl pointer-events-none group-hover:bg-cyan-500/25 transition-colors" />
+
+        <div className="relative z-10 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="relative w-14 h-14 rounded-2xl bg-gradient-to-br from-amber-500 via-yellow-500 to-amber-600 border border-amber-300/60 flex items-center justify-center shadow-lg shadow-amber-950/80 shrink-0 group-hover:scale-105 transition-transform">
+              <span className="text-2xl select-none">👑</span>
+              <div className="absolute -bottom-1 -right-1 px-1.5 py-0.2 rounded-full bg-cyan-400 text-slate-950 font-black text-[8px] uppercase tracking-wider shadow">
+                3D
+              </div>
+            </div>
+
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-black text-white tracking-wide group-hover:text-cyan-200 transition-colors flex items-center gap-1.5">
+                  <span>KING 3D Block Blast</span>
+                  <span className="text-amber-400 text-xs">✨</span>
+                </h3>
+                <span className="text-[9px] bg-gradient-to-r from-cyan-500/30 to-blue-500/30 text-cyan-200 px-2 py-0.5 rounded-full font-black uppercase tracking-wider border border-cyan-400/40 shrink-0">
+                  ORIGINAL
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-300/90 mt-0.5 truncate leading-snug">
+                Match 3D blocks, clear full lines &amp; trigger combo blasts!
+              </p>
+              <div className="flex items-center gap-2 mt-1 text-[10px] text-amber-300/90 font-bold">
+                <span>⭐ 5.0 Rating</span>
+                <span>•</span>
+                <span className="text-cyan-300 font-mono">Full-Screen 3D WebGL</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="shrink-0 flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-black text-xs uppercase tracking-wider rounded-xl shadow-[0_0_20px_rgba(255,215,0,0.4)] group-hover:brightness-110 transition-all">
+            <span>Play</span>
+            <span className="text-sm leading-none">→</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 3. FEATURED SEPARATE CARD: "Play & Enjoy" / "GamePix Zone" (PURPLE GRADIENT) */}
       <div
         onClick={() => {
           if (onOpenGamePix) {
@@ -493,6 +629,21 @@ export default function GamesView({
           isAvailable={true}
           onClose={handleClosePlayer}
         />
+      )}
+
+      {/* 10. FULLSCREEN ORIGINAL 3D BLOCK BLAST GAME */}
+      {isBlockBlastOpen && (
+        <BlockBlast3DGame onClose={() => setIsBlockBlastOpen(false)} />
+      )}
+
+      {/* 11. FULLSCREEN ORIGINAL 3D CUBE SHOOTER GAME */}
+      {isCubeShooterOpen && (
+        <CubeShooter3DGame onClose={() => setIsCubeShooterOpen(false)} />
+      )}
+
+      {/* 12. FULLSCREEN SEPARATE 200 LEVEL CUBE GAME */}
+      {isCube200Open && (
+        <Cube200Game onClose={() => setIsCube200Open(false)} />
       )}
 
     </div>

@@ -3,6 +3,8 @@ import express from 'express';
 import type { Express, NextFunction, Request, RequestHandler, Response } from 'express';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import type { Firestore } from 'firebase-admin/firestore';
+import { fulfillCubeShooterSsvCallback } from './cubeShooterBackend';
+import { fulfillCube200SsvCallback } from './cube200Backend';
 
 export const KING_PLAY_FIRESTORE_DB_ID = 'ai-studio-king-4e115b8f-6ca5-4501-8ff0-73c2c7c21a47';
 export const GOOGLE_ADMOB_VERIFIER_KEYS_URL = 'https://www.gstatic.com/admob/reward/verifier-keys.json';
@@ -2293,6 +2295,80 @@ export function registerKingPlayRoutes(
           code: 'AD_UNIT_NOT_ALLOWED',
           error: { message: 'Callback ad_unit is not allowlisted.' },
         });
+      }
+
+      // Step 3B: Delegate Cube Shooter Store SSV intents (`kcsi_*`) to isolated transactional handler
+      if (intentId.startsWith('kcsi_')) {
+        const outcome = await fulfillCubeShooterSsvCallback(db, {
+          intentId,
+          transactionId,
+          userId,
+          adUnit,
+          adNetwork: adNetwork || '',
+          rewardItem: rewardItem || '',
+          rewardAmount,
+          keyId,
+          timestampMs,
+          now,
+          settings: preSettings,
+        });
+
+        if (outcome.body?.idempotentReplay) {
+          await writeSecurityAlert(db, {
+            eventType: 'ssv_replay_attempt',
+            summary: `Duplicate Cube Shooter SSV replay safely blocked for tx ${transactionId}`,
+            uid: userId,
+            eventId: transactionId,
+            dedupKey: `ssv_replay:${transactionId}`,
+          });
+        } else if (outcome.body?.code === 'USER_MISMATCH') {
+          await writeSecurityAlert(db, {
+            eventType: 'ssv_user_mismatch',
+            summary: `Cube Shooter SSV user_id (${userId}) mismatch on intent ${intentId}`,
+            uid: userId,
+            eventId: transactionId,
+            dedupKey: `ssv_user_mismatch:${intentId}`,
+          });
+        }
+
+        return res.status(outcome.status).json(outcome.body);
+      }
+
+      // Step 3C: Delegate Cube200 SSV intents (`kc200_*`) to isolated transactional handler
+      if (intentId.startsWith('kc200_')) {
+        const outcome = await fulfillCube200SsvCallback(db, {
+          intentId,
+          transactionId,
+          userId,
+          adUnit,
+          adNetwork: adNetwork || '',
+          rewardItem: rewardItem || '',
+          rewardAmount,
+          keyId,
+          timestampMs,
+          now,
+          settings: preSettings,
+        });
+
+        if (outcome.body?.idempotentReplay) {
+          await writeSecurityAlert(db, {
+            eventType: 'ssv_replay_attempt',
+            summary: `Duplicate Cube200 SSV replay safely blocked for tx ${transactionId}`,
+            uid: userId,
+            eventId: transactionId,
+            dedupKey: `ssv_replay:${transactionId}`,
+          });
+        } else if (outcome.body?.code === 'USER_MISMATCH') {
+          await writeSecurityAlert(db, {
+            eventType: 'ssv_user_mismatch',
+            summary: `Cube200 SSV user_id (${userId}) mismatch on intent ${intentId}`,
+            uid: userId,
+            eventId: transactionId,
+            dedupKey: `ssv_user_mismatch:${intentId}`,
+          });
+        }
+
+        return res.status(outcome.status).json(outcome.body);
       }
 
       // Step 4: Atomic idempotency, settings, quota re-check, intent, and non-coin practice session transaction

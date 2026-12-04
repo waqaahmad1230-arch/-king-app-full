@@ -33,6 +33,10 @@ const targets = [
     entry: 'api/_lib/aiExecEntry.ts',
     outfile: 'api/_lib/aiExecCore.cjs',
   },
+  {
+    entry: 'server/kingShopBackend.ts',
+    outfile: 'api/_lib/shopCore.cjs',
+  },
 ];
 
 await Promise.all(

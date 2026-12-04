@@ -1,5 +1,8 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { Maximize2, Minimize2, RotateCcw, ArrowLeft, AlertCircle, ShieldCheck } from 'lucide-react';
+import { BlockBlast3DGame } from './games/BlockBlast3D/BlockBlast3DGame';
+import { CubeShooter3DGame } from './games/CubeShooter3D/CubeShooter3DGame';
+import { Cube200Game } from './games/Cube200Game/Cube200Game';
 
 export interface GamePlayerProps {
   gameUrl?: string;
@@ -16,6 +19,21 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
   isAvailable = true,
   onClose,
 }) => {
+  // Check if separate 200 Level Cube Game is requested
+  if (gameUrl === 'native://cube-200-game' || (gameTitle && gameTitle.toLowerCase().includes('200 level cube'))) {
+    return <Cube200Game onClose={onClose} />;
+  }
+
+  // Check if native 3D Cube Shooter is requested
+  if (gameUrl === 'native://cube-shooter-3d' || (gameTitle && gameTitle.toLowerCase().includes('cube shooter'))) {
+    return <CubeShooter3DGame onClose={onClose} />;
+  }
+
+  // Check if native 3D Block Blast is requested
+  if (gameUrl === 'native://block-blast-3d' || (gameTitle && gameTitle.toLowerCase().includes('block blast'))) {
+    return <BlockBlast3DGame onClose={onClose} />;
+  }
+
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);

@@ -2,6 +2,7 @@ import { initializeApp } from "firebase/app";
 import {
   initializeFirestore,
   getFirestore,
+  memoryLocalCache,
   doc,
   getDocFromServer,
 } from "firebase/firestore";
@@ -16,7 +17,11 @@ export const db = (() => {
     if (typeof window !== "undefined") {
       return initializeFirestore(
         app,
-        { experimentalAutoDetectLongPolling: true },
+        {
+          experimentalAutoDetectLongPolling: true,
+          experimentalLongPollingOptions: { timeoutSeconds: 5 },
+          localCache: memoryLocalCache(),
+        },
         firebaseConfig.firestoreDatabaseId
       );
     }
@@ -41,13 +46,34 @@ if (typeof window !== "undefined") {
       return;
     }
     try {
+      if (typeof auth.authStateReady === "function") {
+        await auth.authStateReady();
+      }
       await getDocFromServer(doc(db, "test", "connection"));
     } catch (error) {
       if (
         error instanceof Error &&
-        (error.message.includes("the client is offline") ||
-          (error as { code?: string }).code === "unavailable")
+        error.message.includes("the client is offline")
       ) {
+        try {
+          const restUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+            firebaseConfig.projectId
+          )}/databases/${encodeURIComponent(
+            firebaseConfig.firestoreDatabaseId || "(default)"
+          )}/documents/videos?pageSize=1&key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+          const probe = await fetch(restUrl, {
+            method: "GET",
+            signal: typeof AbortSignal !== "undefined" && AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined,
+          });
+          if (probe.ok || probe.status === 403) {
+            console.warn(
+              "[Firestore] Real-time stream is waiting on network recovery; Firebase configuration verified."
+            );
+            return;
+          }
+        } catch {
+          // Network unreachable or aborted
+        }
         console.error("Please check your Firebase configuration.");
       }
     }

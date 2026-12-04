@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   Coins,
   Save,
@@ -18,6 +18,19 @@ import {
   Sparkles,
   ShieldAlert,
   RotateCcw,
+  Smartphone,
+  Plus,
+  Edit2,
+  Trash2,
+  Eye,
+  EyeOff,
+  Search,
+  ImageIcon,
+  Upload,
+  Film,
+  Camera,
+  X,
+  AlertCircle,
 } from 'lucide-react';
 import {
   fetchKingShopAdminOverview,
@@ -35,6 +48,15 @@ import {
   type KingShopAdminAuditEntry,
   type VipTierId,
 } from '../services/kingShopFrontendService';
+import {
+  subscribeCatalogProducts,
+  createCatalogProduct,
+  updateCatalogProduct,
+  deleteCatalogProduct,
+  toggleProductActive,
+} from '../services/catalogService';
+import { type CatalogProduct } from '../types/catalog';
+import { uploadFileToCloudinary, validateProductFile } from '../utils/cloudinaryUpload';
 
 export type KingShopAdminTab = 'settings' | 'orders' | 'vip' | 'wallet' | 'coupons' | 'audit';
 export type RewardsSettingsSubTab =
@@ -45,7 +67,8 @@ export type RewardsSettingsSubTab =
   | 'games'
   | 'missions'
   | 'achievements'
-  | 'vip';
+  | 'vip'
+  | 'mobiles';
 
 export const REWARD_VALIDATION_LIMITS = {
   graceDays: { min: 0, max: 3 },
@@ -186,6 +209,375 @@ export function KingShopAdminSection({
   const [walletAdjustReason, setWalletAdjustReason] = useState('');
   const [walletAdjustIncludeWeekly, setWalletAdjustIncludeWeekly] = useState(false);
   const [walletAdjustSubmitting, setWalletAdjustSubmitting] = useState(false);
+
+  // Mobile Management State
+  const [mobileProducts, setMobileProducts] = useState<CatalogProduct[]>([]);
+  const [mobileLoading, setMobileLoading] = useState(false);
+  const [mobileError, setMobileError] = useState<string | null>(null);
+  const [mobileSearchQuery, setMobileSearchQuery] = useState('');
+  const [isMobileModalOpen, setIsMobileModalOpen] = useState(false);
+  const [editingMobileId, setEditingMobileId] = useState<string | null>(null);
+  const [mobileForm, setMobileForm] = useState({
+    brand: '',
+    model: '',
+    ram: '8GB',
+    storage: '128GB',
+    color: '',
+    ptaStatus: 'official_pta_approved' as const,
+    condition: 'new' as const,
+    warranty: '1 Year Official Warranty',
+    originalPrice: 150000,
+    discountPrice: 139999,
+    stock: 10,
+    description: '',
+    isActive: true,
+  });
+
+  // Mobile Direct Media Upload State (Photos max 4 <=10MB, Videos max 4 <=50MB)
+  const [existingMobileImageUrls, setExistingMobileImageUrls] = useState<string[]>([]);
+  const [existingMobileVideoUrls, setExistingMobileVideoUrls] = useState<string[]>([]);
+  const [selectedMobilePhotoFiles, setSelectedMobilePhotoFiles] = useState<File[]>([]);
+  const [selectedMobileVideoFiles, setSelectedMobileVideoFiles] = useState<File[]>([]);
+  const [mobilePhotoPreviewUrls, setMobilePhotoPreviewUrls] = useState<string[]>([]);
+  const [isMobileUploading, setIsMobileUploading] = useState(false);
+  const [mobileUploadProgress, setMobileUploadProgress] = useState(0);
+  const [mobileUploadStatusText, setMobileUploadStatusText] = useState('');
+  const [mobileUploadError, setMobileUploadError] = useState<string | null>(null);
+
+  // Hidden File Input Refs
+  const mobilePhotoInputRef = useRef<HTMLInputElement>(null);
+  const mobileCameraInputRef = useRef<HTMLInputElement>(null);
+  const mobileVideoInputRef = useRef<HTMLInputElement>(null);
+
+  // Generate and cleanup local object preview URLs safely
+  useEffect(() => {
+    const urls = selectedMobilePhotoFiles.map((file) => {
+      try {
+        return URL.createObjectURL(file);
+      } catch {
+        return '';
+      }
+    });
+    setMobilePhotoPreviewUrls(urls);
+    return () => {
+      urls.forEach((url) => {
+        if (url) {
+          try {
+            URL.revokeObjectURL(url);
+          } catch {
+            // ignore
+          }
+        }
+      });
+    };
+  }, [selectedMobilePhotoFiles]);
+
+  const formatMediaSize = (bytes: number): string => {
+    if (bytes < 1024 * 1024) {
+      return `${Math.round(bytes / 1024)} KB`;
+    }
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  };
+
+  const handleMobilePhotoSelection = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files) return;
+    const files = Array.from(e.target.files);
+    setMobileUploadError(null);
+
+    const currentTotal = existingMobileImageUrls.length + selectedMobilePhotoFiles.length;
+    if (currentTotal + files.length > 4) {
+      showToast(`Maximum 4 photos allowed per smartphone! (${currentTotal}/4 already added)`);
+      return;
+    }
+
+    const validFiles: File[] = [];
+    for (const f of files) {
+      const v = validateProductFile(f, 'image');
+      if (!v.valid) {
+        showToast(v.error || 'Invalid photo format');
+        return;
+      }
+      validFiles.push(f);
+    }
+
+    setSelectedMobilePhotoFiles((prev) => [...prev, ...validFiles].slice(0, 4 - existingMobileImageUrls.length));
+    if (mobilePhotoInputRef.current) mobilePhotoInputRef.current.value = '';
+    if (mobileCameraInputRef.current) mobileCameraInputRef.current.value = '';
+  };
+
+  const handleMobileVideoSelection = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files) return;
+    const files = Array.from(e.target.files);
+    setMobileUploadError(null);
+
+    const currentTotal = existingMobileVideoUrls.length + selectedMobileVideoFiles.length;
+    if (currentTotal + files.length > 4) {
+      showToast(`Maximum 4 videos allowed per smartphone! (${currentTotal}/4 already added)`);
+      return;
+    }
+
+    const validFiles: File[] = [];
+    for (const f of files) {
+      const v = validateProductFile(f, 'video');
+      if (!v.valid) {
+        showToast(v.error || 'Invalid video format');
+        return;
+      }
+      validFiles.push(f);
+    }
+
+    setSelectedMobileVideoFiles((prev) => [...prev, ...validFiles].slice(0, 4 - existingMobileVideoUrls.length));
+    if (mobileVideoInputRef.current) mobileVideoInputRef.current.value = '';
+  };
+
+  const handleRemoveExistingMobileImage = (index: number) => {
+    setExistingMobileImageUrls((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleRemoveSelectedMobilePhoto = (index: number) => {
+    setSelectedMobilePhotoFiles((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleRemoveExistingMobileVideo = (index: number) => {
+    setExistingMobileVideoUrls((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleRemoveSelectedMobileVideo = (index: number) => {
+    setSelectedMobileVideoFiles((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  useEffect(() => {
+    if (activeTab === 'settings' && rewardsSubTab === 'mobiles' && isSuperAdminAuthed) {
+      setMobileLoading(true);
+      const unsubscribe = subscribeCatalogProducts(
+        true,
+        (prods) => {
+          const mobiles = prods.filter(
+            (p) => (p.category || '').toLowerCase() === 'mobiles'
+          );
+          setMobileProducts(mobiles);
+          setMobileLoading(false);
+          setMobileError(null);
+        },
+        (err) => {
+          setMobileError(err?.message || 'Failed to load mobile inventory.');
+          setMobileLoading(false);
+        }
+      );
+      return () => {
+        unsubscribe();
+      };
+    }
+  }, [activeTab, rewardsSubTab, isSuperAdminAuthed]);
+
+  const openNewMobileModal = () => {
+    setEditingMobileId(null);
+    setMobileForm({
+      brand: 'Samsung',
+      model: 'Galaxy S24 Ultra',
+      ram: '12GB',
+      storage: '256GB',
+      color: 'Titanium Gray',
+      ptaStatus: 'official_pta_approved' as const,
+      condition: 'new' as const,
+      warranty: '1 Year Official Warranty',
+      originalPrice: 329999,
+      discountPrice: 299999,
+      stock: 8,
+      description: 'Official PTA approved flagship smartphone with Snapdragon 8 Gen 3, dynamic AMOLED 2X display, and pro-grade camera system.',
+      isActive: true,
+    });
+    setExistingMobileImageUrls([]);
+    setExistingMobileVideoUrls([]);
+    setSelectedMobilePhotoFiles([]);
+    setSelectedMobileVideoFiles([]);
+    setMobileUploadError(null);
+    setMobileUploadProgress(0);
+    setMobileUploadStatusText('');
+    setIsMobileModalOpen(true);
+  };
+
+  const openEditMobileModal = (prod: CatalogProduct) => {
+    setEditingMobileId(prod.id);
+    setMobileForm({
+      brand: prod.brand || prod.name.split(' ')[0] || '',
+      model: prod.model || prod.name || '',
+      ram: prod.ram || '8GB',
+      storage: prod.storage || '128GB',
+      color: prod.color || '',
+      ptaStatus: (prod.ptaStatus as any) || 'official_pta_approved',
+      condition: (prod.condition as any) || 'new',
+      warranty: prod.warranty || '1 Year Official Warranty',
+      originalPrice: prod.originalPrice || 150000,
+      discountPrice: prod.discountPrice || 0,
+      stock: prod.stock || 10,
+      description: prod.description || '',
+      isActive: prod.isActive !== false,
+    });
+    setExistingMobileImageUrls(prod.imageUrls ? [...prod.imageUrls] : []);
+    setExistingMobileVideoUrls(prod.videoUrls ? [...prod.videoUrls] : []);
+    setSelectedMobilePhotoFiles([]);
+    setSelectedMobileVideoFiles([]);
+    setMobileUploadError(null);
+    setMobileUploadProgress(0);
+    setMobileUploadStatusText('');
+    setIsMobileModalOpen(true);
+  };
+
+  const saveCatalogProduct = createCatalogProduct;
+
+  const handleSaveMobileSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mobileForm.brand.trim() || !mobileForm.model.trim()) {
+      showToast('Please provide mobile brand and model.');
+      return;
+    }
+    if (mobileForm.originalPrice <= 0) {
+      showToast('Original price must be greater than zero.');
+      return;
+    }
+
+    const totalPhotos = existingMobileImageUrls.length + selectedMobilePhotoFiles.length;
+    if (totalPhotos < 1) {
+      showToast('Please select at least 1 product photo from Gallery or Camera.');
+      return;
+    }
+
+    setMobileUploadError(null);
+    setIsMobileUploading(true);
+    setMobileUploadProgress(5);
+    setMobileUploadStatusText('Preparing media upload...');
+
+    const productName = `${mobileForm.brand.trim()} ${mobileForm.model.trim()} ${mobileForm.ram} ${mobileForm.storage} ${mobileForm.color}`.trim();
+    const existingProd = editingMobileId ? mobileProducts.find((p) => p.id === editingMobileId) : null;
+
+    try {
+      // Step 1: Upload new photos to Cloudinary incrementally
+      const uploadedPhotos: string[] = [];
+      const totalPhotosToUpload = selectedMobilePhotoFiles.length;
+
+      for (let i = 0; i < totalPhotosToUpload; i++) {
+        const file = selectedMobilePhotoFiles[i];
+        const photoNum = i + 1;
+        setMobileUploadStatusText(`Uploading photo ${photoNum} of ${totalPhotosToUpload}: ${file.name}...`);
+
+        const uploadedUrl = await uploadFileToCloudinary(file, 'image', (percent) => {
+          const overall = 10 + Math.round(((i + percent / 100) / Math.max(1, totalPhotosToUpload)) * 40);
+          setMobileUploadProgress(overall);
+          setMobileUploadStatusText(`Uploading photo ${photoNum} of ${totalPhotosToUpload}: ${file.name} (${percent}%)`);
+        });
+
+        uploadedPhotos.push(uploadedUrl);
+      }
+
+      // Step 2: Upload new videos to Cloudinary incrementally
+      const uploadedVideos: string[] = [];
+      const totalVideosToUpload = selectedMobileVideoFiles.length;
+
+      for (let j = 0; j < totalVideosToUpload; j++) {
+        const file = selectedMobileVideoFiles[j];
+        const videoNum = j + 1;
+        setMobileUploadStatusText(`Uploading video ${videoNum} of ${totalVideosToUpload}: ${file.name}...`);
+
+        const uploadedUrl = await uploadFileToCloudinary(file, 'video', (percent) => {
+          const overall = 50 + Math.round(((j + percent / 100) / Math.max(1, totalVideosToUpload)) * 40);
+          setMobileUploadProgress(overall);
+          setMobileUploadStatusText(`Uploading video ${videoNum} of ${totalVideosToUpload}: ${file.name} (${percent}%)`);
+        });
+
+        uploadedVideos.push(uploadedUrl);
+      }
+
+      setMobileUploadProgress(92);
+      setMobileUploadStatusText('Saving product document to Firestore database...');
+
+      const finalImageUrls = [...existingMobileImageUrls, ...uploadedPhotos].slice(0, 4);
+      const finalVideoUrls = [...existingMobileVideoUrls, ...uploadedVideos].slice(0, 4);
+
+      const payload = {
+        ...(existingProd
+          ? {
+              installmentEligible: existingProd.installmentEligible,
+              minDownPaymentPercent: existingProd.minDownPaymentPercent,
+              allowedTenures: existingProd.allowedTenures,
+            }
+          : {}),
+        name: productName,
+        description: mobileForm.description.trim() || `${mobileForm.brand} ${mobileForm.model} smartphone.`,
+        originalPrice: Number(mobileForm.originalPrice),
+        discountPrice: mobileForm.discountPrice > 0 ? Number(mobileForm.discountPrice) : undefined,
+        stock: Number(mobileForm.stock) || 0,
+        category: 'Mobiles',
+        imageUrls: finalImageUrls,
+        videoUrls: finalVideoUrls,
+        isActive: Boolean(mobileForm.isActive),
+        brand: mobileForm.brand.trim(),
+        model: mobileForm.model.trim(),
+        ram: mobileForm.ram.trim(),
+        storage: mobileForm.storage.trim(),
+        color: mobileForm.color.trim(),
+        ptaStatus: mobileForm.ptaStatus as any,
+        condition: mobileForm.condition as any,
+        warranty: mobileForm.warranty.trim(),
+      };
+
+      if (editingMobileId) {
+        await updateCatalogProduct(editingMobileId, payload);
+        showToast(`Mobile "${productName}" updated successfully!`);
+      } else {
+        await saveCatalogProduct(payload);
+        showToast(`Mobile "${productName}" published to Home & Catalog!`);
+      }
+
+      setIsMobileModalOpen(false);
+      setEditingMobileId(null);
+      setSelectedMobilePhotoFiles([]);
+      setSelectedMobileVideoFiles([]);
+      setExistingMobileImageUrls([]);
+      setExistingMobileVideoUrls([]);
+    } catch (err: any) {
+      const errMsg = err?.message || 'Failed to upload media or save product.';
+      setMobileUploadError(errMsg);
+      showToast(errMsg);
+      // NOTE: Existing media in Firestore and state is NOT deleted or lost
+    } finally {
+      setIsMobileUploading(false);
+    }
+  };
+
+  const requestDeleteMobileProduct = (prod: CatalogProduct) => {
+    setPendingConfirm({
+      title: `Delete Smartphone "${prod.name}"?`,
+      message: 'This will permanently remove this mobile product from Home, Catalog and Firestore.',
+      confirmLabel: 'Delete Product',
+      tone: 'rose',
+      onConfirm: async () => {
+        await deleteCatalogProduct(prod.id);
+        showToast('Mobile product deleted.');
+      },
+    });
+  };
+
+  const handleToggleMobileActiveStatus = async (prod: CatalogProduct) => {
+    try {
+      await toggleProductActive(prod.id, prod.isActive !== false);
+      showToast(`Mobile product ${prod.isActive ? 'unpublished' : 'published'} successfully.`);
+    } catch (err: any) {
+      showToast(err?.message || 'Failed to toggle publication status.');
+    }
+  };
+
+  const filteredMobileProducts = mobileProducts.filter((p) => {
+    const q = mobileSearchQuery.toLowerCase();
+    if (!q) return true;
+    return (
+      p.name.toLowerCase().includes(q) ||
+      (p.brand && p.brand.toLowerCase().includes(q)) ||
+      (p.model && p.model.toLowerCase().includes(q)) ||
+      (p.storage && p.storage.toLowerCase().includes(q)) ||
+      (p.ram && p.ram.toLowerCase().includes(q))
+    );
+  });
 
   // Shared In-App Confirmation Modal State
   const [pendingConfirm, setPendingConfirm] = useState<{
@@ -706,8 +1098,8 @@ export function KingShopAdminSection({
           {/* TAB 1: REWARD SETTINGS, ECONOMY CAPS, STREAK & GAME POLICIES       */}
           {/* ==================================================================== */}
           {activeTab === 'settings' && settings && (
-            <form onSubmit={handleSaveSettings} className="space-y-3">
-              {rewardsSubTabsMode && (
+            <div className="space-y-3">
+              {(rewardsSubTabsMode || !hideTabBar) && (
                 <div className="flex items-center gap-1.5 overflow-x-auto bg-[#050a14] p-1 rounded-xl border border-slate-800 scrollbar-none">
                   {(
                     [
@@ -719,6 +1111,7 @@ export function KingShopAdminSection({
                       { id: 'missions', label: 'Missions' },
                       { id: 'achievements', label: 'Achievements' },
                       { id: 'vip', label: 'VIP Rules' },
+                      { id: 'mobiles', label: 'Mobile Management' },
                     ] as const
                   ).map((st) => (
                     <button
@@ -736,6 +1129,575 @@ export function KingShopAdminSection({
                   ))}
                 </div>
               )}
+
+              {rewardsSubTab === 'mobiles' ? (
+                <div className="space-y-3 p-4 rounded-xl bg-[#050a14] border border-slate-800">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
+                    <div>
+                      <h5 className="text-xs font-black text-amber-300 flex items-center gap-1.5 uppercase">
+                        <Smartphone className="w-4 h-4 text-cyan-400" /> Dedicated Smartphone Inventory Management
+                      </h5>
+                      <p className="text-[10px] text-slate-400">
+                        Products published here instantly synchronize with KING App Home, Catalog Mobiles category, and Product Details with unified document IDs.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={openNewMobileModal}
+                      className="px-3 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 cursor-pointer hover:brightness-110 shrink-0"
+                    >
+                      <Plus className="w-4 h-4" /> Add New Smartphone
+                    </button>
+                  </div>
+
+                  {/* Search and Filter */}
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <Search className="absolute left-3 top-2.5 w-3.5 h-3.5 text-slate-400" />
+                      <input
+                        type="text"
+                        placeholder="Search by brand, model, RAM, storage..."
+                        value={mobileSearchQuery}
+                        onChange={(e) => setMobileSearchQuery(e.target.value)}
+                        className="w-full bg-[#091122] border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-slate-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Mobile Products List */}
+                  {mobileLoading ? (
+                    <div className="py-8 text-center">
+                      <Loader2 className="w-6 h-6 animate-spin text-amber-400 mx-auto" />
+                    </div>
+                  ) : mobileError ? (
+                    <div className="p-4 rounded-xl bg-rose-950/40 border border-rose-500/40 text-xs text-rose-200 text-center font-bold">
+                      {mobileError}
+                    </div>
+                  ) : filteredMobileProducts.length === 0 ? (
+                    <div className="p-8 rounded-xl bg-[#091122] border border-slate-800 text-center space-y-2">
+                      <Smartphone className="w-8 h-8 text-slate-600 mx-auto" />
+                      <p className="text-xs font-bold text-slate-300">No mobile products found in catalog.</p>
+                      <p className="text-[10px] text-slate-500">Click &quot;Add New Smartphone&quot; above to publish your first device.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-2.5 max-h-[500px] overflow-y-auto pr-1">
+                      {filteredMobileProducts.map((p) => {
+                        const effectivePrice = p.discountPrice && p.discountPrice > 0 ? p.discountPrice : p.originalPrice;
+                        return (
+                          <div
+                            key={p.id}
+                            className="p-3 rounded-xl bg-[#091122] border border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <img
+                                src={p.imageUrls?.[0] || 'https://images.unsplash.com/photo-1511707171634-5f897ff02aa9?w=800&auto=format&fit=crop&q=80'}
+                                alt={p.name}
+                                className="w-12 h-12 rounded-lg object-cover border border-slate-700 shrink-0 bg-slate-900"
+                              />
+                              <div className="min-w-0 space-y-1">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="font-bold text-white text-xs truncate">{p.name}</span>
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                                      p.isActive !== false
+                                        ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
+                                        : 'bg-neutral-800 text-slate-400 border border-neutral-700'
+                                    }`}
+                                  >
+                                    {p.isActive !== false ? 'Published' : 'Draft'}
+                                  </span>
+                                  {p.ptaStatus && (
+                                    <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-cyan-500/20 text-cyan-300">
+                                      {p.ptaStatus === 'official_pta_approved' ? 'PTA Approved' : 'Non-PTA'}
+                                    </span>
+                                  )}
+                                  {p.condition && (
+                                    <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300">
+                                      {p.condition === 'used' ? 'Used' : 'Brand New'}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="text-[10px] text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                  {p.ram && p.storage && <span>RAM/Storage: {p.ram} / {p.storage}</span>}
+                                  {p.color && <span>Color: {p.color}</span>}
+                                  <span>Stock: {p.stock} units</span>
+                                  <span className="font-black text-emerald-300">Rs. {effectivePrice.toLocaleString()}</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleMobileActiveStatus(p)}
+                                title={p.isActive !== false ? 'Unpublish' : 'Publish'}
+                                className={`p-2 rounded-lg border text-xs font-bold flex items-center gap-1 cursor-pointer ${
+                                  p.isActive !== false
+                                    ? 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/30 text-amber-300'
+                                    : 'bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/30 text-emerald-300'
+                                }`}
+                              >
+                                {p.isActive !== false ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => openEditMobileModal(p)}
+                                className="p-2 rounded-lg bg-[#050a14] hover:bg-slate-800 border border-slate-700 text-slate-300 hover:text-white cursor-pointer"
+                                title="Edit Smartphone"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => requestDeleteMobileProduct(p)}
+                                className="p-2 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 cursor-pointer"
+                                title="Delete Smartphone"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Add/Edit Mobile Modal */}
+                  {isMobileModalOpen && (
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-labelledby="mobile-modal-title"
+                      onClick={() => setIsMobileModalOpen(false)}
+                      className="fixed inset-0 z-[200] bg-black/85 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+                    >
+                      <div
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-full max-w-xl bg-[#0b1222] border-2 border-amber-500/50 rounded-2xl p-5 space-y-4 shadow-2xl my-8 max-h-[90vh] overflow-y-auto"
+                      >
+                        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                          <h4 id="mobile-modal-title" className="text-sm font-black text-amber-300 flex items-center gap-2">
+                            <Smartphone className="w-4 h-4 text-cyan-400" />
+                            {editingMobileId ? 'Edit Smartphone Product' : 'Add New Smartphone to Catalog'}
+                          </h4>
+                          <button
+                            type="button"
+                            onClick={() => setIsMobileModalOpen(false)}
+                            className="text-slate-400 hover:text-white text-xs font-bold cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </div>
+
+                        <form onSubmit={handleSaveMobileSubmit} className="space-y-3">
+                          {/* Hidden File Inputs for Gallery / Camera / Video */}
+                          <input
+                            type="file"
+                            ref={mobilePhotoInputRef}
+                            accept="image/*"
+                            multiple
+                            onChange={handleMobilePhotoSelection}
+                            className="hidden"
+                          />
+                          <input
+                            type="file"
+                            ref={mobileCameraInputRef}
+                            accept="image/*"
+                            capture="environment"
+                            onChange={handleMobilePhotoSelection}
+                            className="hidden"
+                          />
+                          <input
+                            type="file"
+                            ref={mobileVideoInputRef}
+                            accept="video/*"
+                            multiple
+                            onChange={handleMobileVideoSelection}
+                            className="hidden"
+                          />
+
+                          {/* Upload Error Banner */}
+                          {mobileUploadError && (
+                            <div className="p-3 rounded-xl bg-rose-950/70 border border-rose-500/60 flex items-start gap-2.5 text-xs text-rose-200">
+                              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                              <div className="flex-1 space-y-0.5">
+                                <p className="font-bold">Media Upload or Save Error</p>
+                                <p className="text-[11px] text-rose-300">{mobileUploadError}</p>
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Upload Progress Indicator */}
+                          {isMobileUploading && (
+                            <div className="p-3 rounded-xl bg-gradient-to-r from-amber-500/15 via-yellow-500/15 to-cyan-500/15 border border-amber-500/50 space-y-2">
+                              <div className="flex items-center justify-between text-xs font-bold text-amber-300">
+                                <span className="flex items-center gap-2">
+                                  <Loader2 className="w-4 h-4 animate-spin text-amber-400" />
+                                  {mobileUploadStatusText || 'Uploading media...'}
+                                </span>
+                                <span className="font-mono text-cyan-300 font-black">{mobileUploadProgress}%</span>
+                              </div>
+                              <div className="w-full bg-slate-900 rounded-full h-2 overflow-hidden border border-slate-700">
+                                <div
+                                  className="bg-gradient-to-r from-amber-400 via-yellow-400 to-cyan-400 h-full rounded-full transition-all duration-300"
+                                  style={{ width: `${mobileUploadProgress}%` }}
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-400 uppercase">Brand *</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. Samsung, Apple, Xiaomi"
+                                value={mobileForm.brand}
+                                onChange={(e) => setMobileForm({ ...mobileForm, brand: e.target.value })}
+                                required
+                                className="w-full mt-1 bg-[#091122] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-400 uppercase">Model *</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. Galaxy S24 Ultra, iPhone 15 Pro"
+                                value={mobileForm.model}
+                                onChange={(e) => setMobileForm({ ...mobileForm, model: e.target.value })}
+                                required
+                                className="w-full mt-1 bg-[#091122] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-3">
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-400 uppercase">RAM</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. 8GB, 12GB, 16GB"
+                                value={mobileForm.ram}
+                                onChange={(e) => setMobileForm({ ...mobileForm, ram: e.target.value })}
+                                className="w-full mt-1 bg-[#091122] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-400 uppercase">Storage</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. 128GB, 256GB, 512GB"
+                                value={mobileForm.storage}
+                                onChange={(e) => setMobileForm({ ...mobileForm, storage: e.target.value })}
+                                className="w-full mt-1 bg-[#091122] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-400 uppercase">Colour</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. Titanium Gray"
+                                value={mobileForm.color}
+                                onChange={(e) => setMobileForm({ ...mobileForm, color: e.target.value })}
+                                className="w-full mt-1 bg-[#091122] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-3 gap-3">
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-400 uppercase">PTA Status</label>
+                              <select
+                                value={mobileForm.ptaStatus}
+                                onChange={(e) => setMobileForm({ ...mobileForm, ptaStatus: e.target.value as any })}
+                                className="w-full mt-1 bg-[#091122] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white font-bold"
+                              >
+                                <option value="official_pta_approved">PTA Approved</option>
+                                <option value="non_pta">Non-PTA</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-400 uppercase">Condition</label>
+                              <select
+                                value={mobileForm.condition}
+                                onChange={(e) => setMobileForm({ ...mobileForm, condition: e.target.value as any })}
+                                className="w-full mt-1 bg-[#091122] border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-white font-bold"
+                              >
+                                <option value="new">Brand New</option>
+                                <option value="used">Used / 9.9/10</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-400 uppercase">Stock Units</label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={1000}
+                                value={mobileForm.stock}
+                                onChange={(e) => setMobileForm({ ...mobileForm, stock: Number(e.target.value) || 0 })}
+                                className="w-full mt-1 bg-[#091122] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-bold"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-400 uppercase">Original Price (PKR) *</label>
+                              <input
+                                type="number"
+                                min={100}
+                                max={5000000}
+                                value={mobileForm.originalPrice}
+                                onChange={(e) => setMobileForm({ ...mobileForm, originalPrice: Number(e.target.value) || 0 })}
+                                required
+                                className="w-full mt-1 bg-[#091122] border border-slate-700 rounded-lg px-3 py-2 text-xs text-amber-300 font-bold"
+                              />
+                            </div>
+                            <div>
+                              <label className="text-[10px] font-bold text-slate-400 uppercase">Discount Price (PKR)</label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={5000000}
+                                placeholder="Optional sale price"
+                                value={mobileForm.discountPrice}
+                                onChange={(e) => setMobileForm({ ...mobileForm, discountPrice: Number(e.target.value) || 0 })}
+                                className="w-full mt-1 bg-[#091122] border border-slate-700 rounded-lg px-3 py-2 text-xs text-emerald-300 font-bold"
+                              />
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="text-[10px] font-bold text-slate-400 uppercase">Warranty Information</label>
+                            <input
+                              type="text"
+                              placeholder="e.g. 1 Year Official Brand Warranty"
+                              value={mobileForm.warranty}
+                              onChange={(e) => setMobileForm({ ...mobileForm, warranty: e.target.value })}
+                              className="w-full mt-1 bg-[#091122] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                            />
+                          </div>
+
+                          {/* 1. PHOTO GALLERY & CAMERA PICKER (1-4 Photos) */}
+                          <div className="space-y-2 pt-2 border-t border-slate-800">
+                            <div className="flex items-center justify-between">
+                              <label className="text-xs font-black text-amber-300 flex items-center gap-1.5 uppercase">
+                                <ImageIcon className="w-3.5 h-3.5 text-amber-400" />
+                                Smartphone Photos (Min 1, Max 4) *
+                              </label>
+                              <span className="text-[10px] text-slate-400 font-mono">
+                                {existingMobileImageUrls.length + selectedMobilePhotoFiles.length} / 4 photos
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              {/* Existing Remote Photos */}
+                              {existingMobileImageUrls.map((url, idx) => (
+                                <div key={`existing-img-${idx}`} className="relative aspect-square rounded-xl overflow-hidden border border-amber-500/50 bg-slate-950 group">
+                                  <img src={url} alt="" className="w-full h-full object-cover" />
+                                  <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded text-[8px] font-black uppercase bg-amber-500/80 text-slate-950">
+                                    SAVED
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={isMobileUploading}
+                                    onClick={() => handleRemoveExistingMobileImage(idx)}
+                                    className="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-600/90 hover:bg-rose-600 text-white flex items-center justify-center text-xs shadow-md transition cursor-pointer"
+                                    title="Remove photo"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+
+                              {/* Selected Local Photos */}
+                              {selectedMobilePhotoFiles.map((file, idx) => (
+                                <div key={`selected-img-${idx}`} className="relative aspect-square rounded-xl overflow-hidden border border-cyan-500 bg-slate-950 group">
+                                  {mobilePhotoPreviewUrls[idx] ? (
+                                    <img src={mobilePhotoPreviewUrls[idx]} alt={file.name} className="w-full h-full object-cover" />
+                                  ) : (
+                                    <div className="w-full h-full flex items-center justify-center bg-slate-900">
+                                      <ImageIcon className="w-6 h-6 text-cyan-400" />
+                                    </div>
+                                  )}
+                                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/75 to-transparent p-1.5">
+                                    <p className="text-[9px] font-bold text-white truncate">{file.name}</p>
+                                    <div className="flex items-center justify-between text-[8px] text-cyan-300 font-mono">
+                                      <span>{formatMediaSize(file.size)}</span>
+                                      <span className="font-black uppercase text-amber-300">NEW</span>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={isMobileUploading}
+                                    onClick={() => handleRemoveSelectedMobilePhoto(idx)}
+                                    className="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-600/90 hover:bg-rose-600 text-white flex items-center justify-center text-xs shadow-md transition cursor-pointer"
+                                    title="Remove photo"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+
+                              {/* Add Photo Buttons if < 4 */}
+                              {existingMobileImageUrls.length + selectedMobilePhotoFiles.length < 4 && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={isMobileUploading}
+                                    onClick={() => mobilePhotoInputRef.current?.click()}
+                                    className="aspect-square rounded-xl border-2 border-dashed border-slate-700 hover:border-amber-400 bg-slate-900/60 flex flex-col items-center justify-center gap-1.5 text-slate-400 hover:text-amber-300 transition cursor-pointer p-2 disabled:opacity-50"
+                                  >
+                                    <Upload className="w-5 h-5 text-amber-400" />
+                                    <span className="text-[10px] font-black uppercase text-center">Gallery Photos</span>
+                                    <span className="text-[8px] text-slate-500">Max 10MB</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    disabled={isMobileUploading}
+                                    onClick={() => mobileCameraInputRef.current?.click()}
+                                    className="aspect-square rounded-xl border-2 border-dashed border-slate-700 hover:border-cyan-400 bg-slate-900/60 flex flex-col items-center justify-center gap-1.5 text-slate-400 hover:text-cyan-300 transition cursor-pointer p-2 disabled:opacity-50"
+                                  >
+                                    <Camera className="w-5 h-5 text-cyan-400" />
+                                    <span className="text-[10px] font-black uppercase text-center">Open Camera</span>
+                                    <span className="text-[8px] text-slate-500">Snap Photo</span>
+                                  </button>
+                                </>
+                              )}
+                            </div>
+                          </div>
+
+                          {/* 2. PRODUCT VIDEO GALLERY PICKER (0-4 Videos) */}
+                          <div className="space-y-2 pt-2 border-t border-slate-800">
+                            <div className="flex items-center justify-between">
+                              <label className="text-xs font-black text-cyan-300 flex items-center gap-1.5 uppercase">
+                                <Film className="w-3.5 h-3.5 text-cyan-400" />
+                                Product Videos (Optional, Max 4)
+                              </label>
+                              <span className="text-[10px] text-slate-400 font-mono">
+                                {existingMobileVideoUrls.length + selectedMobileVideoFiles.length} / 4 videos
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                              {/* Existing Remote Videos */}
+                              {existingMobileVideoUrls.map((url, idx) => (
+                                <div key={`existing-vid-${idx}`} className="relative aspect-square rounded-xl overflow-hidden border border-cyan-500/50 bg-slate-950 group flex items-center justify-center">
+                                  <video src={url} className="w-full h-full object-cover" />
+                                  <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded text-[8px] font-black uppercase bg-cyan-500/80 text-slate-950">
+                                    SAVED
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={isMobileUploading}
+                                    onClick={() => handleRemoveExistingMobileVideo(idx)}
+                                    className="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-600/90 hover:bg-rose-600 text-white flex items-center justify-center text-xs shadow-md transition cursor-pointer"
+                                    title="Remove video"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+
+                              {/* Selected Local Videos */}
+                              {selectedMobileVideoFiles.map((file, idx) => (
+                                <div key={`selected-vid-${idx}`} className="relative aspect-square rounded-xl overflow-hidden border border-cyan-400 bg-slate-950 p-2 flex flex-col justify-between">
+                                  <div className="flex items-center justify-center flex-1">
+                                    <Film className="w-7 h-7 text-cyan-400" />
+                                  </div>
+                                  <div className="bg-slate-900/90 rounded p-1 space-y-0.5">
+                                    <p className="text-[9px] font-bold text-white truncate">{file.name}</p>
+                                    <div className="flex items-center justify-between text-[8px] text-cyan-300 font-mono">
+                                      <span>{formatMediaSize(file.size)}</span>
+                                      <span className="font-black uppercase text-amber-300">NEW</span>
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={isMobileUploading}
+                                    onClick={() => handleRemoveSelectedMobileVideo(idx)}
+                                    className="absolute top-1 right-1 w-6 h-6 rounded-full bg-rose-600/90 hover:bg-rose-600 text-white flex items-center justify-center text-xs shadow-md transition cursor-pointer"
+                                    title="Remove video"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ))}
+
+                              {/* Add Video Button if < 4 */}
+                              {existingMobileVideoUrls.length + selectedMobileVideoFiles.length < 4 && (
+                                <button
+                                  type="button"
+                                  disabled={isMobileUploading}
+                                  onClick={() => mobileVideoInputRef.current?.click()}
+                                  className="aspect-square rounded-xl border-2 border-dashed border-slate-700 hover:border-cyan-400 bg-slate-900/60 flex flex-col items-center justify-center gap-1.5 text-slate-400 hover:text-cyan-300 transition cursor-pointer p-2 disabled:opacity-50"
+                                >
+                                  <Film className="w-5 h-5 text-cyan-400" />
+                                  <span className="text-[10px] font-black uppercase text-center">Add Video</span>
+                                  <span className="text-[8px] text-slate-500">Max 50MB</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="text-[10px] font-bold text-slate-400 uppercase">Description &amp; Specifications Summary</label>
+                            <textarea
+                              rows={3}
+                              placeholder="Detailed smartphone specifications, display, processor, battery, etc."
+                              value={mobileForm.description}
+                              onChange={(e) => setMobileForm({ ...mobileForm, description: e.target.value })}
+                              className="w-full mt-1 bg-[#091122] border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                            />
+                          </div>
+
+                          <div className="flex items-center justify-between pt-1">
+                            <label className="flex items-center gap-2 text-xs text-white font-bold cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={mobileForm.isActive}
+                                onChange={(e) => setMobileForm({ ...mobileForm, isActive: e.target.checked })}
+                                className="rounded border-slate-700"
+                              />
+                              Publish Immediately (Visible on Home &amp; Catalog)
+                            </label>
+                          </div>
+
+                          <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+                            <button
+                              type="button"
+                              disabled={isMobileUploading}
+                              onClick={() => setIsMobileModalOpen(false)}
+                              className="px-4 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold text-slate-300 hover:text-white cursor-pointer disabled:opacity-50"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="submit"
+                              disabled={isMobileUploading}
+                              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-xs uppercase tracking-wider flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+                            >
+                              {isMobileUploading ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  <span>Uploading Media...</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Save className="w-3.5 h-3.5" />
+                                  <span>{editingMobileId ? 'Update Smartphone' : 'Publish Smartphone'}</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        </form>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <form onSubmit={handleSaveSettings} className="space-y-3">
 
               {/* Program Master Status */}
               {(!rewardsSubTabsMode || rewardsSubTab === 'welcome') && (
@@ -1732,8 +2694,10 @@ export function KingShopAdminSection({
                   {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                   <span>Save All Reward Settings</span>
                 </button>
-              </div>
-            </form>
+                  </div>
+                </form>
+              )}
+            </div>
           )}
 
           {/* ==================================================================== */}
