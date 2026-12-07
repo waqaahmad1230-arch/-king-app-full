@@ -924,7 +924,7 @@ export async function deleteFeedComment(
  */
 export function canUserManageItem(authorUid: string, currentUser: { uid?: string; email?: string | null; emailVerified?: boolean } | null): boolean {
   if (!currentUser?.uid) return false;
-  if (currentUser.email === AUTHORIZED_ADMIN_EMAIL && currentUser.emailVerified !== false) return true;
+  if (currentUser.email === AUTHORIZED_ADMIN_EMAIL && currentUser.emailVerified === true) return true;
   return Boolean(authorUid && authorUid === currentUser.uid);
 }
 
@@ -946,7 +946,7 @@ export async function deleteFeedItem(
     if (!snap.exists()) return;
     const data = snap.data();
     const ownerUid = data.authorUid || data.userId || data.uid || '';
-    const isAdmin = currentUser.email === AUTHORIZED_ADMIN_EMAIL && currentUser.emailVerified;
+    const isAdmin = currentUser.email === AUTHORIZED_ADMIN_EMAIL && currentUser.emailVerified === true;
     if (!isAdmin && ownerUid !== currentUser.uid) {
       throw new Error('Permission denied: Only the creator or Admin can delete this item.');
     }
@@ -961,7 +961,7 @@ export async function deleteFeedItem(
  */
 export async function setUserPostStatus(postId: string, status: PublicationStatus): Promise<void> {
   const currentUser = auth.currentUser;
-  if (!currentUser || currentUser.email !== AUTHORIZED_ADMIN_EMAIL) {
+  if (!currentUser || currentUser.email !== AUTHORIZED_ADMIN_EMAIL || currentUser.emailVerified !== true) {
     handleFirestoreError(new Error('Super Admin authentication required'), OperationType.UPDATE, `user_posts/${postId}`);
   }
   try {
@@ -979,7 +979,7 @@ export async function setUserPostStatus(postId: string, status: PublicationStatu
  */
 export async function setVideoPublicationStatus(videoId: string, status: PublicationStatus): Promise<void> {
   const currentUser = auth.currentUser;
-  if (!currentUser || currentUser.email !== AUTHORIZED_ADMIN_EMAIL) {
+  if (!currentUser || currentUser.email !== AUTHORIZED_ADMIN_EMAIL || currentUser.emailVerified !== true) {
     handleFirestoreError(new Error('Super Admin authentication required'), OperationType.UPDATE, `videos/${videoId}`);
   }
   try {
@@ -1000,7 +1000,7 @@ export async function setGameModerationStatus(
   status: 'approved' | 'rejected' | 'unpublished'
 ): Promise<void> {
   const currentUser = auth.currentUser;
-  if (!currentUser || currentUser.email !== AUTHORIZED_ADMIN_EMAIL) {
+  if (!currentUser || currentUser.email !== AUTHORIZED_ADMIN_EMAIL || currentUser.emailVerified !== true) {
     handleFirestoreError(new Error('Super Admin authentication required'), OperationType.UPDATE, `king_games/${gameId}`);
   }
   const isApproved = status === 'approved';
@@ -1012,7 +1012,7 @@ export async function setGameModerationStatus(
       isApproved,
       published: isApproved,
       reviewedAt: new Date().toISOString(),
-      reviewedBy: currentUser.email || 'admin',
+      reviewedBy: currentUser?.email || 'admin',
     };
     if (isApproved) {
       updatePayload.approvedAt = serverTimestamp();
@@ -1028,7 +1028,7 @@ export async function setGameModerationStatus(
  */
 export async function deleteGameFromCatalog(gameId: string): Promise<void> {
   const currentUser = auth.currentUser;
-  if (!currentUser || currentUser.email !== AUTHORIZED_ADMIN_EMAIL) {
+  if (!currentUser || currentUser.email !== AUTHORIZED_ADMIN_EMAIL || currentUser.emailVerified !== true) {
     handleFirestoreError(new Error('Super Admin authentication required'), OperationType.DELETE, `king_games/${gameId}`);
   }
   try {

@@ -21,78 +21,6 @@ import {
 } from '../utils/specialOffers';
 import { openDirectWhatsAppChat } from '../utils/whatsappOrder';
 
-export const DEFAULT_DEMO_PRODUCTS: CatalogProduct[] = [
-  {
-    id: 'demo-prod-1',
-    name: 'KING Pro Wireless Cyber Gaming Headphones RGB 7.1 Surround',
-    description: 'Ultimate ultra-low latency wireless gaming headset with 50mm neodymium drivers, active noise cancellation, detachable cardioid mic, and customizable RGB lighting. Engineered for esports pros.',
-    originalPrice: 12500,
-    discountPrice: 8999,
-    stock: 18,
-    category: 'Gaming',
-    imageUrls: [
-      'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1583394838336-acd977736f90?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1546435770-a3e426bf472b?w=800&auto=format&fit=crop&q=80'
-    ],
-    videoUrls: [],
-    isActive: true,
-    createdAt: '2025-01-01T00:00:00.000Z',
-    updatedAt: '2025-01-01T00:00:00.000Z'
-  },
-  {
-    id: 'demo-prod-2',
-    name: 'KING Elite Mechanical Gaming Keyboard Hot-Swappable Switches',
-    description: 'Compact 75% layout mechanical keyboard with custom mechanical switches, PBT double-shot keycaps, aluminum frame, per-key RGB backlighting, and bluetooth/2.4Ghz/wired triple connection modes.',
-    originalPrice: 15999,
-    discountPrice: 11499,
-    stock: 12,
-    category: 'Gaming',
-    imageUrls: [
-      'https://images.unsplash.com/photo-1587829741301-dc798b83add3?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1618384887929-16ec33fab9ef?w=800&auto=format&fit=crop&q=80'
-    ],
-    videoUrls: [],
-    isActive: true,
-    createdAt: '2025-01-01T00:00:00.000Z',
-    updatedAt: '2025-01-01T00:00:00.000Z'
-  },
-  {
-    id: 'demo-prod-3',
-    name: 'KING AirBuds Pro True Wireless TWS Earbuds Gaming Mode 40ms',
-    description: 'Hyper-fast 40ms ultra-low latency gaming earbuds with deep bass 13mm drivers, IPX5 water resistance, dual HD microphones, and 30-hour playback charging case.',
-    originalPrice: 6500,
-    discountPrice: 4299,
-    stock: 25,
-    category: 'Audio',
-    imageUrls: [
-      'https://images.unsplash.com/photo-1590658268037-6bf12165a8df?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1606220588913-b3aacb4d2f46?w=800&auto=format&fit=crop&q=80'
-    ],
-    videoUrls: [],
-    isActive: true,
-    createdAt: '2025-01-01T00:00:00.000Z',
-    updatedAt: '2025-01-01T00:00:00.000Z'
-  },
-  {
-    id: 'demo-prod-4',
-    name: 'KING CyberWatch GT AMOLED Ultra Fitness & Gaming Smartwatch',
-    description: 'High-definition 1.43-inch AMOLED display, stainless steel bezel, Bluetooth HD phone calling, 100+ sports modes, 24/7 heart rate & SpO2 monitor with 14-day battery life.',
-    originalPrice: 18000,
-    discountPrice: 13999,
-    stock: 8,
-    category: 'Wearables',
-    imageUrls: [
-      'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800&auto=format&fit=crop&q=80',
-      'https://images.unsplash.com/photo-1508685096489-7aacd43bd3b1?w=800&auto=format&fit=crop&q=80'
-    ],
-    videoUrls: [],
-    isActive: true,
-    createdAt: '2025-01-01T00:00:00.000Z',
-    updatedAt: '2025-01-01T00:00:00.000Z'
-  }
-];
-
 export const KING_SHOP_WHATSAPP_NUMBER = '923258448284';
 export const OWNER_WHATSAPP = '923258448284';
 
@@ -152,19 +80,13 @@ export function subscribeCatalogProducts(
       // Sort newest first
       list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-      if (list.length === 0 && !includeInactive) {
-        callback(DEFAULT_DEMO_PRODUCTS);
-      } else {
-        // Return strictly real items without demo mixing
-        callback(list);
-      }
+      // Return strictly real items without demo mixing
+      callback(list);
     },
     (err) => {
       console.warn('Notice: catalog_products snapshot notice:', err?.message || err);
       if (onError) onError(err);
-      if (!includeInactive) {
-        callback(DEFAULT_DEMO_PRODUCTS);
-      }
+      callback([]);
     }
   );
 }
@@ -228,7 +150,14 @@ export function subscribeNewCatalogProductCount(
 }
 
 function getAdminUserEmail(): string | null {
-  return auth.currentUser?.email || (globalThis as any).__TEST_ADMIN_EMAIL__ || null;
+  if (
+    auth.currentUser &&
+    auth.currentUser.email === 'waqaahmad1230@gmail.com' &&
+    auth.currentUser.emailVerified === true
+  ) {
+    return auth.currentUser.email;
+  }
+  return null;
 }
 
 /**
@@ -239,9 +168,10 @@ export async function createCatalogProduct(
 ): Promise<string> {
   const adminEmail = getAdminUserEmail();
   if (!adminEmail || adminEmail !== 'waqaahmad1230@gmail.com') {
-    const errorMsg = 'Super Admin authentication required (waqaahmad1230@gmail.com). Please sign in first.';
+    const errorMsg = 'Super Admin authentication required (waqaahmad1230@gmail.com with verified email). Please sign in first.';
     console.error('Catalog Error:', errorMsg);
     handleFirestoreError(new Error(errorMsg), OperationType.WRITE, 'catalog_products');
+    throw new Error(errorMsg);
   }
 
   const now = new Date().toISOString();
@@ -307,6 +237,7 @@ export async function createCatalogProduct(
       }
     }
     handleFirestoreError(error, OperationType.WRITE, 'catalog_products');
+    throw error;
   }
 }
 
@@ -319,9 +250,10 @@ export async function updateCatalogProduct(
 ): Promise<void> {
   const adminEmail = getAdminUserEmail();
   if (!adminEmail || adminEmail !== 'waqaahmad1230@gmail.com') {
-    const errorMsg = 'Super Admin authentication required (waqaahmad1230@gmail.com). Please sign in first.';
+    const errorMsg = 'Super Admin authentication required (waqaahmad1230@gmail.com with verified email). Please sign in first.';
     console.error('Catalog Error:', errorMsg);
     handleFirestoreError(new Error(errorMsg), OperationType.UPDATE, `catalog_products/${productId}`);
+    throw new Error(errorMsg);
   }
 
   const docRef = doc(db, 'catalog_products', productId);
@@ -348,6 +280,7 @@ export async function updateCatalogProduct(
     await updateDoc(docRef, payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `catalog_products/${productId}`);
+    throw error;
   }
 }
 
@@ -357,8 +290,9 @@ export async function updateCatalogProduct(
 export async function toggleProductActive(productId: string, currentIsActive: boolean): Promise<void> {
   const adminEmail = getAdminUserEmail();
   if (!adminEmail || adminEmail !== 'waqaahmad1230@gmail.com') {
-    const errorMsg = 'Super Admin authentication required (waqaahmad1230@gmail.com). Please sign in first.';
+    const errorMsg = 'Super Admin authentication required (waqaahmad1230@gmail.com with verified email). Please sign in first.';
     handleFirestoreError(new Error(errorMsg), OperationType.UPDATE, `catalog_products/${productId}`);
+    throw new Error(errorMsg);
   }
 
   const docRef = doc(db, 'catalog_products', productId);
@@ -369,6 +303,7 @@ export async function toggleProductActive(productId: string, currentIsActive: bo
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, `catalog_products/${productId}`);
+    throw error;
   }
 }
 
@@ -378,8 +313,9 @@ export async function toggleProductActive(productId: string, currentIsActive: bo
 export async function deleteCatalogProduct(productId: string): Promise<void> {
   const adminEmail = getAdminUserEmail();
   if (!adminEmail || adminEmail !== 'waqaahmad1230@gmail.com') {
-    const errorMsg = 'Super Admin authentication required (waqaahmad1230@gmail.com). Please sign in first.';
+    const errorMsg = 'Super Admin authentication required (waqaahmad1230@gmail.com with verified email). Please sign in first.';
     handleFirestoreError(new Error(errorMsg), OperationType.DELETE, `catalog_products/${productId}`);
+    throw new Error(errorMsg);
   }
 
   const docRef = doc(db, 'catalog_products', productId);
@@ -387,6 +323,7 @@ export async function deleteCatalogProduct(productId: string): Promise<void> {
     await deleteDoc(docRef);
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `catalog_products/${productId}`);
+    throw error;
   }
 }
 

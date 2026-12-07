@@ -1241,24 +1241,24 @@ service cloud.firestore {
     // --- KING SHOP Server-Authoritative Collections ---
     // Exclusively accessed via Express backend using Firebase Admin SDK.
     // Explicit zero-trust client deny rules prevent any direct reads, tampering, or fallback leaks.
-    match /king_shop_settings/{docId} { allow read, write: if false; }
-    match /king_shop_wallets/{docId} { allow read, write: if false; }
-    match /king_shop_transactions/{docId} { allow read, write: if false; }
-    match /king_shop_checkins/{docId} { allow read, write: if false; }
-    match /king_shop_missions/{docId} { allow read, write: if false; }
-    match /king_shop_mission_progress/{docId} { allow read, write: if false; }
-    match /king_shop_game_sessions/{docId} { allow read, write: if false; }
-    match /king_shop_game_limits/{docId} { allow read, write: if false; }
-    match /king_shop_quiz_history/{docId} { allow read, write: if false; }
-    match /king_shop_coupons/{docId} { allow read, write: if false; }
-    match /king_shop_coupon_locks/{docId} { allow read, write: if false; }
-    match /king_shop_redemption_limits/{docId} { allow read, write: if false; }
-    match /king_shop_idempotency/{docId} { allow read, write: if false; }
-    match /king_shop_orders/{docId} { allow read, write: if false; }
-    match /king_shop_vip_profiles/{docId} { allow read, write: if false; }
-    match /king_shop_vip_events/{docId} { allow read, write: if false; }
-    match /king_shop_achievements/{docId} { allow read, write: if false; }
-    match /king_shop_admin_audit/{docId} { allow read, write: if false; }
+    match /king_shop_settings/{docPath=**} { allow read, write: if false; }
+    match /king_shop_wallets/{docPath=**} { allow read, write: if false; }
+    match /king_shop_transactions/{docPath=**} { allow read, write: if false; }
+    match /king_shop_checkins/{docPath=**} { allow read, write: if false; }
+    match /king_shop_missions/{docPath=**} { allow read, write: if false; }
+    match /king_shop_mission_progress/{docPath=**} { allow read, write: if false; }
+    match /king_shop_game_sessions/{docPath=**} { allow read, write: if false; }
+    match /king_shop_game_limits/{docPath=**} { allow read, write: if false; }
+    match /king_shop_quiz_history/{docPath=**} { allow read, write: if false; }
+    match /king_shop_coupons/{docPath=**} { allow read, write: if false; }
+    match /king_shop_coupon_locks/{docPath=**} { allow read, write: if false; }
+    match /king_shop_redemption_limits/{docPath=**} { allow read, write: if false; }
+    match /king_shop_idempotency/{docPath=**} { allow read, write: if false; }
+    match /king_shop_orders/{docPath=**} { allow read, write: if false; }
+    match /king_shop_vip_profiles/{docPath=**} { allow read, write: if false; }
+    match /king_shop_vip_events/{docPath=**} { allow read, write: if false; }
+    match /king_shop_achievements/{docPath=**} { allow read, write: if false; }
+    match /king_shop_admin_audit/{docPath=**} { allow read, write: if false; }
 
     // --- KING PLAY Server-Authoritative Collections ---
     // Exclusively accessed via Express backend using Firebase Admin SDK.
@@ -1276,9 +1276,11 @@ service cloud.firestore {
 
     // --- Bottom Fallback Rule ---
     // Restricted to Super Admin to protect private user data (emails, notifications, drafts),
-    // while explicitly excluding all KING PLAY server-only collections at every depth.
+    // while explicitly excluding all KING PLAY and KING SHOP server-only collections at every depth.
     match /{rootCollection}/{docPath=**} {
-      allow read, write: if isSuperAdmin() && !rootCollection.matches('^king_play_.*');
+      allow read, write: if isSuperAdmin() &&
+        !rootCollection.matches('^king_play_.*') &&
+        (!rootCollection.matches('^king_shop_.*') || rootCollection == 'king_shop_special_offers');
     }
   }
 }

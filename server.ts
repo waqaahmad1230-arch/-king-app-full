@@ -11,6 +11,7 @@ import {
   handleRunExpiredStatusCleanup,
   verifyFirebaseBearerToken,
 } from './api/_lib/statusBackend.ts';
+import { verifyMetaWebhookSignature } from './api/_lib/authBackend.ts';
 import {
   fetchLiveModelsFromGoogleApi,
   getAdminAiStateAsync,
@@ -1015,32 +1016,52 @@ app.get('/api/meta/webhook', (req, res) => {
   return res.sendStatus(403);
 });
 
-app.post('/api/meta/webhook', express.json(), async (req, res) => {
-  try {
-    const body = req.body;
-    console.log('[Meta Webhook Event Received]:', JSON.stringify(body, null, 2));
+app.post(
+  '/api/meta/webhook',
+  express.raw({ type: '*/*', limit: '1mb' }),
+  async (req, res) => {
+    try {
+      const rawBody = Buffer.isBuffer(req.body)
+        ? req.body
+        : Buffer.from(typeof req.body === 'string' ? req.body : JSON.stringify(req.body || {}));
+      const sigResult = verifyMetaWebhookSignature(
+        rawBody,
+        req.headers['x-hub-signature-256'],
+        process.env.META_APP_SECRET || META_APP_SECRET
+      );
+      if (!sigResult.ok) {
+        return res.status(sigResult.status).json({ error: { message: sigResult.error } });
+      }
 
-    // Handle FBE installation / uninstall or asset updates
-    if (body.object === 'page' || body.object === 'instagram' || body.object === 'application') {
-      const entries = body.entry || [];
-      for (const entry of entries) {
-        // Process entry events (e.g. app uninstalled, page token updated)
-        if (entry.changes) {
-          for (const change of entry.changes) {
-            if (change.field === 'uninstall' || change.field === 'permissions') {
-              console.log('[Meta Webhook] Change detected:', change.field);
+      let body: any = {};
+      try {
+        body = JSON.parse(rawBody.toString('utf8') || '{}');
+      } catch {
+        return res.status(400).json({ error: { message: 'Invalid JSON webhook payload.' } });
+      }
+
+      // Handle FBE installation / uninstall or asset updates
+      if (body.object === 'page' || body.object === 'instagram' || body.object === 'application') {
+        const entries = Array.isArray(body.entry) ? body.entry : [];
+        for (const entry of entries) {
+          // Process entry events (e.g. app uninstalled, page token updated)
+          if (Array.isArray(entry?.changes)) {
+            for (const change of entry.changes) {
+              if (change?.field === 'uninstall' || change?.field === 'permissions') {
+                console.log('[Meta Webhook] Change detected:', change.field);
+              }
             }
           }
         }
       }
-    }
 
-    return res.status(200).send('EVENT_RECEIVED');
-  } catch (err) {
-    console.error('[Meta Webhook Error]:', err);
-    return res.sendStatus(500);
+      return res.status(200).send('EVENT_RECEIVED');
+    } catch (err) {
+      console.error('[Meta Webhook Error]:', err);
+      return res.sendStatus(500);
+    }
   }
-});
+);
 
 app.get('/api/meta/callback', async (req, res) => {
   try {

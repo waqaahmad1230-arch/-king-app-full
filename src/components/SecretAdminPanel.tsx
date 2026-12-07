@@ -170,7 +170,7 @@ export default function SecretAdminPanel({
 }: SecretAdminPanelProps) {
   const { user, loginWithGoogle } = useAuth();
   const isSuperAdminAuthed =
-    user?.email === AUTHORIZED_ADMIN_EMAIL && user?.emailVerified !== false;
+    user?.email === AUTHORIZED_ADMIN_EMAIL && user?.emailVerified === true;
 
   // Navigation State
   const [activeSection, setActiveSection] = useState<AdminSectionId>('dashboard');

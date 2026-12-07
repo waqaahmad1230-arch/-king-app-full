@@ -17,7 +17,13 @@ function getCachedApp() {
 
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '16kb' }));
+  const standardJsonParser = express.json({ limit: '16kb' });
+  app.use((req, res, next) => {
+    if (req.path === '/api/shop/admin/ai-scan-product') {
+      return next();
+    }
+    return standardJsonParser(req, res, next);
+  });
 
   const { app: adminApp } = getFirebaseAdminApp();
 

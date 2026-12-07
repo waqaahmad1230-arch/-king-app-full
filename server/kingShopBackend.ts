@@ -3,6 +3,7 @@ import express from 'express';
 import type { Express, NextFunction, Request, RequestHandler, Response } from 'express';
 import { getFirestore, Timestamp } from 'firebase-admin/firestore';
 import type { Firestore } from 'firebase-admin/firestore';
+import { GoogleGenAI, Type } from '@google/genai';
 import {
   deriveOfferVideoPosterUrl,
   isOfferCurrentlyVisible,
@@ -1256,9 +1257,30 @@ function mergeSettings(raw: any): KingShopSettings {
   return base;
 }
 
+export interface ScannedProductData {
+  name: string;
+  category: string;
+  description: string;
+  suggestedOriginalPrice?: number;
+  brand?: string;
+  model?: string;
+  ram?: string;
+  storage?: string;
+  color?: string;
+  condition?: 'new' | 'used';
+  ptaStatus?: 'official_pta_approved' | 'non_pta';
+  warranty?: string;
+  confidenceNote?: string;
+}
+
 export interface KingShopRouteOptions {
   dbOverride?: Firestore;
   nowProvider?: () => Date;
+  aiScannerAdapter?: (params: {
+    cleanBase64: string;
+    cleanMime: string;
+    categoryHint?: string;
+  }) => Promise<ScannedProductData>;
 }
 
 export function registerKingShopRoutes(
@@ -5308,6 +5330,145 @@ export function registerKingShopRoutes(
         return res.json({ transactions });
       } catch (err: any) {
         return res.status(500).json({ error: { message: 'Failed to fetch admin transactions' } });
+      }
+    }
+  );
+
+  const aiScanJsonParser = express.json({ limit: '6mb' });
+
+  // Super Admin AI Product Scanner Endpoint
+  // Enforces generalApiRateLimiter, authenticateFirebaseToken, and requireSuperAdmin
+  // BEFORE any 6MB payload parsing and BEFORE any AI API call.
+  app.post(
+    '/api/shop/admin/ai-scan-product',
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    aiScanJsonParser,
+    async (req: Request, res: Response) => {
+      try {
+        const rawBase64 = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
+        const rawMime = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().toLowerCase() : '';
+        const categoryHint = typeof req.body?.categoryHint === 'string' ? req.body.categoryHint.trim().slice(0, 100) : '';
+
+        if (!rawBase64) {
+          return res.status(400).json({ error: { message: 'Image base64 payload is required.' } });
+        }
+
+        const cleanBase64 = rawBase64.replace(/^data:image\/[a-zA-Z0-9.+_-]+;base64,/, '');
+        if (cleanBase64.length > 5.5 * 1024 * 1024) {
+          return res.status(400).json({ error: { message: 'Image payload exceeds 4MB maximum allowed size.' } });
+        }
+
+        const validMimes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+        const cleanMime = validMimes.has(rawMime) ? rawMime : 'image/jpeg';
+
+        if (options.aiScannerAdapter) {
+          const scanned = await options.aiScannerAdapter({
+            cleanBase64,
+            cleanMime,
+            categoryHint,
+          });
+          return res.json({ success: true, data: scanned });
+        }
+
+        const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
+        if (!geminiApiKey) {
+          return res.status(503).json({
+            error: {
+              message: 'Gemini AI scanner is currently unavailable (GEMINI_API_KEY not configured on server).',
+            },
+          });
+        }
+
+        const ai = new GoogleGenAI({
+          apiKey: geminiApiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+
+        const promptText = `Analyze this product photograph for the KING SHOP online store.
+Extract accurate product specifications and format your response strictly as JSON adhering to the schema.
+If the item is a smartphone, identify the brand, model, estimated RAM, storage, color, condition, PTA status, and warranty.
+Category hint provided by merchant: "${categoryHint || 'None'}".`;
+
+        const aiResponse = await ai.models.generateContent({
+          model: 'gemini-4-hydrogen',
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: cleanMime,
+                    data: cleanBase64,
+                  },
+                },
+                {
+                  text: promptText,
+                },
+              ],
+            },
+          ],
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                name: { type: Type.STRING },
+                category: { type: Type.STRING },
+                description: { type: Type.STRING },
+                suggestedOriginalPrice: { type: Type.NUMBER },
+                brand: { type: Type.STRING },
+                model: { type: Type.STRING },
+                ram: { type: Type.STRING },
+                storage: { type: Type.STRING },
+                color: { type: Type.STRING },
+                condition: { type: Type.STRING, enum: ['new', 'used'] },
+                ptaStatus: { type: Type.STRING, enum: ['official_pta_approved', 'non_pta'] },
+                warranty: { type: Type.STRING },
+                confidenceNote: { type: Type.STRING },
+              },
+              required: ['name', 'category', 'description'],
+            },
+          },
+        });
+
+        const rawText = aiResponse?.text || '';
+        if (!rawText.trim()) {
+          return res.status(502).json({ error: { message: 'AI scanner returned an empty response.' } });
+        }
+
+        let parsed: ScannedProductData;
+        try {
+          parsed = JSON.parse(rawText);
+        } catch {
+          return res.status(502).json({ error: { message: 'Failed to parse AI scanner structured response.' } });
+        }
+
+        return res.json({
+          success: true,
+          data: {
+            name: typeof parsed.name === 'string' ? parsed.name.trim() : 'Scanned Product',
+            category: typeof parsed.category === 'string' ? parsed.category.trim() : (categoryHint || 'General'),
+            description: typeof parsed.description === 'string' ? parsed.description.trim() : '',
+            suggestedOriginalPrice:
+              typeof parsed.suggestedOriginalPrice === 'number' && parsed.suggestedOriginalPrice > 0
+                ? parsed.suggestedOriginalPrice
+                : undefined,
+            brand: typeof parsed.brand === 'string' ? parsed.brand.trim() : undefined,
+            model: typeof parsed.model === 'string' ? parsed.model.trim() : undefined,
+            ram: typeof parsed.ram === 'string' ? parsed.ram.trim() : undefined,
+            storage: typeof parsed.storage === 'string' ? parsed.storage.trim() : undefined,
+            color: typeof parsed.color === 'string' ? parsed.color.trim() : undefined,
+            condition: parsed.condition === 'used' ? 'used' : 'new',
+            ptaStatus: parsed.ptaStatus === 'non_pta' ? 'non_pta' : 'official_pta_approved',
+            warranty: typeof parsed.warranty === 'string' ? parsed.warranty.trim() : undefined,
+            confidenceNote: typeof parsed.confidenceNote === 'string' ? parsed.confidenceNote.trim() : undefined,
+          },
+        });
+      } catch (err: any) {
+        console.error('[AI Product Scanner Error]:', err?.message || err);
+        return res.status(500).json({ error: { message: err?.message || 'AI scanner processing failed.' } });
       }
     }
   );

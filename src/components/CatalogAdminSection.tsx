@@ -13,7 +13,8 @@ import {
   AlertCircle, 
   Image as ImageIcon, 
   Film,
-  Package
+  Package,
+  Sparkles
 } from 'lucide-react';
 import { CatalogProduct } from '../types/catalog';
 import { 
@@ -41,7 +42,7 @@ export function CatalogAdminSection({
   onProductsCountChange,
 }: CatalogAdminSectionProps) {
   const { user, loginWithGoogle } = useAuth();
-  const isSuperAdminAuthed = user?.email === 'waqaahmad1230@gmail.com';
+  const isSuperAdminAuthed = user?.email === 'waqaahmad1230@gmail.com' && user?.emailVerified === true;
 
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -90,6 +91,94 @@ export function CatalogAdminSection({
   const photoInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
 
+  // AI Product Scanner (Super Admin Only)
+  const [isAiScanning, setIsAiScanning] = useState(false);
+  const [aiScanError, setAiScanError] = useState<string | null>(null);
+  const [aiScanSuccess, setAiScanSuccess] = useState<string | null>(null);
+  const aiScanInputRef = useRef<HTMLInputElement>(null);
+
+  const handleAiScanFile = async (file: File) => {
+    if (!isSuperAdminAuthed || !user) {
+      showToast('Super Admin authentication required');
+      return;
+    }
+
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setAiScanError('Please select a valid JPG, PNG, or WebP image');
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setAiScanError('Image must be 5MB or smaller');
+      return;
+    }
+
+    setIsAiScanning(true);
+    setAiScanError(null);
+    setAiScanSuccess(null);
+
+    try {
+      const base64Data = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const res = reader.result as string;
+          const match = res.match(/^data:[^;]+;base64,(.+)$/);
+          resolve(match ? match[1] : res);
+        };
+        reader.onerror = () => reject(new Error('Failed to read image file'));
+        reader.readAsDataURL(file);
+      });
+
+      const token = await user.getIdToken();
+      const response = await fetch('/api/shop/admin/ai-scan-product', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          image: base64Data,
+          mimeType: file.type,
+        }),
+      });
+
+      const data = await response.json();
+      if (!response.ok || !data.ok) {
+        throw new Error(data?.error || `AI Scanner failed (${response.status})`);
+      }
+
+      const scanned = data.product;
+      if (scanned?.name) setName(scanned.name);
+      if (scanned?.category) setCategory(scanned.category);
+      if (scanned?.description) setDescription(scanned.description);
+      if (scanned?.suggestedPrice) setOriginalPrice(String(scanned.suggestedPrice));
+
+      if (scanned?.mobileSpecs) {
+        if (scanned.mobileSpecs.brand) setMobileBrand(scanned.mobileSpecs.brand);
+        if (scanned.mobileSpecs.model) setMobileModel(scanned.mobileSpecs.model);
+        if (scanned.mobileSpecs.ram) setMobileRam(scanned.mobileSpecs.ram);
+        if (scanned.mobileSpecs.storage) setMobileStorage(scanned.mobileSpecs.storage);
+        if (scanned.mobileSpecs.color) setMobileColor(scanned.mobileSpecs.color);
+        if (scanned.mobileSpecs.condition) setMobileCondition(scanned.mobileSpecs.condition);
+        if (scanned.mobileSpecs.ptaStatus) setMobilePtaStatus(scanned.mobileSpecs.ptaStatus);
+        if (scanned.mobileSpecs.warranty) setMobileWarranty(scanned.mobileSpecs.warranty);
+      }
+
+      // Automatically include this photo file in selected files
+      setSelectedPhotoFiles((prev) => [...prev, file]);
+
+      setAiScanSuccess('Product specifications extracted by Gemini! Review and adjust below.');
+      showToast('AI Scan complete! Product details pre-filled.');
+    } catch (err: any) {
+      console.error('AI Scan error:', err);
+      const msg = err?.message || 'Failed to scan product image';
+      setAiScanError(msg);
+      showToast(msg);
+    } finally {
+      setIsAiScanning(false);
+    }
+  };
+
   // Real-time listener for ALL products (including inactive drafts)
   useEffect(() => {
     setIsLoading(true);
@@ -135,6 +224,8 @@ export function CatalogAdminSection({
     setIsSubmitting(false);
     setUploadProgress(0);
     setUploadStatusText('');
+    setAiScanError(null);
+    setAiScanSuccess(null);
   };
 
   const handleOpenAddForm = () => {
@@ -504,6 +595,60 @@ export function CatalogAdminSection({
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {/* AI Product Scanner (Super Admin Only) */}
+            {isSuperAdminAuthed && (
+              <div className="p-3 bg-gradient-to-r from-amber-500/10 via-amber-600/5 to-transparent border border-amber-500/30 rounded-2xl space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-amber-400" />
+                    <span className="text-xs font-black text-amber-300">AI Product Scanner (Super Admin)</span>
+                  </div>
+                  <input
+                    ref={aiScanInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) void handleAiScanFile(file);
+                      e.target.value = '';
+                    }}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={isAiScanning || isSubmitting}
+                    onClick={() => aiScanInputRef.current?.click()}
+                    className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-black flex items-center gap-1.5 transition disabled:opacity-50 cursor-pointer shadow-md shadow-amber-500/20"
+                  >
+                    {isAiScanning ? (
+                      <>
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                        <span>Scanning...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-3 h-3" />
+                        <span>Scan Photo with AI</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                <p className="text-[10px] text-slate-400 leading-relaxed">
+                  Upload any product or smartphone photo. Verified Gemini AI extracts title, specifications, category, and suggested price into the form for your review.
+                </p>
+                {aiScanSuccess && (
+                  <div className="text-[10px] text-emerald-400 font-bold flex items-center gap-1">
+                    <Check className="w-3 h-3" /> {aiScanSuccess}
+                  </div>
+                )}
+                {aiScanError && (
+                  <div className="text-[10px] text-red-400 font-bold flex items-center gap-1">
+                    <AlertCircle className="w-3 h-3" /> {aiScanError}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Form Inputs */}
             <form onSubmit={handleSubmitProduct} className="space-y-3">
@@ -973,12 +1118,16 @@ export function CatalogAdminSection({
             >
               {/* Product Thumbnail & Details */}
               <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                <div className="w-12 h-12 rounded-xl bg-slate-900 border border-slate-800 overflow-hidden shrink-0">
-                  <img
-                    src={product.imageUrls[0] || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80'}
-                    alt=""
-                    className="w-full h-full object-cover"
-                  />
+                <div className="w-12 h-12 rounded-xl bg-slate-900 border border-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
+                  {product.imageUrls[0] ? (
+                    <img
+                      src={product.imageUrls[0]}
+                      alt=""
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Package className="w-5 h-5 text-slate-600" />
+                  )}
                 </div>
 
                 <div className="min-w-0 flex-1 space-y-0.5">

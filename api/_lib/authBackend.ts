@@ -1,4 +1,4 @@
-import { createVerify } from 'node:crypto';
+import { createHmac, createVerify, timingSafeEqual } from 'node:crypto';
 import { cert, getApps, initializeApp, type App } from 'firebase-admin/app';
 
 export const FIREBASE_PROJECT_ID = 'king-5f52e';
@@ -192,3 +192,41 @@ export async function verifyFirebaseBearerToken(authHeader?: string | string[]):
 export function isVerifiedSuperAdmin(caller: VerifiedCaller | null): boolean {
   return Boolean(caller && caller.email === SUPER_ADMIN_EMAIL && caller.emailVerified === true);
 }
+
+export function verifyMetaWebhookSignature(
+  rawBody: Buffer | string,
+  signatureHeader: string | string[] | undefined,
+  appSecret = process.env.META_APP_SECRET || ''
+): { ok: true } | { ok: false; status: number; error: string } {
+  const secret = String(appSecret || '').trim();
+  if (!secret) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'Webhook signature verification failed: META_APP_SECRET is not configured.',
+    };
+  }
+  const rawSig = Array.isArray(signatureHeader) ? '' : String(signatureHeader || '').trim();
+  const match = /^sha256=([0-9a-f]{64})$/i.exec(rawSig);
+  if (!match) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Missing or malformed X-Hub-Signature-256 header.',
+    };
+  }
+  const expectedDigest = createHmac('sha256', secret).update(rawBody).digest();
+  const actualDigest = Buffer.from(match[1], 'hex');
+  if (
+    expectedDigest.length !== actualDigest.length ||
+    !timingSafeEqual(expectedDigest, actualDigest)
+  ) {
+    return {
+      ok: false,
+      status: 401,
+      error: 'Invalid X-Hub-Signature-256 signature.',
+    };
+  }
+  return { ok: true };
+}
+

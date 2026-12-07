@@ -25,7 +25,7 @@ import PostEditorModal from './components/PostEditorModal';
 import BottomNavigation from './components/BottomNavigation';
 
 export default function App() {
-  const { user, isAuthModalOpen, openAuthModal, closeAuthModal } = useAuth();
+  const { user, isAuthModalOpen, openAuthModal, closeAuthModal, loginWithGoogle } = useAuth();
 
   const extractWatchVideoId = (pathname: string, search: string): string | null => {
     const match = pathname.match(/^\/watch\/([^/?#]+)/i);
@@ -158,30 +158,18 @@ export default function App() {
     setIsChildOverlayOpen(false);
   }, [activeTab]);
 
-  const [isSecretCodeModalOpen, setIsSecretCodeModalOpen] = useState(false);
+  const [isAdminAuthPromptOpen, setIsAdminAuthPromptOpen] = useState(false);
   const [isSecretAdminOpen, setIsSecretAdminOpen] = useState(false);
-  const [secretCodeInput, setSecretCodeInput] = useState('');
-  const [secretError, setSecretError] = useState('');
 
-  const openSecretCodeModal = () => {
-    setSecretCodeInput('');
-    setSecretError('');
-    setIsSecretCodeModalOpen(true);
-  };
+  const isSuperAdminAuthed = Boolean(
+    user?.email === 'waqaahmad1230@gmail.com' && user?.emailVerified === true
+  );
 
-  const closeSecretCodeModal = () => {
-    setIsSecretCodeModalOpen(false);
-    setSecretCodeInput('');
-    setSecretError('');
-  };
-
-  const handleUnlockSecretAdmin = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (secretCodeInput.trim() === '1234') {
-      closeSecretCodeModal();
+  const handleOpenSecretAdminTrigger = () => {
+    if (isSuperAdminAuthed) {
       setIsSecretAdminOpen(true);
     } else {
-      setSecretError('Wrong Code!');
+      setIsAdminAuthPromptOpen(true);
     }
   };
 
@@ -277,7 +265,7 @@ export default function App() {
                 window.history.replaceState({}, '', '/');
               }
             }}
-            onOpenSecretAdminTrigger={openSecretCodeModal}
+            onOpenSecretAdminTrigger={handleOpenSecretAdminTrigger}
           />
         );
       case 'PRIVACY_POLICY':
@@ -402,7 +390,7 @@ export default function App() {
             setViewingProfileUserId(null);
             setIsProfileOpen(true);
           }}
-          onOpenSecretAdminTrigger={openSecretCodeModal}
+          onOpenSecretAdminTrigger={handleOpenSecretAdminTrigger}
         />
       )}
 
@@ -476,7 +464,7 @@ export default function App() {
         onOpenSecretAdminTrigger={() => {
           setIsProfileOpen(false);
           setViewingProfileUserId(null);
-          openSecretCodeModal();
+          handleOpenSecretAdminTrigger();
         }}
       />
 
@@ -485,62 +473,63 @@ export default function App() {
         onClose={closeAuthModal}
       />
 
-      {isSecretCodeModalOpen && (
+      {isAdminAuthPromptOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-labelledby="secret-admin-pin-title"
-          onClick={closeSecretCodeModal}
+          aria-labelledby="admin-auth-prompt-title"
+          onClick={() => setIsAdminAuthPromptOpen(false)}
           className="fixed inset-0 z-[140] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-xs bg-[#0c1424] border border-amber-500/50 rounded-3xl p-5 shadow-2xl space-y-4 text-center"
+            className="w-full max-w-sm bg-[#0c1424] border border-amber-500/50 rounded-3xl p-6 shadow-2xl space-y-4 text-center"
           >
             <div className="w-12 h-12 rounded-2xl bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 mx-auto text-xl">
               👑
             </div>
             <div>
-              <h3 id="secret-admin-pin-title" className="text-sm font-black text-white">
-                Enter KING Secret Code
+              <h3 id="admin-auth-prompt-title" className="text-base font-black text-white">
+                Super Admin Access Required
               </h3>
-              <p className="text-[10px] text-slate-400 mt-0.5">Secret Admin Access</p>
+              <p className="text-xs text-slate-400 mt-1">
+                Access to the KING Management Console is strictly restricted to verified Super Admin credentials.
+              </p>
             </div>
 
-            <form onSubmit={handleUnlockSecretAdmin} className="space-y-3">
-              <input
-                type="password"
-                value={secretCodeInput}
-                onChange={(e) => {
-                  setSecretCodeInput(e.target.value);
-                  if (secretError) setSecretError('');
-                }}
-                placeholder="Enter Code (1234)"
-                maxLength={8}
-                className="w-full bg-[#040813] border border-gray-800 focus:border-amber-500 text-white text-center font-mono font-black text-lg py-2.5 rounded-xl focus:outline-none"
-                autoFocus
-              />
-
-              {secretError && (
-                <div className="text-xs text-red-400 font-bold">{secretError}</div>
+            <div className="p-3 bg-[#040813] border border-gray-800 rounded-xl text-left space-y-1">
+              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Authorized Account</div>
+              <div className="text-xs font-mono text-amber-300 font-semibold truncate">waqaahmad1230@gmail.com</div>
+              {user?.email && (
+                <div className="text-[10px] text-red-400 pt-1">
+                  Signed in as: <span className="font-mono text-slate-300">{user.email}</span> (Unauthorized)
+                </div>
               )}
+            </div>
 
-              <div className="flex gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={closeSecretCodeModal}
-                  className="flex-1 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black text-xs font-black rounded-xl shadow-lg shadow-amber-500/20 cursor-pointer"
-                >
-                  Unlock
-                </button>
-              </div>
-            </form>
+            <div className="flex gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setIsAdminAuthPromptOpen(false)}
+                className="flex-1 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold rounded-xl transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    await loginWithGoogle();
+                    setIsAdminAuthPromptOpen(false);
+                  } catch (err) {
+                    console.error('Admin Google sign-in failed:', err);
+                  }
+                }}
+                className="flex-1 py-2.5 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-black text-xs font-black rounded-xl shadow-lg shadow-amber-500/20 transition cursor-pointer"
+              >
+                Sign In with Google
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -4,7 +4,14 @@ import {
   getFirebaseAdminApp,
   scrubBasicSecretText,
   verifyFirebaseBearerToken,
+  verifyMetaWebhookSignature,
 } from './_lib/authCore.cjs';
+
+export const config = {
+  api: {
+    bodyParser: false,
+  },
+};
 
 const META_APP_ID = process.env.META_APP_ID || '1801486577814226';
 const META_APP_SECRET = process.env.META_APP_SECRET || '';
@@ -35,16 +42,38 @@ function parseMetaSubPath(req: any): string {
   }
 }
 
-function parseJsonBody(req: any): Record<string, any> {
-  if (!req?.body) return {};
-  if (typeof req.body === 'string') {
-    try {
-      return JSON.parse(req.body || '{}');
-    } catch {
-      return {};
+async function readRawBodyBuffer(req: any, maxBytes = 1024 * 1024): Promise<Buffer> {
+  if (Buffer.isBuffer(req?.rawBody)) return req.rawBody;
+  if (typeof req?.rawBody === 'string') return Buffer.from(req.rawBody, 'utf8');
+  if (Buffer.isBuffer(req?.body)) return req.body;
+  if (typeof req?.body === 'string') return Buffer.from(req.body, 'utf8');
+  if (req && typeof req[Symbol.asyncIterator] === 'function' && req.readable !== false) {
+    const chunks: Buffer[] = [];
+    let total = 0;
+    for await (const chunk of req) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      total += buf.length;
+      if (total > maxBytes) {
+        throw new Error('Request payload exceeds maximum allowed size.');
+      }
+      chunks.push(buf);
     }
+    return Buffer.concat(chunks);
   }
-  return req.body;
+  return Buffer.alloc(0);
+}
+
+async function parseJsonBodyAsync(req: any): Promise<Record<string, any>> {
+  if (req?.body && typeof req.body === 'object' && !Buffer.isBuffer(req.body)) {
+    return req.body;
+  }
+  const raw = await readRawBodyBuffer(req);
+  if (!raw.length) return {};
+  try {
+    return JSON.parse(raw.toString('utf8'));
+  } catch {
+    return {};
+  }
 }
 
 function getRequestOrigin(req: any): string {
@@ -107,13 +136,27 @@ export default async function handler(req: any, res: any) {
         return res.status(403).send('Forbidden');
       }
       if (method === 'POST') {
-        const body = parseJsonBody(req);
+        const rawBody = await readRawBodyBuffer(req);
+        const sigResult = verifyMetaWebhookSignature(
+          rawBody,
+          req.headers?.['x-hub-signature-256'],
+          process.env.META_APP_SECRET || META_APP_SECRET
+        );
+        if (!sigResult.ok) {
+          return res.status(sigResult.status).json({ error: { message: sigResult.error } });
+        }
+        let body: Record<string, any> = {};
+        try {
+          body = rawBody.length ? JSON.parse(rawBody.toString('utf8')) : {};
+        } catch {
+          return res.status(400).json({ error: { message: 'Invalid JSON webhook payload.' } });
+        }
         if (body.object === 'page' || body.object === 'instagram' || body.object === 'application') {
-          const entries = body.entry || [];
+          const entries = Array.isArray(body.entry) ? body.entry : [];
           for (const entry of entries) {
-            if (entry.changes) {
+            if (Array.isArray(entry?.changes)) {
               for (const change of entry.changes) {
-                if (change.field === 'uninstall' || change.field === 'permissions') {
+                if (change?.field === 'uninstall' || change?.field === 'permissions') {
                   console.log('[Meta Webhook] Change detected:', change.field);
                 }
               }
@@ -272,7 +315,7 @@ export default async function handler(req: any, res: any) {
       if (!caller) {
         return res.status(401).json({ error: { message: 'Authentication required. Missing or invalid Bearer token.' } });
       }
-      const body = parseJsonBody(req);
+      const body = await parseJsonBodyAsync(req);
       const pageId = typeof body?.pageId === 'string' ? body.pageId.trim() : '';
       if (!pageId) {
         return res.status(400).json({ error: { message: 'Page ID is required' } });

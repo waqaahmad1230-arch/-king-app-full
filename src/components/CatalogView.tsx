@@ -2,9 +2,6 @@ import React, { useState, useEffect, useRef } from 'react';
 import { 
   ShoppingBag, 
   Search, 
-  Scan,
-  Camera,
-  QrCode,
   X, 
   Check, 
   Sparkles, 
@@ -30,7 +27,6 @@ import {
   Info,
   Calendar
 } from 'lucide-react';
-import { Html5Qrcode } from 'html5-qrcode';
 import kingLogo from '../assets/king-logo.png';
 import { CatalogProduct, SpecialOffer } from '../types/catalog';
 import {
@@ -214,43 +210,12 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
     };
   }, [user, rewardsRefreshTrigger]);
 
-  const stopQrCamera = async () => {
-    if (html5QrRef.current) {
-      try {
-        if (html5QrRef.current.isScanning) {
-          await html5QrRef.current.stop();
-        }
-      } catch {
-        // Ignore stop errors
-      }
-      try {
-        html5QrRef.current.clear();
-      } catch {
-        // Ignore clear errors
-      }
-      html5QrRef.current = null;
-    }
-    setIsQrCameraOpen(false);
-  };
-
   const closeSearchModal = () => {
-    void stopQrCamera();
-    if (photoTimerRef.current) {
-      clearTimeout(photoTimerRef.current);
-      photoTimerRef.current = null;
-    }
-    setIsAnalyzingPhoto(false);
-    setScanStatusText(null);
-    setQrCameraError(null);
     setIsSearchModalOpen(false);
   };
 
   useEffect(() => {
     return () => {
-      void stopQrCamera();
-      if (photoTimerRef.current) {
-        clearTimeout(photoTimerRef.current);
-      }
       if (logoTapTimerRef.current) {
         clearTimeout(logoTapTimerRef.current);
       }
@@ -259,14 +224,6 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
       }
     };
   }, []);
-
-  useEffect(() => {
-    return () => {
-      if (photoPreviewUrl) {
-        URL.revokeObjectURL(photoPreviewUrl);
-      }
-    };
-  }, [photoPreviewUrl]);
 
   useEffect(() => {
     if (!isSearchModalOpen || typeof window === 'undefined') return;
@@ -289,148 +246,7 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
     ])
   );
 
-  const applyQrMatchAndClose = (decodedText: string) => {
-    const raw = decodedText.trim();
-    if (!raw) return;
 
-    const lowerRaw = raw.toLowerCase();
-    const matchedById = products.find(
-      (p) => p.id.toLowerCase() === lowerRaw || lowerRaw.includes(p.id.toLowerCase())
-    );
-    const matchedByName = products.find(
-      (p) =>
-        p.name.toLowerCase().includes(lowerRaw) ||
-        lowerRaw.includes(p.name.toLowerCase())
-    );
-
-    setSelectedCategory('All');
-    if (matchedById) {
-      setSearchQuery(matchedById.name);
-    } else if (matchedByName) {
-      setSearchQuery(matchedByName.name);
-    } else {
-      setSearchQuery(raw);
-    }
-
-    closeSearchModal();
-  };
-
-  const startQrCamera = async () => {
-    await stopQrCamera();
-    setQrCameraError(null);
-    setIsQrCameraOpen(true);
-
-    setTimeout(async () => {
-      const targetEl = document.getElementById('catalog-qr-reader');
-      if (!targetEl) {
-        setQrCameraError('QR scanner container unavailable.');
-        setIsQrCameraOpen(false);
-        return;
-      }
-
-      try {
-        const scanner = new Html5Qrcode('catalog-qr-reader');
-        html5QrRef.current = scanner;
-        await scanner.start(
-          { facingMode: 'environment' },
-          { fps: 10, qrbox: { width: 210, height: 210 } },
-          (decodedText) => {
-            applyQrMatchAndClose(decodedText);
-          },
-          () => {
-            // Ignore frame read errors
-          }
-        );
-      } catch (err: any) {
-        setQrCameraError(
-          err?.message || 'Unable to access camera. Please allow camera permission or upload a photo.'
-        );
-        setIsQrCameraOpen(false);
-      }
-    }, 120);
-  };
-
-  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    e.target.value = '';
-
-    await stopQrCamera();
-    setQrCameraError(null);
-
-    if (photoPreviewUrl) {
-      URL.revokeObjectURL(photoPreviewUrl);
-    }
-    const nextPreview = URL.createObjectURL(file);
-    setPhotoPreviewUrl(nextPreview);
-    setIsAnalyzingPhoto(true);
-    setScanStatusText('Searching similar items...');
-
-    // First try detecting a QR code inside the uploaded photo
-    try {
-      const fileScanner = new Html5Qrcode('catalog-qr-file-temp');
-      const decoded = await fileScanner.scanFile(file, false);
-      try {
-        fileScanner.clear();
-      } catch {
-        // Ignore
-      }
-      if (decoded && decoded.trim()) {
-        applyQrMatchAndClose(decoded);
-        return;
-      }
-    } catch {
-      // No QR in photo; proceed with image filename/category matching
-    }
-
-    const baseName = file.name.replace(/\.[^/.]+$/, '');
-    const tokens = baseName
-      .toLowerCase()
-      .split(/[\s_\-.+]+/)
-      .filter(
-        (token) =>
-          token.length >= 3 &&
-          !['img', 'dsc', 'pxl', 'vid', 'photo', 'image', 'screenshot', 'whatsapp', 'camera', 'pic'].includes(
-            token
-          ) &&
-          !/^\d+$/.test(token)
-      );
-
-    const nonAllCategories = categories.filter((c) => c !== 'All');
-    const matchedCategory = nonAllCategories.find((cat) =>
-      tokens.some(
-        (token) =>
-          cat.toLowerCase().includes(token) || token.includes(cat.toLowerCase())
-      )
-    );
-
-    const matchedToken = tokens.find((token) =>
-      products.some(
-        (p) =>
-          p.name.toLowerCase().includes(token) ||
-          p.description.toLowerCase().includes(token) ||
-          p.category.toLowerCase().includes(token)
-      )
-    );
-
-    if (photoTimerRef.current) clearTimeout(photoTimerRef.current);
-    photoTimerRef.current = setTimeout(() => {
-      if (matchedCategory) {
-        setSelectedCategory(matchedCategory);
-        setSearchQuery('');
-      } else if (matchedToken) {
-        setSelectedCategory('All');
-        setSearchQuery(matchedToken);
-      } else if (nonAllCategories.length > 0) {
-        setSelectedCategory(nonAllCategories[0]);
-        setSearchQuery('');
-      } else {
-        setSelectedCategory('All');
-        setSearchQuery('');
-      }
-      closeSearchModal();
-    }, 900);
-  };
 
   // Filter products by search query, category, and mobile attributes
   const filteredProducts = products.filter(product => {
@@ -652,10 +468,10 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
   };
 
   return (
-    <div className="min-h-screen bg-[#0A0A0A] text-white flex flex-col font-sans">
+    <div className="min-h-screen bg-[#F3F8FF] text-[#172B4D] flex flex-col font-sans">
 
       {/* STICKY TOP-0 CATALOG HEADER (Controlled internally by selectedProduct state) */}
-      <header className="king-sticky-top-header sticky top-0 left-0 right-0 z-[100] bg-[#0A0A0A] h-[56px] flex items-center px-3 m-0 border-b border-amber-500/20 shadow-xl shadow-black/40">
+      <header className="king-sticky-top-header sticky top-0 left-0 right-0 z-[100] bg-white/95 backdrop-blur-md h-[56px] flex items-center px-3 m-0 border-b border-[#E2E8F0] shadow-sm text-[#172B4D]">
         {selectedProduct ? (
           /* Product Details Header: Single "← Back" button returning to offer or catalog */
           <div className="flex flex-row items-center justify-between w-full gap-2">
@@ -1359,12 +1175,9 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
                 {/* 42x42px Square Smart Search Button */}
                 <button
                   type="button"
-                  aria-label="Open Smart Scanner Search"
-                  title="Search or Scan Product"
-                  onClick={() => {
-                    setSearchModalTab('text');
-                    setIsSearchModalOpen(true);
-                  }}
+                  aria-label="Search Products"
+                  title="Search Products"
+                  onClick={() => setIsSearchModalOpen(true)}
                   className="relative w-[42px] h-[42px] shrink-0 rounded-[10px] bg-[#0A0A0A] border border-[#D4AF37] text-[#D4AF37] hover:bg-neutral-900 active:scale-95 transition flex items-center justify-center shadow-md shadow-amber-500/10 cursor-pointer"
                 >
                   <Search className="w-4 h-4" strokeWidth={2.4} />
@@ -1484,7 +1297,7 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
                 {filteredProducts.map((product) => {
                   const savings = getSavingsInfo(product.originalPrice, product.discountPrice);
                   const displayPrice = product.discountPrice || product.originalPrice;
-                  const primaryImage = product.imageUrls[0] || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800&auto=format&fit=crop&q=80';
+                  const primaryImage = product.imageUrls[0] || '';
 
                   return (
                     <div
@@ -1502,11 +1315,18 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
                     >
                       {/* Image Preview Container */}
                       <div className="relative w-full aspect-square bg-slate-950 overflow-hidden">
-                        <img
-                          src={primaryImage}
-                          alt={product.name}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        />
+                        {primaryImage ? (
+                          <img
+                            src={primaryImage}
+                            alt={product.name}
+                            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          />
+                        ) : (
+                          <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900/60 text-slate-500">
+                            <Package className="w-10 h-10 stroke-1 text-slate-600 mb-1" />
+                            <span className="text-[10px] font-bold text-slate-500">No Image</span>
+                          </div>
+                        )}
 
                         {/* Top Badges */}
                         <div className="absolute top-1.5 left-1.5 right-1.5 flex items-center justify-between pointer-events-none">
@@ -1628,11 +1448,11 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
             <div className="flex items-center justify-between pb-2 border-b border-neutral-800">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-[10px] bg-[#141414] border border-[#D4AF37] flex items-center justify-center text-[#D4AF37]">
-                  <Scan className="w-4 h-4" />
+                  <Search className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 id="smart-search-modal-title" className="text-sm font-black text-white">Smart Product Search</h3>
-                  <p className="text-[10px] text-slate-400">Search by text, QR code, or product photo</p>
+                  <h3 id="smart-search-modal-title" className="text-sm font-black text-white">Search Products</h3>
+                  <p className="text-[10px] text-slate-400">Find products in KING SHOP</p>
                 </div>
               </div>
               <button
@@ -1645,181 +1465,76 @@ export default function CatalogView({ onBackToHome, onOpenSecretAdminTrigger }: 
               </button>
             </div>
 
-            {/* 2-Tab Switcher */}
-            <div className="grid grid-cols-2 gap-1.5 bg-[#121212] p-1 rounded-2xl border border-neutral-800">
-              <button
-                type="button"
-                onClick={() => {
-                  void stopQrCamera();
-                  setQrCameraError(null);
-                  setSearchModalTab('text');
-                }}
-                className={`py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  searchModalTab === 'text'
-                    ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 shadow'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Search className="w-3.5 h-3.5" />
-                <span>Search by Text</span>
-              </button>
+            {/* Customer-Facing Product Search */}
+            <div className="space-y-3">
+              <div className="relative">
+                <input
+                  type="text"
+                  autoFocus
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      closeSearchModal();
+                    }
+                  }}
+                  placeholder="Search in KING SHOP..."
+                  className="w-full bg-[#141414] border border-[#D4AF37]/50 focus:border-[#D4AF37] text-white text-xs rounded-2xl pl-9 pr-9 py-3 focus:outline-none transition shadow-inner"
+                />
+                <Search className="w-4 h-4 text-[#D4AF37] absolute left-3 top-3.5" />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="Clear search text"
+                    className="absolute right-3 top-3 text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
 
-              <button
-                type="button"
-                onClick={() => setSearchModalTab('scan')}
-                className={`py-2 px-3 rounded-xl text-xs font-black flex items-center justify-center gap-1.5 transition cursor-pointer ${
-                  searchModalTab === 'scan'
-                    ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 shadow'
-                    : 'text-slate-400 hover:text-white'
-                }`}
-              >
-                <Scan className="w-3.5 h-3.5" />
-                <span>Scan Product</span>
-              </button>
-            </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-[#D4AF37]">
+                  {filteredProducts.length} matching {filteredProducts.length === 1 ? 'product' : 'products'}
+                </span>
+              </div>
 
-            {/* TAB 1: Search by Text */}
-            {searchModalTab === 'text' && (
-              <div className="space-y-3">
-                <div className="relative">
-                  <input
-                    type="text"
-                    autoFocus
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        closeSearchModal();
-                      }
-                    }}
-                    placeholder="Search in KING SHOP..."
-                    className="w-full bg-[#141414] border border-[#D4AF37]/50 focus:border-[#D4AF37] text-white text-xs rounded-2xl pl-9 pr-9 py-3 focus:outline-none transition shadow-inner"
-                  />
-                  <Search className="w-4 h-4 text-[#D4AF37] absolute left-3 top-3.5" />
-                  {searchQuery && (
+              {/* Instant Live Results Preview */}
+              {searchQuery.trim() && filteredProducts.length > 0 && (
+                <div className="space-y-1.5 max-h-48 overflow-y-auto pt-1 border-t border-neutral-800">
+                  {filteredProducts.slice(0, 5).map((item) => (
                     <button
+                      key={`instant-${item.id}`}
                       type="button"
-                      onClick={() => setSearchQuery('')}
-                      aria-label="Clear search text"
-                      className="absolute right-3 top-3 text-slate-400 hover:text-white cursor-pointer"
+                      onClick={() => {
+                        closeSearchModal();
+                        handleSelectProduct(item);
+                      }}
+                      className="w-full flex items-center gap-2.5 p-2 rounded-xl bg-[#141414] hover:bg-neutral-900 border border-neutral-800 hover:border-[#D4AF37]/50 text-left transition cursor-pointer"
                     >
-                      <X className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-[#D4AF37]">
-                    {filteredProducts.length} matching {filteredProducts.length === 1 ? 'product' : 'products'}
-                  </span>
-                </div>
-
-                {/* Instant Live Results Preview */}
-                {searchQuery.trim() && filteredProducts.length > 0 && (
-                  <div className="space-y-1.5 max-h-48 overflow-y-auto pt-1 border-t border-neutral-800">
-                    {filteredProducts.slice(0, 5).map((item) => (
-                      <button
-                        key={`instant-${item.id}`}
-                        type="button"
-                        onClick={() => {
-                          closeSearchModal();
-                          handleSelectProduct(item);
-                        }}
-                        className="w-full flex items-center gap-2.5 p-2 rounded-xl bg-[#141414] hover:bg-neutral-900 border border-neutral-800 hover:border-[#D4AF37]/50 text-left transition cursor-pointer"
-                      >
+                      {item.imageUrls[0] ? (
                         <img
-                          src={item.imageUrls[0] || 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=200&auto=format&fit=crop&q=60'}
+                          src={item.imageUrls[0]}
                           alt={item.name}
                           className="w-10 h-10 rounded-lg object-cover shrink-0 border border-neutral-800"
                         />
-                        <div className="min-w-0 flex-1">
-                          <div className="text-xs font-bold text-white truncate">{item.name}</div>
-                          <div className="text-[11px] font-black text-[#D4AF37]">
-                            Rs. {(item.discountPrice || item.originalPrice).toLocaleString()}
-                          </div>
+                      ) : (
+                        <div className="w-10 h-10 rounded-lg bg-neutral-900 border border-neutral-800 flex items-center justify-center shrink-0 text-slate-500">
+                          <Package className="w-5 h-5 text-slate-600" />
                         </div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* TAB 2: Scan Product (QR Code + Photo Upload / Camera) */}
-            {searchModalTab === 'scan' && (
-              <div className="space-y-3">
-                <input
-                  ref={photoInputRef}
-                  type="file"
-                  accept="image/*"
-                  onChange={handlePhotoUpload}
-                  className="hidden"
-                />
-
-                {/* Action Buttons */}
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => void startQrCamera()}
-                    className="py-3 px-3 rounded-2xl bg-[#141414] hover:bg-neutral-900 border border-[#D4AF37]/60 text-white text-xs font-black flex flex-col items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer"
-                  >
-                    <QrCode className="w-5 h-5 text-[#D4AF37]" />
-                    <span>Scan QR Code</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => photoInputRef.current?.click()}
-                    className="py-3 px-3 rounded-2xl bg-[#141414] hover:bg-neutral-900 border border-[#D4AF37]/60 text-white text-xs font-black flex flex-col items-center justify-center gap-1.5 transition active:scale-95 cursor-pointer"
-                  >
-                    <Camera className="w-5 h-5 text-[#D4AF37]" />
-                    <span>Upload Photo / Camera</span>
-                  </button>
-                </div>
-
-                {/* Live Camera QR Reader Viewport */}
-                {isQrCameraOpen && (
-                  <div className="space-y-2">
-                    <div className="relative w-full aspect-square max-w-[260px] mx-auto rounded-2xl overflow-hidden border-2 border-[#D4AF37] bg-black">
-                      <div id="catalog-qr-reader" className="w-full h-full" />
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void stopQrCamera()}
-                      className="w-full py-2 rounded-xl bg-neutral-900 border border-neutral-700 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
-                    >
-                      Stop Camera
-                    </button>
-                  </div>
-                )}
-
-                {qrCameraError && (
-                  <div className="p-2.5 rounded-xl bg-red-950/50 border border-red-500/40 text-[11px] text-red-300">
-                    {qrCameraError}
-                  </div>
-                )}
-
-                {/* Uploaded Photo Preview + Matching Status */}
-                {photoPreviewUrl && (
-                  <div className="p-3 rounded-2xl bg-[#121212] border border-[#D4AF37]/40 flex items-center gap-3">
-                    <img
-                      src={photoPreviewUrl}
-                      alt="Uploaded product preview"
-                      className="w-16 h-16 rounded-xl object-cover border border-neutral-700 shrink-0"
-                    />
-                    <div className="flex-1 min-w-0 space-y-1">
-                      <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
-                        {isAnalyzingPhoto && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
-                        <span className="truncate">{scanStatusText || 'Searching similar items...'}</span>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-white truncate">{item.name}</div>
+                        <div className="text-[11px] font-black text-[#D4AF37]">
+                          Rs. {(item.discountPrice || item.originalPrice).toLocaleString()}
+                        </div>
                       </div>
-                      <p className="text-[10px] text-slate-400">
-                        Matching product &amp; category in KING SHOP
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
