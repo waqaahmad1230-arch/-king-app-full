@@ -146,13 +146,13 @@ export default function KingSpecialOffersCarousel({
       <section aria-label="KING Special Offers Loading" className="space-y-2.5 overflow-hidden">
         <div className="flex items-center justify-between px-0.5">
           <div className="space-y-1">
-            <div className="h-4 w-40 rounded bg-slate-800/90 animate-pulse" />
-            <div className="h-3 w-48 rounded bg-slate-800/60 animate-pulse" />
+            <div className="h-4 w-40 rounded bg-slate-200 animate-pulse" />
+            <div className="h-3 w-48 rounded bg-slate-100 animate-pulse" />
           </div>
         </div>
         <div className="flex gap-3 overflow-hidden">
-          <div className="w-[82%] shrink-0 h-56 rounded-3xl bg-[#0b1120] border border-blue-500/20 animate-pulse" />
-          <div className="w-[82%] shrink-0 h-56 rounded-3xl bg-[#0b1120] border border-blue-500/10 animate-pulse" />
+          <div className="w-[82%] shrink-0 h-56 rounded-3xl bg-white border border-blue-100 animate-pulse" />
+          <div className="w-[82%] shrink-0 h-56 rounded-3xl bg-white border border-slate-200 animate-pulse" />
         </div>
       </section>
     );
@@ -164,15 +164,15 @@ export default function KingSpecialOffersCarousel({
     return (
       <section
         aria-label={titleText}
-        className="rounded-2xl bg-[#0b101d] border border-blue-500/20 p-4 text-center space-y-1.5"
+        className="rounded-2xl bg-white border border-blue-100 shadow-sm p-4 text-center space-y-1.5"
       >
-        <div className="w-9 h-9 mx-auto rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400">
+        <div className="w-9 h-9 mx-auto rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600">
           <Crown className="w-4 h-4" />
         </div>
-        <h2 className="text-xs font-black uppercase tracking-wider text-white">
+        <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
           {titleText}
         </h2>
-        <p className="text-[11px] text-slate-400">
+        <p className="text-[11px] text-slate-500">
           Exclusive deals &amp; limited offers will appear here when live.
         </p>
       </section>
@@ -195,12 +195,12 @@ export default function KingSpecialOffersCarousel({
       <div className="flex items-end justify-between gap-2 px-0.5">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
-            <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-            <h2 className="text-sm font-black uppercase tracking-wider text-white">
+            <Sparkles className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+            <h2 className="text-sm font-extrabold uppercase tracking-wider text-slate-900">
               {titleText}
             </h2>
           </div>
-          <p className="text-[11px] text-slate-400 mt-0.5">
+          <p className="text-[11px] text-slate-500 mt-0.5">
             {subtitleText}
           </p>
         </div>
@@ -216,11 +216,11 @@ export default function KingSpecialOffersCarousel({
                 scrollToCard(activeIndex <= 0 ? visibleOffers.length - 1 : activeIndex - 1);
                 scheduleAutoSlideResume();
               }}
-              className="hidden sm:flex w-8 h-8 rounded-xl bg-[#0f172a] border border-slate-800 text-slate-300 hover:text-white hover:border-blue-500/40 items-center justify-center transition cursor-pointer"
+              className="hidden sm:flex w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-blue-700 hover:border-blue-300 shadow-sm items-center justify-center transition cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <span className="text-[10px] font-black text-amber-400/90 tabular-nums px-1.5 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/20">
+            <span className="text-[10px] font-extrabold text-blue-700 tabular-nums px-2 py-0.5 rounded-md bg-blue-50 border border-blue-200">
               {Math.min(activeIndex + 1, visibleOffers.length)}/{visibleOffers.length}
             </span>
             <button
@@ -231,7 +231,7 @@ export default function KingSpecialOffersCarousel({
                 scrollToCard(activeIndex >= visibleOffers.length - 1 ? 0 : activeIndex + 1);
                 scheduleAutoSlideResume();
               }}
-              className="hidden sm:flex w-8 h-8 rounded-xl bg-[#0f172a] border border-slate-800 text-slate-300 hover:text-white hover:border-blue-500/40 items-center justify-center transition cursor-pointer"
+              className="hidden sm:flex w-8 h-8 rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-blue-700 hover:border-blue-300 shadow-sm items-center justify-center transition cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
@@ -278,8 +278,8 @@ export default function KingSpecialOffersCarousel({
               }}
               className={`h-1.5 rounded-full transition-all cursor-pointer ${
                 idx === activeIndex
-                  ? 'w-5 bg-gradient-to-r from-amber-400 to-blue-400'
-                  : 'w-1.5 bg-slate-700 hover:bg-slate-500'
+                  ? 'w-5 bg-blue-600'
+                  : 'w-1.5 bg-slate-300 hover:bg-blue-400'
               }`}
             />
           ))}

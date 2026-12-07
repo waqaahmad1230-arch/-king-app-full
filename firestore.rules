@@ -1259,6 +1259,7 @@ service cloud.firestore {
     match /king_shop_vip_events/{docPath=**} { allow read, write: if false; }
     match /king_shop_achievements/{docPath=**} { allow read, write: if false; }
     match /king_shop_admin_audit/{docPath=**} { allow read, write: if false; }
+    match /king_shop_customer_profiles/{docPath=**} { allow read, write: if false; }
 
     // --- KING PLAY Server-Authoritative Collections ---
     // Exclusively accessed via Express backend using Firebase Admin SDK.

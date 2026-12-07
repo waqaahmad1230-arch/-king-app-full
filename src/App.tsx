@@ -62,12 +62,21 @@ export default function App() {
   const normalizeRoutePath = (pathname: string) =>
     pathname.toLowerCase().replace(/\/+$/, '') || '/';
 
+  const isStandaloneShopApp = React.useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    const isCapacitorNative = Boolean((window as any).Capacitor?.isNativePlatform?.());
+    const envStandalone = import.meta.env.VITE_KING_SHOP_STANDALONE === 'true';
+    const queryStandalone = new URLSearchParams(window.location.search).get('app') === 'kingshop';
+    return isCapacitorNative || envStandalone || queryStandalone;
+  }, []);
+
   const [activeTab, setActiveTab] = useState<string>(() => {
     const path = typeof window !== 'undefined' ? normalizeRoutePath(window.location.pathname) : '/';
     const initialWatchId = typeof window !== 'undefined'
       ? extractWatchVideoId(window.location.pathname, window.location.search)
       : null;
-    if (initialWatchId) return 'WATCH';
+    if (initialWatchId && !isStandaloneShopApp) return 'WATCH';
+    if (isStandaloneShopApp) return 'CATALOG';
     if (path === '/gamepix') return 'GAMEPIX';
     if (path === '/catalog' || path === '/shop') return 'CATALOG';
     if (path === '/privacy-policy') return 'PRIVACY_POLICY';
@@ -259,12 +268,17 @@ export default function App() {
       case 'SHOP':
         return (
           <CatalogView
-            onBackToHome={() => {
-              setActiveTab('HOME');
-              if (['/catalog', '/shop'].includes(window.location.pathname.toLowerCase())) {
-                window.history.replaceState({}, '', '/');
-              }
-            }}
+            isStandalone={isStandaloneShopApp}
+            onBackToHome={
+              isStandaloneShopApp
+                ? undefined
+                : () => {
+                    setActiveTab('HOME');
+                    if (['/catalog', '/shop'].includes(window.location.pathname.toLowerCase())) {
+                      window.history.replaceState({}, '', '/');
+                    }
+                  }
+            }
             onOpenSecretAdminTrigger={handleOpenSecretAdminTrigger}
           />
         );
@@ -309,6 +323,35 @@ export default function App() {
   };
 
   if (showSplash) {
+    const isShopSplash =
+      isStandaloneShopApp ||
+      (typeof window !== 'undefined' &&
+        ['/catalog', '/shop'].includes(normalizeRoutePath(window.location.pathname)));
+    if (isShopSplash) {
+      return (
+        <div className="fixed inset-0 z-50 bg-gradient-to-br from-[#2563EB] via-[#1D4ED8] to-[#1E40AF] flex flex-col items-center justify-center p-6 text-center animate-in fade-in duration-300 select-none">
+          <div className="w-24 h-24 rounded-3xl bg-white shadow-2xl shadow-blue-950/30 mb-5 flex items-center justify-center relative">
+            <svg viewBox="0 0 24 24" fill="none" className="w-11 h-11 text-[#1D4ED8]" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z" />
+              <path d="M3 6h18" />
+              <path d="M16 10a4 4 0 0 1-8 0" />
+            </svg>
+            <span className="absolute -top-2 -right-2 w-8 h-8 rounded-full bg-[#1D4ED8] ring-4 ring-[#2563EB] flex items-center justify-center shadow-lg">
+              <svg viewBox="0 0 24 24" fill="none" className="w-4 h-4 text-[#FACC15]" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z" />
+                <path d="M5 21h14" />
+              </svg>
+            </span>
+          </div>
+          <h1 className="text-3xl font-extrabold tracking-tight text-white">
+            KING SHOP
+          </h1>
+          <p className="text-xs font-semibold text-blue-100 tracking-wide mt-2">
+            Shop Smart · Live Better
+          </p>
+        </div>
+      );
+    }
     return (
       <div className="fixed inset-0 z-50 bg-[#1E2FFF] flex flex-col items-center justify-center p-4 text-center animate-in fade-in duration-500 select-none">
         <div className="w-28 h-28 rounded-3xl bg-black/30 border-2 border-[#FFD700] shadow-[0_0_30px_rgba(255,215,0,0.5)] overflow-hidden p-1 mb-5 flex items-center justify-center animate-bounce">
@@ -354,7 +397,7 @@ export default function App() {
     isPostEditorOpen ||
     isProfileOpen ||
     isAuthModalOpen ||
-    isSecretCodeModalOpen ||
+    isAdminAuthPromptOpen ||
     isSecretAdminOpen ||
     isVideoFullScreen ||
     isChildOverlayOpen;
@@ -367,7 +410,7 @@ export default function App() {
         isHomeTab
           ? 'bg-[#F0F2F5] text-slate-900'
           : isCatalogPage
-          ? 'bg-[#0A0A0A] text-white'
+          ? 'bg-[#F8FAFC] text-slate-900'
           : 'bg-[#040812] text-white'
       } flex flex-col font-sans selection:bg-blue-500/20`}
     >
@@ -394,7 +437,7 @@ export default function App() {
         />
       )}
 
-      <main className={`flex-1 max-w-md mx-auto w-full pt-0 mt-0 ${isCatalogPage ? '' : 'overflow-y-auto'}`}>
+      <main className={`flex-1 mx-auto w-full pt-0 mt-0 ${isCatalogPage ? 'max-w-4xl' : 'max-w-md overflow-y-auto'}`}>
         {renderContent()}
       </main>
 
@@ -471,6 +514,7 @@ export default function App() {
       <AuthModal
         isOpen={isAuthModalOpen}
         onClose={closeAuthModal}
+        theme={isStandaloneShopApp || ["CATALOG", "SHOP"].includes(activeTab.toUpperCase()) ? "light" : "dark"}
       />
 
       {isAdminAuthPromptOpen && (

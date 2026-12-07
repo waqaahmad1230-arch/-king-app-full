@@ -150,12 +150,12 @@ export default function SpecialOfferDetailsModal({
     <div
       className={
         variant === 'section'
-          ? 'w-full bg-[#090d18] border border-blue-500/30 rounded-3xl overflow-hidden flex flex-col shadow-2xl shadow-blue-950/30'
-          : 'w-full max-w-md max-h-[92vh] bg-[#090d18] border border-blue-500/30 rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col shadow-2xl shadow-blue-950/50'
+          ? 'w-full bg-white border border-blue-100 rounded-3xl overflow-hidden flex flex-col shadow-md shadow-blue-900/5'
+          : 'w-full max-w-md max-h-[92vh] bg-white border border-blue-100 rounded-t-3xl sm:rounded-3xl overflow-hidden flex flex-col shadow-2xl'
       }
     >
       {/* Responsive Uncropped Banner Image / Promo Video Stage */}
-      <div className="relative w-full bg-[#070b14] shrink-0 flex items-center justify-center border-b border-white/5 overflow-hidden">
+      <div className="relative w-full bg-[#EFF6FF] shrink-0 flex items-center justify-center border-b border-slate-100 overflow-hidden">
         {showVideoStage ? (
           <video
             key={media.videoUrl}
@@ -171,16 +171,16 @@ export default function SpecialOfferDetailsModal({
           <img
             src={stageImageSrc}
             alt={offer.title}
-            referrerPolicy="no-referrer"
+            referrerPolicy="no-referrer" loading="lazy"
             onError={() => setBannerFailed(true)}
             className="w-full max-h-[38vh] sm:max-h-[320px] object-contain mx-auto"
           />
         ) : (
-          <div className="w-full h-40 sm:h-44 flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#0f1f44] via-[#091229] to-[#1a1305]">
-            <div className="w-14 h-14 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center">
-              <Crown className="w-7 h-7 text-amber-400" />
+          <div className="w-full h-40 sm:h-44 flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-blue-600 via-blue-700 to-blue-800">
+            <div className="w-14 h-14 rounded-2xl bg-white/15 border border-white/30 flex items-center justify-center">
+              <Crown className="w-7 h-7 text-white" />
             </div>
-            <span className="text-[11px] font-black uppercase tracking-[0.22em] text-amber-300">
+            <span className="text-[11px] font-black uppercase tracking-[0.22em] text-blue-100">
               KING SHOP SPECIAL OFFER
             </span>
           </div>
@@ -194,7 +194,7 @@ export default function SpecialOfferDetailsModal({
               onClick={() => setActiveMediaView('video')}
               className={`px-2 py-1 rounded-lg text-[10px] font-black inline-flex items-center gap-1 cursor-pointer transition ${
                 activeMediaView === 'video'
-                  ? 'bg-amber-500 text-slate-950'
+                  ? 'bg-blue-600 text-white'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
@@ -206,7 +206,7 @@ export default function SpecialOfferDetailsModal({
               onClick={() => setActiveMediaView('image')}
               className={`px-2 py-1 rounded-lg text-[10px] font-black inline-flex items-center gap-1 cursor-pointer transition ${
                 activeMediaView === 'image'
-                  ? 'bg-amber-500 text-slate-950'
+                  ? 'bg-blue-600 text-white'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
@@ -222,7 +222,7 @@ export default function SpecialOfferDetailsModal({
             type="button"
             aria-label="Close special offer"
             onClick={onClose}
-            className="absolute top-3 right-3 w-10 h-10 rounded-full bg-slate-950/85 hover:bg-slate-900 border border-white/15 text-white flex items-center justify-center transition cursor-pointer shadow-lg"
+            className="absolute top-3 right-3 w-10 h-10 rounded-full bg-white/90 hover:bg-white border border-slate-200 text-slate-800 flex items-center justify-center transition cursor-pointer shadow-lg"
           >
             <X className="w-5 h-5" />
           </button>
@@ -236,14 +236,14 @@ export default function SpecialOfferDetailsModal({
           {(badge || offerSavingsPct || offer.isLimitedOffer) && (
             <div className="flex flex-wrap items-center gap-1.5">
               {(badge || offerSavingsPct) && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 text-[11px] font-black shadow-md">
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600 text-white text-[11px] font-black shadow-md">
                   <Tag className="w-3 h-3 shrink-0" />
                   <span>{badge || `${offerSavingsPct}% OFF`}</span>
                 </span>
               )}
               {offer.isLimitedOffer && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-950 border border-blue-400/40 text-blue-200 text-[10px] font-black uppercase tracking-wider">
-                  <Sparkles className="w-3 h-3 text-amber-400" />
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-black uppercase tracking-wider">
+                  <Sparkles className="w-3 h-3 text-blue-600" />
                   <span>Limited Offer</span>
                 </span>
               )}
@@ -252,7 +252,7 @@ export default function SpecialOfferDetailsModal({
 
           <h2
             id="special-offer-modal-title"
-            className="text-lg sm:text-xl font-black text-white leading-tight"
+            className="text-lg sm:text-xl font-extrabold text-slate-900 leading-tight"
           >
             {offer.title}
           </h2>
@@ -260,8 +260,8 @@ export default function SpecialOfferDetailsModal({
           {/* Offer Highlight Pricing & Validity Dates */}
           <div className="flex flex-wrap items-center gap-2.5">
             {typeof offer.discountedPrice === 'number' && offer.discountedPrice > 0 ? (
-              <div className="inline-flex items-baseline gap-2 px-3 py-1 rounded-xl bg-amber-500/10 border border-amber-500/30">
-                <span className="text-sm font-black text-amber-400">
+              <div className="inline-flex items-baseline gap-2 px-3 py-1 rounded-xl bg-blue-50 border border-blue-200">
+                <span className="text-sm font-extrabold text-blue-700 tabular-nums">
                   Rs. {offer.discountedPrice.toLocaleString()}
                 </span>
                 {typeof offer.originalPrice === 'number' &&
@@ -272,15 +272,15 @@ export default function SpecialOfferDetailsModal({
                   )}
               </div>
             ) : typeof offer.originalPrice === 'number' && offer.originalPrice > 0 ? (
-              <div className="inline-flex items-baseline px-3 py-1 rounded-xl bg-amber-500/10 border border-amber-500/30">
-                <span className="text-sm font-black text-amber-400">
+              <div className="inline-flex items-baseline px-3 py-1 rounded-xl bg-blue-50 border border-blue-200">
+                <span className="text-sm font-extrabold text-blue-700 tabular-nums">
                   Rs. {offer.originalPrice.toLocaleString()}
                 </span>
               </div>
             ) : null}
 
             {validityLabel && (
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-blue-500/10 border border-blue-500/25 text-[11px] font-bold text-blue-200">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-blue-50 border border-blue-200 text-[11px] font-bold text-blue-700">
                 <Calendar className="w-3.5 h-3.5 text-blue-400 shrink-0" />
                 <span>{validityLabel}</span>
               </div>
@@ -288,16 +288,16 @@ export default function SpecialOfferDetailsModal({
           </div>
 
           {fullDescription && (
-            <p className="text-xs sm:text-sm text-slate-300 leading-relaxed whitespace-pre-line">
+            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
               {fullDescription}
             </p>
           )}
         </div>
 
         {/* Linked Catalog Products */}
-        <div className="space-y-2.5 pt-2 border-t border-slate-800/80">
+        <div className="space-y-2.5 pt-2 border-t border-slate-200">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="text-xs font-black uppercase tracking-wider text-amber-400">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-blue-700">
               Included Products ({availableProducts.length})
             </h3>
             {availableProducts.length > 0 && (
@@ -308,8 +308,8 @@ export default function SpecialOfferDetailsModal({
           </div>
 
           {unavailableProductIds.length > 0 && (
-            <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200">
-              <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+            <div className="flex items-start gap-2 p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] text-blue-800">
+              <AlertCircle className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
               <span>
                 {unavailableProductIds.length} linked{' '}
                 {unavailableProductIds.length === 1 ? 'product is' : 'products are'} no longer
@@ -319,9 +319,9 @@ export default function SpecialOfferDetailsModal({
           )}
 
           {availableProducts.length === 0 ? (
-            <div className="p-4 rounded-2xl bg-[#0e1526] border border-slate-800 text-center space-y-1.5">
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-1.5">
               <Package className="w-6 h-6 text-slate-500 mx-auto" />
-              <p className="text-xs font-bold text-slate-300">
+              <p className="text-xs font-bold text-slate-700">
                 Order this Special Offer directly via WhatsApp below.
               </p>
               <p className="text-[11px] text-slate-500">
@@ -362,9 +362,9 @@ export default function SpecialOfferDetailsModal({
                         openProductDetails();
                       }
                     }}
-                    className="w-full text-left p-2.5 rounded-2xl bg-[#0e1628] hover:bg-[#131e36] border border-slate-800 hover:border-amber-400/50 transition flex items-center gap-3 active:scale-[0.99] cursor-pointer group focus:outline-none focus:ring-2 focus:ring-amber-400/60"
+                    className="w-full text-left p-2.5 rounded-2xl bg-slate-50 hover:bg-blue-50/60 border border-slate-200 hover:border-blue-400 transition flex items-center gap-3 active:scale-[0.99] cursor-pointer group focus:outline-none focus:ring-2 focus:ring-blue-500/40"
                   >
-                    <div className="w-16 h-16 rounded-xl bg-slate-950 border border-slate-800 overflow-hidden shrink-0 flex items-center justify-center">
+                    <div className="w-16 h-16 rounded-xl bg-white border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
                       {productThumb ? (
                         <img
                           src={productThumb}
@@ -388,11 +388,11 @@ export default function SpecialOfferDetailsModal({
                           </span>
                         )}
                       </div>
-                      <p className="text-xs font-black text-white line-clamp-1 group-hover:text-amber-300 transition-colors">
+                      <p className="text-xs font-black text-white line-clamp-1 group-hover:text-blue-700 transition-colors">
                         {product.name}
                       </p>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs font-black text-amber-400">
+                        <span className="text-xs font-black text-blue-700">
                           Rs. {activePrice.toLocaleString()}
                         </span>
                         {hasProductDiscount && (
@@ -419,12 +419,12 @@ export default function SpecialOfferDetailsModal({
                           e.stopPropagation();
                           triggerProductWhatsAppOrder(product, 1);
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-800 disabled:text-slate-500 text-white text-[10px] font-black whitespace-nowrap transition cursor-pointer disabled:cursor-not-allowed"
+                        className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:bg-slate-200 disabled:text-slate-400 text-white text-[10px] font-black whitespace-nowrap transition cursor-pointer disabled:cursor-not-allowed"
                       >
                         <MessageCircle className="w-3 h-3 shrink-0" />
                         <span>{outOfStock ? 'Sold Out' : 'Order'}</span>
                       </button>
-                      <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-amber-400 shrink-0" />
+                      <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-blue-700 shrink-0" />
                     </div>
                   </div>
                 );
@@ -435,7 +435,7 @@ export default function SpecialOfferDetailsModal({
       </div>
 
       {/* Footer with Product Picker (if multi-product), Quantity & Prominent WhatsApp Order CTA */}
-      <div className="p-3.5 border-t border-slate-800/80 bg-[#080c17] shrink-0 space-y-2.5">
+      <div className="p-3.5 border-t border-slate-200/80 bg-white shrink-0 space-y-2.5">
         {availableProducts.length > 1 && (
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
             <button
@@ -446,8 +446,8 @@ export default function SpecialOfferDetailsModal({
               }}
               className={`px-2.5 py-1.5 rounded-lg text-[10px] font-bold whitespace-nowrap shrink-0 border transition cursor-pointer ${
                 selectedTarget === 'offer'
-                  ? 'bg-amber-500 text-slate-950 border-amber-400'
-                  : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
+                  ? 'bg-blue-600 text-white border-blue-500'
+                  : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-blue-300'
               }`}
             >
               Full Offer
@@ -463,8 +463,8 @@ export default function SpecialOfferDetailsModal({
                 }}
                 className={`px-2.5 py-1.5 rounded-lg text-[10px] font-bold whitespace-nowrap shrink-0 border transition cursor-pointer disabled:opacity-40 ${
                   selectedTarget === p.id
-                    ? 'bg-amber-500 text-slate-950 border-amber-400'
-                    : 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700'
+                    ? 'bg-blue-600 text-white border-blue-500'
+                    : 'bg-slate-100 text-slate-700 border-slate-200 hover:border-blue-300'
                 }`}
               >
                 {p.name.length > 22 ? `${p.name.slice(0, 22)}…` : p.name}
@@ -474,13 +474,13 @@ export default function SpecialOfferDetailsModal({
         )}
 
         {/* Quantity Row */}
-        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-[#0e1526] border border-slate-800">
+        <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200">
           <div className="min-w-0">
-            <span className="text-[11px] font-bold text-slate-300 block truncate">
+            <span className="text-[11px] font-bold text-slate-800 block truncate">
               {chosenProduct ? chosenProduct.name : offer.title}
             </span>
             {chosenProduct ? (
-              <span className="text-[10px] font-black text-amber-400">
+              <span className="text-[10px] font-black text-blue-700">
                 Rs.{' '}
                 {(
                   (chosenProduct.discountPrice &&
@@ -491,11 +491,11 @@ export default function SpecialOfferDetailsModal({
                 ).toLocaleString()}
               </span>
             ) : typeof offer.discountedPrice === 'number' && offer.discountedPrice > 0 ? (
-              <span className="text-[10px] font-black text-amber-400">
+              <span className="text-[10px] font-black text-blue-700">
                 Rs. {(offer.discountedPrice * offerQty).toLocaleString()}
               </span>
             ) : typeof offer.originalPrice === 'number' && offer.originalPrice > 0 ? (
-              <span className="text-[10px] font-black text-amber-400">
+              <span className="text-[10px] font-black text-blue-700">
                 Rs. {(offer.originalPrice * offerQty).toLocaleString()}
               </span>
             ) : null}
@@ -507,11 +507,11 @@ export default function SpecialOfferDetailsModal({
               aria-label="Decrease offer quantity"
               disabled={offerQty <= 1}
               onClick={() => setOfferQty((q) => Math.max(1, q - 1))}
-              className="w-7 h-7 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center text-white disabled:opacity-40 cursor-pointer"
+              className="w-7 h-7 rounded-lg bg-white border border-slate-300 flex items-center justify-center text-slate-700 disabled:opacity-40 cursor-pointer"
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
-            <span className="w-6 text-center text-xs font-black text-amber-300 tabular-nums">
+            <span className="w-6 text-center text-xs font-extrabold text-blue-700 tabular-nums">
               {offerQty}
             </span>
             <button
@@ -519,7 +519,7 @@ export default function SpecialOfferDetailsModal({
               aria-label="Increase offer quantity"
               disabled={offerQty >= maxOrderQty}
               onClick={() => setOfferQty((q) => Math.min(maxOrderQty, q + 1))}
-              className="w-7 h-7 rounded-lg bg-slate-900 border border-slate-700 flex items-center justify-center text-white disabled:opacity-40 cursor-pointer"
+              className="w-7 h-7 rounded-lg bg-white border border-slate-300 flex items-center justify-center text-slate-700 disabled:opacity-40 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
@@ -531,7 +531,7 @@ export default function SpecialOfferDetailsModal({
           <button
             type="button"
             onClick={onClose}
-            className="px-3.5 py-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white transition cursor-pointer shrink-0"
+            className="px-3.5 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 transition cursor-pointer shrink-0"
           >
             Back
           </button>
@@ -539,7 +539,7 @@ export default function SpecialOfferDetailsModal({
             type="button"
             disabled={isChosenOutOfStock}
             onClick={handleFooterWhatsAppOrder}
-            className="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 text-white font-black text-xs uppercase tracking-wider shadow-lg shadow-emerald-900/35 flex items-center justify-center gap-2 active:scale-[0.98] transition cursor-pointer disabled:cursor-not-allowed"
+            className="flex-1 py-3 px-4 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-700 hover:to-blue-800 disabled:from-slate-200 disabled:to-slate-200 disabled:text-slate-400 text-white font-black text-xs uppercase tracking-wider shadow-lg shadow-blue-600/25 flex items-center justify-center gap-2 active:scale-[0.98] transition cursor-pointer disabled:cursor-not-allowed"
           >
             <MessageCircle className="w-4 h-4 shrink-0" />
             <span>{isChosenOutOfStock ? 'Out of Stock' : 'Order via WhatsApp'}</span>

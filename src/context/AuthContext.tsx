@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 import { 
-  User as FirebaseUser, 
+  User as FirebaseUser,
+  sendPasswordResetEmail, 
   onAuthStateChanged, 
   signOut, 
   signInWithPopup, 
@@ -79,6 +80,7 @@ interface AuthContextType {
   loginWithFacebook: () => Promise<void>;
   loginWithEmail: (email: string, pass: string) => Promise<void>;
   signUpWithEmail: (email: string, pass: string) => Promise<void>;
+  resetPassword: (email: string) => Promise<void>;
   logout: () => Promise<void>;
   isAuthModalOpen: boolean;
   authModalTab: 'login' | 'signup';
@@ -380,6 +382,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const resetPassword = async (email: string) => {
+    if (!email || !email.trim()) {
+      throw new Error("Please enter your email address to reset password.");
+    }
+    await sendPasswordResetEmail(auth, email.trim());
+  };
+
   const logout = async () => {
     try {
       await signOut(auth);
@@ -409,6 +418,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loginWithFacebook,
         loginWithEmail,
         signUpWithEmail,
+        resetPassword,
         logout,
         isAuthModalOpen,
         authModalTab,

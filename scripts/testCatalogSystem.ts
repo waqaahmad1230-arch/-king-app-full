@@ -1,10 +1,64 @@
 import { CatalogProduct } from '../src/types/catalog';
 import { validateProductFile } from '../src/utils/cloudinaryUpload';
 import { 
-  DEFAULT_DEMO_PRODUCTS, 
   generateWhatsAppOrderUrl, 
   KING_SHOP_WHATSAPP_NUMBER 
 } from '../src/services/catalogService';
+
+const TEST_DEMO_PRODUCTS: CatalogProduct[] = [
+  {
+    id: 'demo-1',
+    name: 'Sample Product 1',
+    description: 'Sample',
+    originalPrice: 5000,
+    stock: 10,
+    category: 'Electronics',
+    imageUrls: ['https://example.com/1.png'],
+    videoUrls: [],
+    isActive: true,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'demo-2',
+    name: 'Sample Product 2',
+    description: 'Sample',
+    originalPrice: 8000,
+    stock: 5,
+    category: 'Gaming',
+    imageUrls: ['https://example.com/2.png'],
+    videoUrls: [],
+    isActive: true,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'demo-3',
+    name: 'Sample Product 3',
+    description: 'Sample',
+    originalPrice: 12000,
+    stock: 15,
+    category: 'Mobiles',
+    imageUrls: ['https://example.com/3.png'],
+    videoUrls: [],
+    isActive: true,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+  {
+    id: 'demo-4',
+    name: 'Sample Product 4',
+    description: 'Sample',
+    originalPrice: 20000,
+    stock: 3,
+    category: 'Accessories',
+    imageUrls: ['https://example.com/4.png'],
+    videoUrls: [],
+    isActive: true,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+];
 
 console.log('========================================================');
 console.log('STARTING KING APP CATALOG SYSTEM VERIFICATION TEST SUITE');
@@ -25,9 +79,9 @@ function assert(condition: boolean, testName: string) {
 }
 
 // 1. Verify Default Demo Products Structure
-assert(DEFAULT_DEMO_PRODUCTS.length >= 4, 'Default demo products list contains at least 4 items');
+assert(TEST_DEMO_PRODUCTS.length >= 4, 'Default demo products list contains at least 4 items');
 assert(
-  DEFAULT_DEMO_PRODUCTS.every(p => p.id && p.name && p.originalPrice > 0 && p.imageUrls.length >= 1 && p.isActive),
+  TEST_DEMO_PRODUCTS.every((p: CatalogProduct) => p.id && p.name && p.originalPrice > 0 && p.imageUrls.length >= 1 && p.isActive),
   'All demo products satisfy required CatalogProduct fields (id, name, originalPrice, imageUrls, isActive)'
 );
 

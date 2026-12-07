@@ -744,3 +744,124 @@ export async function overrideAdminUserVip(params: {
   });
   return parseJsonResponse(res, 'VIP tier override failed');
 }
+
+
+export interface CustomerProfilePayload {
+  fullName: string;
+  phone: string;
+  city: string;
+  address: string;
+  deliveryNotes: string;
+  updatedAt?: string;
+}
+
+export interface KingShopCustomerOrder {
+  id: string;
+  orderRef: string;
+  items: Array<{
+    productId: string;
+    name: string;
+    category: string;
+    unitPrice: number;
+    quantity: number;
+    lineTotal: number;
+    mobileSpecs?: {
+      brand?: string;
+      model?: string;
+      ram?: string;
+      storage?: string;
+      color?: string;
+      ptaStatus?: string;
+      condition?: string;
+      warranty?: string;
+    };
+  }>;
+  subtotal: number;
+  discountAmount: number;
+  freeDelivery: boolean;
+  finalTotal: number;
+  couponCode: string;
+  paymentMethod: 'cod' | 'whatsapp';
+  status: string;
+  paymentStatus: string;
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress: string;
+  city: string;
+  deliveryNotes: string;
+  refundedAmount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function createCodOrder(params: {
+  items: CheckoutLineItemInput[];
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress: string;
+  city?: string;
+  deliveryNotes?: string;
+  couponCode?: string;
+  idempotencyKey?: string;
+}): Promise<{
+  success: boolean;
+  order: KingShopCustomerOrder;
+  idempotentReplay: boolean;
+  whatsappCloudNotified: boolean;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/shop/checkout/cod', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      items: params.items,
+      customerName: params.customerName,
+      customerPhone: params.customerPhone,
+      deliveryAddress: params.deliveryAddress,
+      city: params.city || '',
+      deliveryNotes: params.deliveryNotes || '',
+      couponCode: params.couponCode || '',
+      idempotencyKey: params.idempotencyKey,
+    }),
+  });
+  return parseJsonResponse(res, 'Failed to place Cash on Delivery order');
+}
+
+export async function fetchCustomerOrders(): Promise<{ orders: KingShopCustomerOrder[] }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/shop/orders', { headers });
+  return parseJsonResponse(res, 'Failed to load orders');
+}
+
+export async function cancelCustomerOrder(orderRef: string): Promise<{
+  success: boolean;
+  orderRef: string;
+  status: string;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/shop/orders/${encodeURIComponent(orderRef)}/cancel`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({}),
+  });
+  return parseJsonResponse(res, 'Failed to cancel order');
+}
+
+export async function fetchCustomerProfile(): Promise<{ profile: CustomerProfilePayload }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/shop/profile', { headers });
+  return parseJsonResponse(res, 'Failed to load saved profile');
+}
+
+export async function saveCustomerProfile(profile: CustomerProfilePayload): Promise<{
+  success: boolean;
+  profile: CustomerProfilePayload;
+}> {
+  const headers = await getAuthHeaders();
+  const res = await fetch('/api/shop/profile', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(profile),
+  });
+  return parseJsonResponse(res, 'Failed to save customer profile');
+}

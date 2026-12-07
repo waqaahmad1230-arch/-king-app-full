@@ -1,0 +1,25 @@
+{
+  "name": "KING SHOP",
+  "short_name": "KING SHOP",
+  "description": "KING SHOP — Smartphones, Accessories, Electronics & Rewards with Cash on Delivery across Pakistan.",
+  "start_url": "/catalog",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FFFFFF",
+  "theme_color": "#1D4ED8",
+  "icons": [
+    {
+      "src": "/king-logo.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

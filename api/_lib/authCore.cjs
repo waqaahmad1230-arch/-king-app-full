@@ -35,7 +35,8 @@ __export(authBackend_exports, {
   getFirebaseAdminApp: () => getFirebaseAdminApp,
   isVerifiedSuperAdmin: () => isVerifiedSuperAdmin,
   scrubBasicSecretText: () => scrubBasicSecretText,
-  verifyFirebaseBearerToken: () => verifyFirebaseBearerToken
+  verifyFirebaseBearerToken: () => verifyFirebaseBearerToken,
+  verifyMetaWebhookSignature: () => verifyMetaWebhookSignature
 });
 module.exports = __toCommonJS(authBackend_exports);
 var import_node_crypto = require("node:crypto");
@@ -198,6 +199,35 @@ async function verifyFirebaseBearerToken(authHeader) {
 function isVerifiedSuperAdmin(caller) {
   return Boolean(caller && caller.email === SUPER_ADMIN_EMAIL && caller.emailVerified === true);
 }
+function verifyMetaWebhookSignature(rawBody, signatureHeader, appSecret = process.env.META_APP_SECRET || "") {
+  const secret = String(appSecret || "").trim();
+  if (!secret) {
+    return {
+      ok: false,
+      status: 503,
+      error: "Webhook signature verification failed: META_APP_SECRET is not configured."
+    };
+  }
+  const rawSig = Array.isArray(signatureHeader) ? "" : String(signatureHeader || "").trim();
+  const match = /^sha256=([0-9a-f]{64})$/i.exec(rawSig);
+  if (!match) {
+    return {
+      ok: false,
+      status: 401,
+      error: "Missing or malformed X-Hub-Signature-256 header."
+    };
+  }
+  const expectedDigest = (0, import_node_crypto.createHmac)("sha256", secret).update(rawBody).digest();
+  const actualDigest = Buffer.from(match[1], "hex");
+  if (expectedDigest.length !== actualDigest.length || !(0, import_node_crypto.timingSafeEqual)(expectedDigest, actualDigest)) {
+    return {
+      ok: false,
+      status: 401,
+      error: "Invalid X-Hub-Signature-256 signature."
+    };
+  }
+  return { ok: true };
+}
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
   FIREBASE_PROJECT_ID,
@@ -206,5 +236,6 @@ function isVerifiedSuperAdmin(caller) {
   getFirebaseAdminApp,
   isVerifiedSuperAdmin,
   scrubBasicSecretText,
-  verifyFirebaseBearerToken
+  verifyFirebaseBearerToken,
+  verifyMetaWebhookSignature
 });

@@ -646,40 +646,40 @@ export default function KingShopRewardsSection({
   const getTierColor = (t: string) => {
     switch (t) {
       case 'diamond':
-        return 'from-cyan-400 to-blue-500 text-cyan-200 border-cyan-400/50';
+        return 'from-blue-600 to-sky-500 text-white border-blue-400';
       case 'platinum':
-        return 'from-slate-200 to-slate-400 text-slate-100 border-slate-300/50';
+        return 'from-slate-600 to-slate-500 text-slate-900 border-slate-400';
       case 'gold':
-        return 'from-amber-400 to-yellow-500 text-amber-200 border-amber-400/50';
+        return 'from-amber-500 to-yellow-500 text-slate-900 border-[#1D4ED8]';
       case 'silver':
-        return 'from-slate-300 to-zinc-400 text-slate-200 border-zinc-400/50';
+        return 'from-slate-500 to-zinc-500 text-slate-900 border-slate-400';
       default:
-        return 'from-amber-700 to-amber-900 text-amber-300 border-amber-700/50';
+        return 'from-blue-700 to-indigo-700 text-slate-900 border-blue-500';
     }
   };
 
   const getAchievementIcon = (iconName: string) => {
     switch (iconName) {
       case 'flame':
-        return <Flame className="w-4 h-4 text-orange-400" />;
+        return <Flame className="w-4 h-4 text-[#1D4ED8]" />;
       case 'crown':
-        return <Crown className="w-4 h-4 text-amber-400" />;
+        return <Crown className="w-4 h-4 text-[#1D4ED8]" />;
       case 'brain':
-        return <Brain className="w-4 h-4 text-cyan-400" />;
+        return <Brain className="w-4 h-4 text-[#1D4ED8]" />;
       case 'grid':
-        return <Grid className="w-4 h-4 text-emerald-400" />;
+        return <Grid className="w-4 h-4 text-emerald-700" />;
       case 'shield':
-        return <Shield className="w-4 h-4 text-slate-300" />;
+        return <Shield className="w-4 h-4 text-slate-600" />;
       case 'award':
-        return <Award className="w-4 h-4 text-yellow-400" />;
+        return <Award className="w-4 h-4 text-[#1D4ED8]" />;
       case 'gem':
-        return <Gem className="w-4 h-4 text-cyan-300" />;
+        return <Gem className="w-4 h-4 text-blue-700" />;
       case 'coins':
-        return <Coins className="w-4 h-4 text-amber-400" />;
+        return <Coins className="w-4 h-4 text-[#1D4ED8]" />;
       case 'gamepad':
-        return <Gamepad2 className="w-4 h-4 text-purple-400" />;
+        return <Gamepad2 className="w-4 h-4 text-[#1D4ED8]" />;
       default:
-        return <Sparkles className="w-4 h-4 text-amber-400" />;
+        return <Sparkles className="w-4 h-4 text-[#1D4ED8]" />;
     }
   };
 
@@ -687,15 +687,15 @@ export default function KingShopRewardsSection({
     <div className="space-y-3 mb-4">
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-black text-xs px-4 py-2.5 rounded-2xl shadow-2xl border border-white/40 animate-in fade-in slide-in-from-top-4 max-w-[90vw] text-center">
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[200] bg-[#0F172A] text-white font-bold text-xs px-4 py-2.5 rounded-xl shadow-xl border border-slate-700 animate-in fade-in slide-in-from-top-4 max-w-[90vw] text-center">
           {toastMessage}
         </div>
       )}
 
       {/* 1. WALLET BANNER & 2. DAILY STREAK ENTRY */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#121212] via-[#0A0A0A] to-[#060a14] border-2 border-amber-500/40 p-4 shadow-2xl">
-        <div className="absolute top-0 right-0 w-32 h-32 bg-amber-500/10 rounded-full blur-2xl pointer-events-none" />
-        <div className="absolute bottom-0 left-0 w-32 h-32 bg-cyan-500/10 rounded-full blur-2xl pointer-events-none" />
+      <div className="relative overflow-hidden rounded-3xl bg-white border border-slate-200 p-4 shadow-sm">
+        <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/10 rounded-full blur-2xl pointer-events-none" />
+        <div className="absolute bottom-0 left-0 w-32 h-32 bg-sky-400/15 rounded-full blur-2xl pointer-events-none" />
 
         <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
           <button
@@ -703,14 +703,14 @@ export default function KingShopRewardsSection({
             onClick={() => void handleOpenModal('wallet')}
             className="flex items-center gap-3 min-w-0 flex-1 text-left group cursor-pointer"
           >
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-amber-500 to-yellow-400 p-0.5 shadow-lg shadow-amber-500/30 flex items-center justify-center shrink-0">
-              <div className="w-full h-full bg-[#0A0A0A] rounded-[14px] flex items-center justify-center text-amber-300">
+            <div className="w-12 h-12 rounded-2xl bg-[#1D4ED8] p-0.5 shadow-md shadow-blue-700/20 flex items-center justify-center shrink-0">
+              <div className="w-full h-full bg-[#1D4ED8] rounded-[14px] flex items-center justify-center text-white">
                 <Coins className="w-6 h-6 animate-pulse" />
               </div>
             </div>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">KING COINS WALLET</p>
+                <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">KING COINS WALLET</p>
                 {vipProfile && (
                   <span
                     className={`text-[9px] font-black px-1.5 py-0.5 rounded-full border bg-gradient-to-r ${getTierColor(
@@ -721,40 +721,40 @@ export default function KingShopRewardsSection({
                   </span>
                 )}
                 {rewardsPaused && (
-                  <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-rose-500/20 border border-rose-500/40 text-rose-300 uppercase">
+                  <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-700 uppercase">
                     Paused
                   </span>
                 )}
               </div>
               {user ? (
                 walletError && !wallet ? (
-                  <p className="text-xs font-bold text-rose-300 mt-0.5">Wallet temporarily unavailable</p>
+                  <p className="text-xs font-bold text-rose-700 mt-0.5">Wallet temporarily unavailable</p>
                 ) : (
                   <div className="flex items-baseline gap-1.5 mt-0.5">
-                    <span className="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-300 via-yellow-400 to-amber-500">
+                    <span className="text-2xl font-black text-[#1D4ED8] tabular-nums">
                       {loading && !wallet ? '...' : (wallet?.balance ?? 0).toLocaleString()}
                     </span>
-                    <span className="text-xs font-bold text-amber-400">COINS</span>
+                    <span className="text-xs font-bold text-[#1D4ED8]">COINS</span>
                   </div>
                 )
               ) : (
-                <p className="text-xs font-bold text-amber-300 mt-0.5">Sign in to collect &amp; redeem Coins</p>
+                <p className="text-xs font-bold text-[#1D4ED8] mt-0.5">Sign in to collect &amp; redeem Coins</p>
               )}
 
               {user && wallet && (
-                <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] text-slate-400">
-                  <span className="flex items-center gap-0.5 text-amber-300 font-bold">
-                    <Flame className="w-3 h-3 text-orange-400" />
+                <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[10px] text-slate-500">
+                  <span className="flex items-center gap-0.5 text-[#1D4ED8] font-bold">
+                    <Flame className="w-3 h-3 text-[#1D4ED8]" />
                     Streak: {wallet.streak}d
                   </span>
                   <span>•</span>
-                  <span className="text-cyan-300 font-bold">
+                  <span className="text-blue-700 font-bold">
                     Today: {wallet.todayEarned}/{wallet.dailyCap}
                   </span>
                   {activeCoupons.length > 0 && (
                     <>
                       <span>•</span>
-                      <span className="text-emerald-400 font-bold">{activeCoupons.length} Voucher</span>
+                      <span className="text-emerald-700 font-bold">{activeCoupons.length} Voucher</span>
                     </>
                   )}
                 </div>
@@ -767,7 +767,7 @@ export default function KingShopRewardsSection({
               <button
                 type="button"
                 onClick={() => void loadData()}
-                className="px-3.5 py-2.5 rounded-2xl bg-neutral-900 border border-amber-500/40 text-amber-300 hover:bg-neutral-800 font-black text-xs uppercase tracking-wider flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                className="px-3.5 py-2.5 rounded-2xl bg-slate-100 border border-blue-200 text-[#1D4ED8] hover:bg-slate-100 font-black text-xs uppercase tracking-wider flex items-center gap-1.5 transition cursor-pointer shrink-0"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Retry</span>
@@ -779,8 +779,8 @@ export default function KingShopRewardsSection({
                 disabled={rewardsPaused || isCheckedInToday || busyAction === 'checkin' || (loading && !wallet)}
                 className={`px-3.5 py-2.5 rounded-2xl font-black text-xs uppercase tracking-wider shadow-lg flex items-center gap-1.5 transition cursor-pointer shrink-0 ${
                   rewardsPaused || isCheckedInToday
-                    ? 'bg-neutral-800 text-slate-400 border border-neutral-700 cursor-not-allowed'
-                    : 'bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 shadow-amber-500/30 active:scale-95'
+                    ? 'bg-slate-100 text-slate-500 border border-slate-300 cursor-not-allowed'
+                    : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white shadow-blue-700/20 active:scale-95'
                 }`}
               >
                 {busyAction === 'checkin' ? (
@@ -789,12 +789,12 @@ export default function KingShopRewardsSection({
                   <span>Paused</span>
                 ) : isCheckedInToday ? (
                   <>
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                    <CheckCircle2 className="w-4 h-4 text-emerald-700" />
                     <span>Checked In</span>
                   </>
                 ) : (
                   <>
-                    <Calendar className="w-4 h-4 text-slate-950" />
+                    <Calendar className="w-4 h-4 text-slate-900" />
                     <span>Daily +{dailyBonusAmount}</span>
                   </>
                 )}
@@ -804,7 +804,7 @@ export default function KingShopRewardsSection({
             <button
               type="button"
               onClick={() => openAuthModal('login')}
-              className="px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black text-xs uppercase tracking-wider shadow-lg shadow-amber-500/30 active:scale-95 transition cursor-pointer shrink-0 flex items-center gap-1.5"
+              className="px-3.5 py-2.5 rounded-2xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white font-black text-xs uppercase tracking-wider shadow-lg shadow-blue-700/20 active:scale-95 transition cursor-pointer shrink-0 flex items-center gap-1.5"
             >
               <Lock className="w-3.5 h-3.5" />
               <span>Sign In</span>
@@ -813,79 +813,79 @@ export default function KingShopRewardsSection({
         </div>
 
         {/* Main Dashboard - Exactly 5 Options */}
-        <div className="grid grid-cols-5 gap-2 mt-4 pt-3 border-t border-amber-500/20">
+        <div className="grid grid-cols-5 gap-2 mt-4 pt-3 border-t border-slate-100">
           <button
             type="button"
             onClick={() => void handleOpenModal('wallet')}
-            className="p-2.5 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-amber-500/30 hover:border-amber-500/60 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
+            className="p-2.5 rounded-2xl bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-blue-200 hover:border-blue-400 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
           >
-            <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 group-hover:scale-110 transition">
+            <div className="w-8 h-8 rounded-xl bg-[#EFF6FF] border border-blue-200 flex items-center justify-center text-[#1D4ED8] group-hover:scale-110 transition">
               <Coins className="w-4 h-4" />
             </div>
-            <span className="text-[10px] font-black text-white leading-tight text-center">Wallet</span>
+            <span className="text-[10px] font-black text-slate-900 leading-tight text-center">Wallet</span>
           </button>
 
           <button
             type="button"
             onClick={() => void handleOpenModal('streak')}
-            className="p-2.5 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-orange-500/30 hover:border-orange-500/60 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
+            className="p-2.5 rounded-2xl bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-blue-200 hover:border-blue-400 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
           >
-            <div className="w-8 h-8 rounded-xl bg-orange-500/10 border border-orange-500/30 flex items-center justify-center text-orange-400 group-hover:scale-110 transition">
+            <div className="w-8 h-8 rounded-xl bg-[#EFF6FF] border border-blue-200 flex items-center justify-center text-[#1D4ED8] group-hover:scale-110 transition">
               <Calendar className="w-4 h-4" />
             </div>
-            <span className="text-[10px] font-black text-white leading-tight text-center">Daily Bonus</span>
+            <span className="text-[10px] font-black text-slate-900 leading-tight text-center">Daily Bonus</span>
           </button>
 
           <button
             type="button"
             onClick={() => void handleOpenModal('missions')}
-            className="p-2.5 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-cyan-500/30 hover:border-cyan-500/60 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
+            className="p-2.5 rounded-2xl bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-blue-200 hover:border-blue-400 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
           >
-            <div className="w-8 h-8 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 group-hover:scale-110 transition">
+            <div className="w-8 h-8 rounded-xl bg-[#EFF6FF] border border-blue-200 flex items-center justify-center text-[#1D4ED8] group-hover:scale-110 transition">
               <Target className="w-4 h-4" />
             </div>
-            <span className="text-[10px] font-black text-white leading-tight text-center">Missions</span>
+            <span className="text-[10px] font-black text-slate-900 leading-tight text-center">Missions</span>
           </button>
 
           <button
             type="button"
             onClick={() => void handleOpenModal('arcade')}
-            className="p-2.5 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-amber-500/30 hover:border-amber-500/60 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
+            className="p-2.5 rounded-2xl bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-blue-200 hover:border-blue-400 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
           >
-            <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 group-hover:scale-110 transition">
+            <div className="w-8 h-8 rounded-xl bg-[#EFF6FF] border border-blue-200 flex items-center justify-center text-[#1D4ED8] group-hover:scale-110 transition">
               <Gamepad2 className="w-4 h-4" />
             </div>
-            <span className="text-[10px] font-black text-white leading-tight text-center">Arcade</span>
+            <span className="text-[10px] font-black text-slate-900 leading-tight text-center">Arcade</span>
           </button>
 
           <button
             type="button"
             onClick={() => void handleOpenModal('redeem')}
-            className="p-2.5 rounded-2xl bg-[#141414] hover:bg-[#1a1a1a] border border-emerald-500/30 hover:border-emerald-500/60 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
+            className="p-2.5 rounded-2xl bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-emerald-200 hover:border-emerald-400 flex flex-col items-center justify-center gap-1 transition cursor-pointer group"
           >
-            <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition">
+            <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700 group-hover:scale-110 transition">
               <Gift className="w-4 h-4" />
             </div>
-            <span className="text-[10px] font-black text-white leading-tight text-center">Redeem</span>
+            <span className="text-[10px] font-black text-slate-900 leading-tight text-center">Redeem</span>
           </button>
         </div>
 
         {/* Secondary Section - More Rewards & Stats */}
-        <div className="mt-2.5 pt-2 border-t border-neutral-800 flex items-center justify-between gap-2 px-1">
-          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">More Stats:</span>
+        <div className="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-2 px-1">
+          <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest">More Stats:</span>
           <div className="flex items-center gap-1.5 flex-wrap">
             <button
               type="button"
               onClick={() => void handleOpenModal('leaderboard')}
-              className="px-2.5 py-1 rounded-xl bg-[#141414] hover:bg-[#1a1a1a] border border-purple-500/20 text-purple-300 text-[10px] font-black flex items-center gap-1 transition cursor-pointer"
+              className="px-2.5 py-1 rounded-xl bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-blue-200 text-[#1D4ED8] text-[10px] font-black flex items-center gap-1 transition cursor-pointer"
             >
-              <Trophy className="w-3 h-3 text-purple-400" />
+              <Trophy className="w-3 h-3 text-[#1D4ED8]" />
               <span>Ranking</span>
             </button>
             <button
               type="button"
               onClick={() => void handleOpenModal('achievements')}
-              className="px-2.5 py-1 rounded-xl bg-[#141414] hover:bg-[#1a1a1a] border border-blue-500/20 text-blue-300 text-[10px] font-black flex items-center gap-1 transition cursor-pointer"
+              className="px-2.5 py-1 rounded-xl bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-blue-200 text-[#1D4ED8] text-[10px] font-black flex items-center gap-1 transition cursor-pointer"
             >
               <Award className="w-3 h-3 text-blue-400" />
               <span>Badges</span>
@@ -893,9 +893,9 @@ export default function KingShopRewardsSection({
             <button
               type="button"
               onClick={() => void handleOpenModal('vip')}
-              className="px-2.5 py-1 rounded-xl bg-[#141414] hover:bg-[#1a1a1a] border border-yellow-500/20 text-yellow-300 text-[10px] font-black flex items-center gap-1 transition cursor-pointer"
+              className="px-2.5 py-1 rounded-xl bg-[#F8FAFC] hover:bg-[#EFF6FF] border border-blue-200 text-[#1D4ED8] text-[10px] font-black flex items-center gap-1 transition cursor-pointer"
             >
-              <Crown className="w-3 h-3 text-yellow-400" />
+              <Crown className="w-3 h-3 text-[#1D4ED8]" />
               <span>VIP</span>
             </button>
           </div>
@@ -909,19 +909,19 @@ export default function KingShopRewardsSection({
           aria-modal="true"
           aria-labelledby="kingshop-rewards-modal-title"
           onClick={() => setActiveModal('none')}
-          className="fixed inset-0 z-[150] bg-black/85 backdrop-blur-md flex items-center justify-center p-3 animate-in fade-in duration-200"
+          className="fixed inset-0 z-[150] bg-slate-950/50 backdrop-blur-md flex items-center justify-center p-3 animate-in fade-in duration-200"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-[#121212] border-2 border-amber-500/50 rounded-3xl w-full max-w-md p-4 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto"
+            className="bg-white border border-slate-200 rounded-3xl w-full max-w-md p-4 space-y-4 shadow-2xl max-h-[92vh] overflow-y-auto"
           >
             {/* Modal Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-neutral-800">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <h3
                 id="kingshop-rewards-modal-title"
-                className="text-xs sm:text-sm font-black text-amber-400 uppercase tracking-wider flex items-center gap-2 truncate"
+                className="text-xs sm:text-sm font-black text-[#1D4ED8] uppercase tracking-wider flex items-center gap-2 truncate"
               >
-                <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+                <Sparkles className="w-4 h-4 text-[#1D4ED8] shrink-0" />
                 <span className="truncate">
                   {activeModal === 'wallet' && 'KING Coins Wallet & Ledger'}
                   {activeModal === 'streak' && 'Daily Streak & Attendance'}
@@ -942,7 +942,7 @@ export default function KingShopRewardsSection({
                 type="button"
                 aria-label="Close rewards modal"
                 onClick={() => setActiveModal('none')}
-                className="w-7 h-7 rounded-full bg-neutral-900 border border-neutral-800 flex items-center justify-center text-slate-400 hover:text-white cursor-pointer shrink-0"
+                className="w-7 h-7 rounded-full bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-500 hover:text-slate-900 cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -952,31 +952,31 @@ export default function KingShopRewardsSection({
             {activeModal === 'wallet' && wallet && (
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-2 text-center">
-                  <div className="p-2.5 rounded-2xl bg-[#1A1A1A] border border-amber-500/30">
-                    <div className="text-[10px] text-slate-400 font-bold uppercase">Balance</div>
-                    <div className="text-base font-black text-amber-400">{wallet.balance.toLocaleString()}</div>
+                  <div className="p-2.5 rounded-2xl bg-[#F8FAFC] border border-blue-200">
+                    <div className="text-[10px] text-slate-500 font-bold uppercase">Balance</div>
+                    <div className="text-base font-black text-[#1D4ED8]">{wallet.balance.toLocaleString()}</div>
                   </div>
-                  <div className="p-2.5 rounded-2xl bg-[#1A1A1A] border border-cyan-500/30">
-                    <div className="text-[10px] text-slate-400 font-bold uppercase">Lifetime</div>
-                    <div className="text-base font-black text-cyan-400">{wallet.totalEarned.toLocaleString()}</div>
+                  <div className="p-2.5 rounded-2xl bg-[#F8FAFC] border border-blue-200">
+                    <div className="text-[10px] text-slate-500 font-bold uppercase">Lifetime</div>
+                    <div className="text-base font-black text-[#1D4ED8]">{wallet.totalEarned.toLocaleString()}</div>
                   </div>
-                  <div className="p-2.5 rounded-2xl bg-[#1A1A1A] border border-emerald-500/30">
-                    <div className="text-[10px] text-slate-400 font-bold uppercase">Spent</div>
-                    <div className="text-base font-black text-emerald-400">{wallet.totalSpent.toLocaleString()}</div>
+                  <div className="p-2.5 rounded-2xl bg-[#F8FAFC] border border-emerald-200">
+                    <div className="text-[10px] text-slate-500 font-bold uppercase">Spent</div>
+                    <div className="text-base font-black text-emerald-700">{wallet.totalSpent.toLocaleString()}</div>
                   </div>
                 </div>
 
                 {/* Daily Earning Cap Progress */}
-                <div className="p-3 rounded-2xl bg-[#0A0A0A] border border-neutral-800 space-y-1.5">
+                <div className="p-3 rounded-2xl bg-[#F8FAFC] border border-slate-200 space-y-1.5">
                   <div className="flex items-center justify-between text-[11px] font-bold">
-                    <span className="text-slate-300">Daily Earning Cap</span>
-                    <span className="text-amber-300">
+                    <span className="text-slate-600">Daily Earning Cap</span>
+                    <span className="text-[#1D4ED8]">
                       {wallet.todayEarned} / {wallet.dailyCap} Coins
                     </span>
                   </div>
-                  <div className="w-full h-2 bg-neutral-800 rounded-full overflow-hidden">
+                  <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                     <div
-                      className="h-full bg-gradient-to-r from-amber-500 to-yellow-400 rounded-full transition-all"
+                      className="h-full bg-gradient-to-r from-[#2563EB] to-[#1D4ED8] rounded-full transition-all"
                       style={{
                         width: `${Math.min(100, Math.round((wallet.todayEarned / Math.max(1, wallet.dailyCap)) * 100))}%`,
                       }}
@@ -991,29 +991,29 @@ export default function KingShopRewardsSection({
                 {/* Verified Orders History */}
                 {wallet.orders && wallet.orders.length > 0 && (
                   <div className="space-y-1.5">
-                    <h4 className="text-xs font-black text-white uppercase tracking-wider flex items-center gap-1.5">
-                      <ShoppingBag className="w-3.5 h-3.5 text-cyan-400" />
+                    <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                      <ShoppingBag className="w-3.5 h-3.5 text-[#1D4ED8]" />
                       My Verified Orders
                     </h4>
                     <div className="space-y-1 max-h-36 overflow-y-auto pr-1">
                       {wallet.orders.map((o) => (
                         <div
                           key={o.orderRef}
-                          className="p-2 rounded-xl bg-[#141414] border border-neutral-800 flex items-center justify-between text-[11px]"
+                          className="p-2 rounded-xl bg-[#F8FAFC] border border-slate-200 flex items-center justify-between text-[11px]"
                         >
                           <div>
-                            <div className="font-mono font-bold text-white">{o.orderRef}</div>
-                            <div className="text-[10px] text-slate-400">
+                            <div className="font-mono font-bold text-slate-900">{o.orderRef}</div>
+                            <div className="text-[10px] text-slate-500">
                               Rs. {o.finalTotal.toLocaleString()} • {o.verificationMethod}
                             </div>
                           </div>
                           <span
                             className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
                               o.status === 'confirmed'
-                                ? 'bg-emerald-500/20 text-emerald-300'
+                                ? 'bg-emerald-50 text-emerald-700'
                                 : o.status === 'refunded'
-                                ? 'bg-blue-500/20 text-blue-300'
-                                : 'bg-amber-500/20 text-amber-300'
+                                ? 'bg-blue-500/20 text-[#1D4ED8]'
+                                : 'bg-[#EFF6FF] text-[#1D4ED8]'
                             }`}
                           >
                             {o.paymentStatus}
@@ -1026,7 +1026,7 @@ export default function KingShopRewardsSection({
 
                 {/* Ledger Transactions */}
                 <div className="space-y-1.5">
-                  <h4 className="text-xs font-black text-slate-300 uppercase tracking-wider">Transaction Ledger</h4>
+                  <h4 className="text-xs font-black text-slate-600 uppercase tracking-wider">Transaction Ledger</h4>
                   {wallet.transactions.length === 0 ? (
                     <p className="text-xs text-slate-500 text-center py-4">No transactions recorded yet.</p>
                   ) : (
@@ -1034,17 +1034,17 @@ export default function KingShopRewardsSection({
                       {wallet.transactions.map((tx) => (
                         <div
                           key={tx.id}
-                          className="p-2 rounded-xl bg-[#1A1A1A] border border-neutral-800 flex items-center justify-between gap-2 text-xs"
+                          className="p-2 rounded-xl bg-[#F8FAFC] border border-slate-200 flex items-center justify-between gap-2 text-xs"
                         >
                           <div className="min-w-0">
-                            <div className="text-[11px] font-bold text-white truncate">{tx.title}</div>
+                            <div className="text-[11px] font-bold text-slate-900 truncate">{tx.title}</div>
                             <div className="text-[10px] text-slate-500">
                               {new Date(tx.createdAt).toLocaleDateString()} • {tx.type.replace('_', ' ')}
                             </div>
                           </div>
                           <span
                             className={`text-xs font-black shrink-0 ${
-                              tx.coins >= 0 ? 'text-amber-400' : 'text-rose-400'
+                              tx.coins >= 0 ? 'text-[#1D4ED8]' : 'text-rose-600'
                             }`}
                           >
                             {tx.coins >= 0 ? `+${tx.coins}` : tx.coins}
@@ -1060,28 +1060,28 @@ export default function KingShopRewardsSection({
             {/* 2. DAILY STREAK MODAL */}
             {activeModal === 'streak' && wallet && (
               <div className="space-y-4">
-                <div className="p-3 rounded-2xl bg-gradient-to-br from-amber-500/10 via-orange-500/10 to-transparent border border-amber-500/30 flex items-center justify-between">
+                <div className="p-3 rounded-2xl bg-gradient-to-br from-[#EFF6FF] via-blue-50/50 to-white border border-blue-200 flex items-center justify-between">
                   <div>
-                    <div className="text-xs text-slate-400 uppercase font-bold">Current Streak</div>
-                    <div className="text-2xl font-black text-amber-300 flex items-center gap-1.5">
-                      <Flame className="w-5 h-5 text-orange-400 fill-orange-400" />
+                    <div className="text-xs text-slate-500 uppercase font-bold">Current Streak</div>
+                    <div className="text-2xl font-black text-[#1D4ED8] flex items-center gap-1.5">
+                      <Flame className="w-5 h-5 text-[#1D4ED8] fill-orange-400" />
                       {currentStreak} Days
                     </div>
-                    <div className="text-[10px] text-slate-400">Best Record: {wallet.bestStreak} Days</div>
+                    <div className="text-[10px] text-slate-500">Best Record: {wallet.bestStreak} Days</div>
                   </div>
                   {wallet.has7DayBadge && (
-                    <div className="text-center p-2 rounded-xl bg-amber-500/20 border border-amber-400/40">
-                      <Crown className="w-6 h-6 text-amber-300 mx-auto" />
-                      <div className="text-[9px] font-black text-amber-300 uppercase mt-0.5">7d Badge</div>
+                    <div className="text-center p-2 rounded-xl bg-[#EFF6FF] border border-blue-200">
+                      <Crown className="w-6 h-6 text-[#1D4ED8] mx-auto" />
+                      <div className="text-[9px] font-black text-[#1D4ED8] uppercase mt-0.5">7d Badge</div>
                     </div>
                   )}
                 </div>
 
                 {/* 7-Day Progressive Calendar */}
                 <div className="space-y-1.5">
-                  <div className="flex justify-between text-xs font-bold text-slate-300">
+                  <div className="flex justify-between text-xs font-bold text-slate-600">
                     <span>7-Day Cycle Schedule</span>
-                    <span className="text-amber-400 font-mono">Cycle Day {currentCycleDay}/7</span>
+                    <span className="text-[#1D4ED8] font-mono">Cycle Day {currentCycleDay}/7</span>
                   </div>
                   <div className="grid grid-cols-7 gap-1">
                     {streakDays.map((coins, idx) => {
@@ -1093,28 +1093,28 @@ export default function KingShopRewardsSection({
                           key={`day-${dayNum}`}
                           className={`p-1.5 rounded-xl text-center border transition ${
                             isToday
-                              ? 'bg-amber-500/20 border-amber-400 text-amber-300 font-black shadow-lg shadow-amber-500/20 scale-105'
+                              ? 'bg-[#EFF6FF] border-[#1D4ED8] text-[#1D4ED8] font-black shadow-lg shadow-blue-700/15 scale-105'
                               : isPast
-                              ? 'bg-neutral-900 border-neutral-800 text-slate-500'
-                              : 'bg-[#141414] border-neutral-800 text-slate-400'
+                              ? 'bg-slate-100 border-slate-200 text-slate-500'
+                              : 'bg-[#F8FAFC] border-slate-200 text-slate-500'
                           }`}
                         >
                           <div className="text-[9px] uppercase font-bold">D{dayNum}</div>
                           <div className="text-xs font-black mt-0.5">+{coins}</div>
-                          {dayNum === 7 && <Crown className="w-2.5 h-2.5 text-amber-400 mx-auto mt-0.5" />}
+                          {dayNum === 7 && <Crown className="w-2.5 h-2.5 text-[#1D4ED8] mx-auto mt-0.5" />}
                         </div>
                       );
                     })}
                   </div>
                 </div>
 
-                <div className="p-2.5 rounded-xl bg-[#0A0A0A] border border-neutral-800 text-[10px] text-slate-400 space-y-1">
+                <div className="p-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 text-[10px] text-slate-500 space-y-1">
                   <div>
-                    Server Timezone: <strong className="text-white">{wallet.timezone}</strong> (Rollover 00:00)
+                    Server Timezone: <strong className="text-slate-900">{wallet.timezone}</strong> (Rollover 00:00)
                   </div>
                   <div>
                     Policy:{' '}
-                    <span className="text-slate-300">
+                    <span className="text-slate-600">
                       {wallet.config.streakConfig.graceDays > 0 ? '1 Grace Day Active' : 'Strict Consecutive Days'}
                     </span>
                   </div>
@@ -1126,15 +1126,15 @@ export default function KingShopRewardsSection({
                   disabled={isCheckedInToday || busyAction === 'checkin' || rewardsPaused}
                   className={`w-full py-3 rounded-2xl font-black text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition cursor-pointer shadow-lg ${
                     isCheckedInToday || rewardsPaused
-                      ? 'bg-neutral-800 text-slate-400 border border-neutral-700 cursor-not-allowed'
-                      : 'bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 hover:brightness-110 active:scale-95 shadow-amber-500/30'
+                      ? 'bg-slate-100 text-slate-500 border border-slate-300 cursor-not-allowed'
+                      : 'bg-[#1D4ED8] text-white hover:brightness-110 active:scale-95 shadow-blue-700/20'
                   }`}
                 >
                   {busyAction === 'checkin' ? (
                     <Loader2 className="w-4 h-4 animate-spin" />
                   ) : isCheckedInToday ? (
                     <>
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                      <CheckCircle2 className="w-4 h-4 text-emerald-700" />
                       <span>Claimed Today (Come back at midnight)</span>
                     </>
                   ) : (
@@ -1150,7 +1150,7 @@ export default function KingShopRewardsSection({
             {/* 3. KING ARCADE (5 Interactive Games Hub) */}
             {activeModal === 'arcade' && wallet && (
               <div className="space-y-3">
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-slate-600">
                   {rewardsPaused
                     ? 'KING Arcade is currently paused by Super Admin.'
                     : 'Five free daily mini-games with server-authoritative payouts.'}
@@ -1162,22 +1162,22 @@ export default function KingShopRewardsSection({
                     type="button"
                     disabled={!spinEnabled}
                     onClick={() => void handleOpenModal('spin')}
-                    className={`w-full p-2.5 rounded-2xl bg-[#1A1A1A] border border-amber-500/30 flex items-center justify-between text-left transition ${
-                      spinEnabled ? 'hover:bg-[#222] cursor-pointer' : 'opacity-50 cursor-not-allowed'
+                    className={`w-full p-2.5 rounded-2xl bg-[#F8FAFC] border border-blue-200 flex items-center justify-between text-left transition ${
+                      spinEnabled ? 'hover:bg-[#EFF6FF] cursor-pointer' : 'opacity-50 cursor-not-allowed'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-400 flex items-center justify-center text-lg">
+                      <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] text-[#1D4ED8] flex items-center justify-center text-lg">
                         🎡
                       </div>
                       <div>
-                        <div className="text-xs font-black text-white">Lucky Spin Wheel</div>
-                        <div className="text-[10px] text-amber-300">
+                        <div className="text-xs font-black text-slate-900">Lucky Spin Wheel</div>
+                        <div className="text-[10px] text-[#1D4ED8]">
                           {Math.max(0, spinMax - spinPlays)}/{spinMax} plays left today
                         </div>
                       </div>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-amber-400" />
+                    <ChevronRight className="w-4 h-4 text-[#1D4ED8]" />
                   </button>
 
                   {/* Game 2: KING Quiz */}
@@ -1185,22 +1185,22 @@ export default function KingShopRewardsSection({
                     type="button"
                     disabled={!quizEnabled}
                     onClick={() => void handleOpenModal('quiz')}
-                    className={`w-full p-2.5 rounded-2xl bg-[#1A1A1A] border border-cyan-500/30 flex items-center justify-between text-left transition ${
-                      quizEnabled ? 'hover:bg-[#222] cursor-pointer' : 'opacity-50 cursor-not-allowed'
+                    className={`w-full p-2.5 rounded-2xl bg-[#F8FAFC] border border-blue-200 flex items-center justify-between text-left transition ${
+                      quizEnabled ? 'hover:bg-[#EFF6FF] cursor-pointer' : 'opacity-50 cursor-not-allowed'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-cyan-500/20 text-cyan-400 flex items-center justify-center text-lg">
+                      <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] text-[#1D4ED8] flex items-center justify-center text-lg">
                         🧠
                       </div>
                       <div>
-                        <div className="text-xs font-black text-white">KING Trivia Quiz</div>
-                        <div className="text-[10px] text-cyan-300">
+                        <div className="text-xs font-black text-slate-900">KING Trivia Quiz</div>
+                        <div className="text-[10px] text-blue-700">
                           +{wallet.config.games.quiz.rewardCoins} Coins • {Math.max(0, quizMax - quizPlays)}/{quizMax} plays left
                         </div>
                       </div>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-cyan-400" />
+                    <ChevronRight className="w-4 h-4 text-[#1D4ED8]" />
                   </button>
 
                   {/* Game 3: 3x3 Puzzle */}
@@ -1208,22 +1208,22 @@ export default function KingShopRewardsSection({
                     type="button"
                     disabled={!puzzleEnabled}
                     onClick={() => void handleOpenModal('puzzle')}
-                    className={`w-full p-2.5 rounded-2xl bg-[#1A1A1A] border border-emerald-500/30 flex items-center justify-between text-left transition ${
-                      puzzleEnabled ? 'hover:bg-[#222] cursor-pointer' : 'opacity-50 cursor-not-allowed'
+                    className={`w-full p-2.5 rounded-2xl bg-[#F8FAFC] border border-emerald-200 flex items-center justify-between text-left transition ${
+                      puzzleEnabled ? 'hover:bg-[#EFF6FF] cursor-pointer' : 'opacity-50 cursor-not-allowed'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center text-lg">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center text-lg">
                         🧩
                       </div>
                       <div>
-                        <div className="text-xs font-black text-white">KING 3x3 Puzzle</div>
-                        <div className="text-[10px] text-emerald-300">
+                        <div className="text-xs font-black text-slate-900">KING 3x3 Puzzle</div>
+                        <div className="text-[10px] text-emerald-700">
                           +{wallet.config.games.puzzle.rewardCoins} Coins • {Math.max(0, puzzleMax - puzzlePlays)}/{puzzleMax} plays left
                         </div>
                       </div>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-emerald-400" />
+                    <ChevronRight className="w-4 h-4 text-emerald-700" />
                   </button>
 
                   {/* Game 4: Scratch & Win */}
@@ -1231,22 +1231,22 @@ export default function KingShopRewardsSection({
                     type="button"
                     disabled={!scratchEnabled}
                     onClick={() => void handleOpenModal('scratch')}
-                    className={`w-full p-2.5 rounded-2xl bg-[#1A1A1A] border border-yellow-500/30 flex items-center justify-between text-left transition ${
-                      scratchEnabled ? 'hover:bg-[#222] cursor-pointer' : 'opacity-50 cursor-not-allowed'
+                    className={`w-full p-2.5 rounded-2xl bg-[#F8FAFC] border border-blue-200 flex items-center justify-between text-left transition ${
+                      scratchEnabled ? 'hover:bg-[#EFF6FF] cursor-pointer' : 'opacity-50 cursor-not-allowed'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-yellow-500/20 text-yellow-400 flex items-center justify-center text-lg">
+                      <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] text-[#1D4ED8] flex items-center justify-center text-lg">
                         🎟️
                       </div>
                       <div>
-                        <div className="text-xs font-black text-white">Scratch &amp; Win Card</div>
-                        <div className="text-[10px] text-yellow-300">
+                        <div className="text-xs font-black text-slate-900">Scratch &amp; Win Card</div>
+                        <div className="text-[10px] text-[#1D4ED8]">
                           10–50 Coins • {Math.max(0, scratchMax - scratchPlays)}/{scratchMax} card left today
                         </div>
                       </div>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-yellow-400" />
+                    <ChevronRight className="w-4 h-4 text-[#1D4ED8]" />
                   </button>
 
                   {/* Game 5: Memory Match */}
@@ -1254,22 +1254,22 @@ export default function KingShopRewardsSection({
                     type="button"
                     disabled={!memoryEnabled}
                     onClick={() => void handleOpenModal('memory')}
-                    className={`w-full p-2.5 rounded-2xl bg-[#1A1A1A] border border-purple-500/30 flex items-center justify-between text-left transition ${
-                      memoryEnabled ? 'hover:bg-[#222] cursor-pointer' : 'opacity-50 cursor-not-allowed'
+                    className={`w-full p-2.5 rounded-2xl bg-[#F8FAFC] border border-blue-200 flex items-center justify-between text-left transition ${
+                      memoryEnabled ? 'hover:bg-[#EFF6FF] cursor-pointer' : 'opacity-50 cursor-not-allowed'
                     }`}
                   >
                     <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-purple-500/20 text-purple-400 flex items-center justify-center text-lg">
+                      <div className="w-9 h-9 rounded-xl bg-[#EFF6FF] text-[#1D4ED8] flex items-center justify-center text-lg">
                         🃏
                       </div>
                       <div>
-                        <div className="text-xs font-black text-white">Memory Match (12 Cards)</div>
-                        <div className="text-[10px] text-purple-300">
+                        <div className="text-xs font-black text-slate-900">Memory Match (12 Cards)</div>
+                        <div className="text-[10px] text-[#1D4ED8]">
                           +{wallet.config.games.memory.rewardCoins} Coins • {Math.max(0, memoryMax - memoryPlays)}/{memoryMax} plays left
                         </div>
                       </div>
                     </div>
-                    <ChevronRight className="w-4 h-4 text-purple-400" />
+                    <ChevronRight className="w-4 h-4 text-[#1D4ED8]" />
                   </button>
                 </div>
               </div>
@@ -1279,31 +1279,31 @@ export default function KingShopRewardsSection({
             {activeModal === 'spin' && wallet && (
               <div className="text-center space-y-4 py-2">
                 <div className="relative w-36 h-36 mx-auto flex items-center justify-center">
-                  <div className="absolute -top-2 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[8px] border-r-[8px] border-t-[14px] border-l-transparent border-r-transparent border-t-amber-300 drop-shadow" />
+                  <div className="absolute -top-2 left-1/2 -translate-x-1/2 z-20 w-0 h-0 border-l-[8px] border-r-[8px] border-t-[14px] border-l-transparent border-r-transparent border-t-[#1D4ED8] drop-shadow" />
                   <div
-                    className="w-32 h-32 rounded-full border-4 border-amber-400 shadow-xl shadow-amber-500/30 transition-transform duration-[1600ms] ease-out flex items-center justify-center bg-[#060a14] relative overflow-hidden"
+                    className="w-32 h-32 rounded-full border-4 border-[#1D4ED8] shadow-xl shadow-blue-700/20 transition-transform duration-[1600ms] ease-out flex items-center justify-center bg-white relative overflow-hidden"
                     style={{
                       transform: `rotate(${wheelRotation}deg)`,
                       background:
                         'conic-gradient(#d97706 0deg 60deg, #0e7490 60deg 120deg, #b45309 120deg 180deg, #047857 180deg 240deg, #92400e 240deg 300deg, #1d4ed8 300deg 360deg)',
                     }}
                   >
-                    <div className="w-10 h-10 rounded-full bg-[#0A0A0A] border-2 border-amber-400 flex items-center justify-center text-base">
+                    <div className="w-10 h-10 rounded-full bg-[#F8FAFC] border-2 border-[#1D4ED8] flex items-center justify-center text-base">
                       👑
                     </div>
                   </div>
                 </div>
 
                 <div>
-                  <h4 className="text-sm font-black text-white">Spin &amp; Win KING Coins!</h4>
-                  <p className="text-xs text-slate-400 mt-1">
+                  <h4 className="text-sm font-black text-slate-900">Spin &amp; Win KING Coins!</h4>
+                  <p className="text-xs text-slate-500 mt-1">
                     Rewards: {spinSegments.join(' / ')} Coins •{' '}
-                    <span className="text-amber-300 font-bold">{Math.max(0, spinMax - spinPlays)} spins left today</span>
+                    <span className="text-[#1D4ED8] font-bold">{Math.max(0, spinMax - spinPlays)} spins left today</span>
                   </p>
                 </div>
 
                 {spinResult !== null && (
-                  <div className="p-3 rounded-2xl bg-amber-500/20 border border-amber-500/50 text-amber-300 text-sm font-black">
+                  <div className="p-3 rounded-2xl bg-[#EFF6FF] border border-blue-300 text-[#1D4ED8] text-sm font-black">
                     You won +{spinResult} KING Coins!
                   </div>
                 )}
@@ -1312,7 +1312,7 @@ export default function KingShopRewardsSection({
                   type="button"
                   onClick={() => void handleSpinWheel()}
                   disabled={isSpinning || spinPlays >= spinMax}
-                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 disabled:opacity-50 text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg shadow-amber-500/30 transition active:scale-95 cursor-pointer"
+                  className="w-full py-3.5 rounded-2xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:opacity-50 text-white font-black text-sm uppercase tracking-wider shadow-lg shadow-blue-700/20 transition active:scale-95 cursor-pointer"
                 >
                   {spinPlays >= spinMax
                     ? 'Daily Limit Reached'
@@ -1323,7 +1323,7 @@ export default function KingShopRewardsSection({
                 <button
                   type="button"
                   onClick={() => setActiveModal('arcade')}
-                  className="text-xs text-slate-400 hover:text-white font-bold cursor-pointer"
+                  className="text-xs text-slate-500 hover:text-slate-900 font-bold cursor-pointer"
                 >
                   ← Back to Arcade Hub
                 </button>
@@ -1333,33 +1333,33 @@ export default function KingShopRewardsSection({
             {/* QUIZ MODAL */}
             {activeModal === 'quiz' && wallet && (
               <div className="space-y-4">
-                <div className="flex items-center justify-between text-[10px] text-cyan-400 font-bold uppercase tracking-wider">
+                <div className="flex items-center justify-between text-[10px] text-[#1D4ED8] font-bold uppercase tracking-wider">
                   <span>Reward: +{wallet.config.games.quiz.rewardCoins} Coins</span>
                   <span>{Math.max(0, quizMax - quizPlays)} plays left today</span>
                 </div>
 
                 {quizLoading ? (
                   <div className="py-8 text-center">
-                    <Loader2 className="w-6 h-6 animate-spin text-cyan-400 mx-auto" />
+                    <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8] mx-auto" />
                   </div>
                 ) : quizChallenge ? (
                   <>
-                    <div className="p-3 rounded-2xl bg-cyan-500/10 border border-cyan-500/30">
-                      <h4 className="text-sm font-black text-white">{quizChallenge.question}</h4>
+                    <div className="p-3 rounded-2xl bg-[#EFF6FF] border border-blue-200">
+                      <h4 className="text-sm font-black text-slate-900">{quizChallenge.question}</h4>
                     </div>
 
                     <div className="space-y-2">
                       {quizChallenge.options.map((opt, idx) => {
                         const isPicked = quizSelected === idx;
                         const isRight = quizCorrectIndex === idx;
-                        let cls = 'bg-[#1A1A1A] hover:bg-[#222] border-neutral-800 text-white';
+                        let cls = 'bg-[#F8FAFC] hover:bg-[#EFF6FF] border-slate-200 text-slate-900';
                         if (quizSelected !== null) {
                           if (isRight) {
-                            cls = 'bg-emerald-500/20 border-emerald-500 text-white';
+                            cls = 'bg-emerald-50 border-emerald-500 text-slate-900';
                           } else if (isPicked && !quizWon) {
-                            cls = 'bg-rose-500/20 border-rose-500 text-rose-200';
+                            cls = 'bg-rose-50 border-rose-500 text-rose-700';
                           } else {
-                            cls = 'bg-neutral-900 border-neutral-800 text-slate-500';
+                            cls = 'bg-slate-100 border-slate-200 text-slate-500';
                           }
                         }
 
@@ -1382,7 +1382,7 @@ export default function KingShopRewardsSection({
                         <div
                           className={`p-3 rounded-2xl text-xs font-bold text-center ${
                             quizWon
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                               : 'bg-red-500/20 text-red-300 border border-red-500/40'
                           }`}
                         >
@@ -1394,7 +1394,7 @@ export default function KingShopRewardsSection({
                           <button
                             type="button"
                             onClick={() => void loadNewQuizQuestion()}
-                            className="w-full py-2.5 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500 hover:text-slate-950 font-black text-xs cursor-pointer transition"
+                            className="w-full py-2.5 rounded-xl bg-[#EFF6FF] border border-blue-200 text-blue-700 hover:bg-[#1D4ED8] hover:text-white font-black text-xs cursor-pointer transition"
                           >
                             Next Question
                           </button>
@@ -1403,15 +1403,15 @@ export default function KingShopRewardsSection({
                     )}
                   </>
                 ) : (
-                  <div className="p-5 text-center bg-[#1A1A1A] rounded-2xl border border-rose-500/30 space-y-2">
-                    <p className="text-xs font-bold text-rose-300">Daily limit reached or question unavailable.</p>
+                  <div className="p-5 text-center bg-[#F8FAFC] rounded-2xl border border-rose-500/30 space-y-2">
+                    <p className="text-xs font-bold text-rose-700">Daily limit reached or question unavailable.</p>
                   </div>
                 )}
 
                 <button
                   type="button"
                   onClick={() => setActiveModal('arcade')}
-                  className="w-full text-center text-xs text-slate-400 hover:text-white font-bold cursor-pointer pt-1"
+                  className="w-full text-center text-xs text-slate-500 hover:text-slate-900 font-bold cursor-pointer pt-1"
                 >
                   ← Back to Arcade Hub
                 </button>
@@ -1421,18 +1421,18 @@ export default function KingShopRewardsSection({
             {/* PUZZLE MODAL */}
             {activeModal === 'puzzle' && wallet && (
               <div className="space-y-4 text-center">
-                <div className="flex items-center justify-between text-[10px] text-emerald-400 font-bold uppercase tracking-wider">
+                <div className="flex items-center justify-between text-[10px] text-emerald-700 font-bold uppercase tracking-wider">
                   <span>Reward: +{wallet.config.games.puzzle.rewardCoins} Coins</span>
                   <span>Moves: {puzzleMoves.length} • {Math.max(0, puzzleMax - puzzlePlays)} left</span>
                 </div>
-                <p className="text-xs text-slate-300">Slide tiles in numerical order (1 to 8) to solve!</p>
+                <p className="text-xs text-slate-600">Slide tiles in numerical order (1 to 8) to solve!</p>
 
                 {puzzleLoading ? (
                   <div className="h-44 flex items-center justify-center">
-                    <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
+                    <Loader2 className="w-6 h-6 animate-spin text-emerald-700" />
                   </div>
                 ) : (
-                  <div className="grid grid-cols-3 gap-2 w-44 h-44 mx-auto bg-black p-2 rounded-2xl border-2 border-emerald-500/50">
+                  <div className="grid grid-cols-3 gap-2 w-44 h-44 mx-auto bg-slate-100 p-2 rounded-2xl border border-slate-200">
                     {puzzleTiles.map((tile, idx) => (
                       <button
                         key={`puz-tile-${idx}`}
@@ -1451,7 +1451,7 @@ export default function KingShopRewardsSection({
                 )}
 
                 {puzzleCompleted && (
-                  <div className="p-2.5 rounded-2xl bg-emerald-500/20 border border-emerald-500/50 text-emerald-300 text-xs font-black">
+                  <div className="p-2.5 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-700 text-xs font-black">
                     Puzzle Solved in {puzzleMoves.length} moves!
                   </div>
                 )}
@@ -1460,7 +1460,7 @@ export default function KingShopRewardsSection({
                   <button
                     type="button"
                     onClick={() => void startNewPuzzle()}
-                    className="flex-1 py-2 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+                    className="flex-1 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
                   >
                     Reset Board
                   </button>
@@ -1478,17 +1478,17 @@ export default function KingShopRewardsSection({
             {/* SCRATCH & WIN MODAL */}
             {activeModal === 'scratch' && wallet && (
               <div className="space-y-4 text-center">
-                <div className="flex items-center justify-between text-[10px] text-yellow-400 font-bold uppercase tracking-wider">
+                <div className="flex items-center justify-between text-[10px] text-[#1D4ED8] font-bold uppercase tracking-wider">
                   <span>Scratch 3+ tiles to reveal prize</span>
                   <span>{Math.max(0, scratchMax - scratchPlays)} card left</span>
                 </div>
 
                 {scratchLoading ? (
                   <div className="h-44 flex items-center justify-center">
-                    <Loader2 className="w-6 h-6 animate-spin text-yellow-400" />
+                    <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8]" />
                   </div>
                 ) : (
-                  <div className="grid grid-cols-3 gap-2 w-48 h-48 mx-auto bg-[#0a0a0a] p-2 rounded-2xl border-2 border-yellow-500/50">
+                  <div className="grid grid-cols-3 gap-2 w-48 h-48 mx-auto bg-[#F8FAFC] p-2 rounded-2xl border-2 border-yellow-500/50">
                     {Array.from({ length: 9 }, (_, idx) => {
                       const isScratched = scratchedCells.includes(idx);
                       const symbol = scratchRevealedSymbols[idx];
@@ -1499,8 +1499,8 @@ export default function KingShopRewardsSection({
                           onClick={() => handleScratchCell(idx)}
                           className={`rounded-xl font-black text-xs flex items-center justify-center transition border ${
                             isScratched
-                              ? 'bg-amber-500/20 border-amber-400/60 text-amber-300'
-                              : 'bg-gradient-to-br from-neutral-800 to-neutral-700 border-neutral-600 text-slate-400 hover:border-amber-400 cursor-pointer'
+                              ? 'bg-[#EFF6FF] border-blue-400 text-[#1D4ED8]'
+                              : 'bg-gradient-to-br from-blue-50 to-slate-100 border-blue-200 text-slate-500 hover:border-[#1D4ED8] cursor-pointer'
                           }`}
                         >
                           {symbol ? symbol.replace(/_/g, ' ') : isScratched ? '✨' : '?'}
@@ -1511,7 +1511,7 @@ export default function KingShopRewardsSection({
                 )}
 
                 {scratchWonCoins !== null ? (
-                  <div className="p-3 rounded-2xl bg-yellow-500/20 border border-yellow-400 text-yellow-300 text-xs font-black">
+                  <div className="p-3 rounded-2xl bg-[#EFF6FF] border border-blue-200 text-[#1D4ED8] text-xs font-black">
                     Congratulations! +{scratchWonCoins} KING Coins Credited!
                   </div>
                 ) : (
@@ -1521,8 +1521,8 @@ export default function KingShopRewardsSection({
                     disabled={scratchedCells.length < 3 || busyAction === 'scratch_claim'}
                     className={`w-full py-3 rounded-2xl font-black text-xs uppercase tracking-wider shadow-lg transition ${
                       scratchedCells.length >= 3
-                        ? 'bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 hover:brightness-110 cursor-pointer active:scale-95'
-                        : 'bg-neutral-800 text-slate-500 cursor-not-allowed'
+                        ? 'bg-[#1D4ED8] text-white hover:brightness-110 cursor-pointer active:scale-95'
+                        : 'bg-slate-100 text-slate-500 cursor-not-allowed'
                     }`}
                   >
                     {busyAction === 'scratch_claim'
@@ -1536,7 +1536,7 @@ export default function KingShopRewardsSection({
                 <button
                   type="button"
                   onClick={() => setActiveModal('arcade')}
-                  className="w-full text-center text-xs text-slate-400 hover:text-white font-bold cursor-pointer"
+                  className="w-full text-center text-xs text-slate-500 hover:text-slate-900 font-bold cursor-pointer"
                 >
                   ← Back to Arcade Hub
                 </button>
@@ -1546,17 +1546,17 @@ export default function KingShopRewardsSection({
             {/* MEMORY MATCH MODAL */}
             {activeModal === 'memory' && wallet && (
               <div className="space-y-4 text-center">
-                <div className="flex items-center justify-between text-[10px] text-purple-400 font-bold uppercase tracking-wider">
+                <div className="flex items-center justify-between text-[10px] text-[#1D4ED8] font-bold uppercase tracking-wider">
                   <span>Match all 6 pairs (12 cards)</span>
                   <span>Moves: {memoryMoves} • {Math.max(0, memoryMax - memoryPlays)} left</span>
                 </div>
 
                 {memoryLoading && Object.keys(memoryCardsMap).length === 0 ? (
                   <div className="h-48 flex items-center justify-center">
-                    <Loader2 className="w-6 h-6 animate-spin text-purple-400" />
+                    <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8]" />
                   </div>
                 ) : (
-                  <div className="grid grid-cols-4 gap-2 w-full max-w-[280px] mx-auto bg-[#0a0a0a] p-2 rounded-2xl border-2 border-purple-500/50">
+                  <div className="grid grid-cols-4 gap-2 w-full max-w-[280px] mx-auto bg-[#F8FAFC] p-2 rounded-2xl border-2 border-purple-500/50">
                     {Array.from({ length: 12 }, (_, idx) => {
                       const isFlipped = memoryFlippedIndices.includes(idx);
                       const isMatched = memoryMatchedIndices.includes(idx);
@@ -1569,10 +1569,10 @@ export default function KingShopRewardsSection({
                           disabled={isMatched || isFlipped || memoryLoading}
                           className={`h-14 rounded-xl font-black text-[11px] flex items-center justify-center transition border ${
                             isMatched
-                              ? 'bg-purple-600/30 border-purple-400 text-purple-200'
+                              ? 'bg-blue-100 border-purple-400 text-[#1D4ED8]'
                               : isFlipped
-                              ? 'bg-purple-500/20 border-purple-400 text-white'
-                              : 'bg-gradient-to-br from-neutral-800 to-neutral-700 border-neutral-600 text-slate-400 hover:border-purple-400 cursor-pointer active:scale-95'
+                              ? 'bg-[#EFF6FF] border-purple-400 text-slate-900'
+                              : 'bg-gradient-to-br from-blue-50 to-slate-100 border-blue-200 text-slate-500 hover:border-purple-400 cursor-pointer active:scale-95'
                           }`}
                         >
                           {isMatched || isFlipped ? symbol || '👑' : '?'}
@@ -1583,7 +1583,7 @@ export default function KingShopRewardsSection({
                 )}
 
                 {memoryCompleted && (
-                  <div className="p-3 rounded-2xl bg-purple-500/20 border border-purple-400 text-purple-200 text-xs font-black">
+                  <div className="p-3 rounded-2xl bg-[#EFF6FF] border border-purple-400 text-[#1D4ED8] text-xs font-black">
                     Board Cleared in {memoryMoves} moves! +{wallet.config.games.memory.rewardCoins} Coins!
                   </div>
                 )}
@@ -1592,7 +1592,7 @@ export default function KingShopRewardsSection({
                   <button
                     type="button"
                     onClick={() => void startNewMemoryGame()}
-                    className="flex-1 py-2 rounded-xl bg-neutral-900 border border-neutral-800 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+                    className="flex-1 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
                   >
                     New Board
                   </button>
@@ -1610,12 +1610,12 @@ export default function KingShopRewardsSection({
             {/* 4. MISSIONS MODAL (Daily & Weekly Tabs) */}
             {activeModal === 'missions' && wallet && (
               <div className="space-y-3">
-                <div className="flex bg-[#0A0A0A] p-1 rounded-xl border border-neutral-800 gap-1">
+                <div className="flex bg-[#F8FAFC] p-1 rounded-xl border border-slate-200 gap-1">
                   <button
                     type="button"
                     onClick={() => setMissionTab('daily')}
                     className={`flex-1 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
-                      missionTab === 'daily' ? 'bg-cyan-500 text-slate-950 font-black' : 'text-slate-400 hover:text-white'
+                      missionTab === 'daily' ? 'bg-[#1D4ED8] text-white font-black' : 'text-slate-500 hover:text-slate-900'
                     }`}
                   >
                     Daily Missions
@@ -1624,7 +1624,7 @@ export default function KingShopRewardsSection({
                     type="button"
                     onClick={() => setMissionTab('weekly')}
                     className={`flex-1 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
-                      missionTab === 'weekly' ? 'bg-cyan-500 text-slate-950 font-black' : 'text-slate-400 hover:text-white'
+                      missionTab === 'weekly' ? 'bg-[#1D4ED8] text-white font-black' : 'text-slate-500 hover:text-slate-900'
                     }`}
                   >
                     Weekly Missions
@@ -1647,16 +1647,16 @@ export default function KingShopRewardsSection({
                       return (
                         <div
                           key={m.id}
-                          className="p-3 rounded-2xl bg-[#1A1A1A] border border-neutral-800 flex items-center justify-between gap-3"
+                          className="p-3 rounded-2xl bg-[#F8FAFC] border border-slate-200 flex items-center justify-between gap-3"
                         >
                           <div className="min-w-0">
-                            <div className="text-xs font-black text-white">{m.title}</div>
-                            <div className="text-[10px] text-slate-400">{m.desc}</div>
-                            <div className="text-[10px] font-bold text-amber-400 mt-1">+{m.coins} Coins</div>
+                            <div className="text-xs font-black text-slate-900">{m.title}</div>
+                            <div className="text-[10px] text-slate-500">{m.desc}</div>
+                            <div className="text-[10px] font-bold text-[#1D4ED8] mt-1">+{m.coins} Coins</div>
                           </div>
 
                           {isCompleted ? (
-                            <span className="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 font-bold text-[11px] flex items-center gap-1 shrink-0">
+                            <span className="px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 font-bold text-[11px] flex items-center gap-1 shrink-0">
                               <CheckCircle2 className="w-3.5 h-3.5" /> Claimed
                             </span>
                           ) : isVerified ? (
@@ -1664,7 +1664,7 @@ export default function KingShopRewardsSection({
                               type="button"
                               disabled={busyAction === `mission_${m.id}`}
                               onClick={() => void handleCompleteMission(m.id)}
-                              className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-black text-xs transition cursor-pointer shrink-0 shadow-md"
+                              className="px-3 py-1.5 rounded-xl bg-[#1D4ED8] text-white font-black text-xs transition cursor-pointer shrink-0 shadow-md"
                             >
                               {busyAction === `mission_${m.id}` ? '...' : 'Claim'}
                             </button>
@@ -1673,7 +1673,7 @@ export default function KingShopRewardsSection({
                               type="button"
                               disabled={busyAction === 'track_share'}
                               onClick={() => void handleTrackShareMission()}
-                              className="px-3 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 hover:bg-cyan-500 hover:text-slate-950 font-bold text-xs transition cursor-pointer shrink-0 flex items-center gap-1"
+                              className="px-3 py-1.5 rounded-xl bg-[#EFF6FF] border border-blue-200 text-blue-700 hover:bg-[#1D4ED8] hover:text-white font-bold text-xs transition cursor-pointer shrink-0 flex items-center gap-1"
                             >
                               <Share2 className="w-3 h-3" /> Share
                             </button>
@@ -1689,7 +1689,7 @@ export default function KingShopRewardsSection({
                                     : 'arcade'
                                 );
                               }}
-                              className="px-3 py-1.5 rounded-xl bg-neutral-800 border border-neutral-700 text-slate-300 hover:border-amber-400 font-bold text-xs transition cursor-pointer shrink-0"
+                              className="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-300 text-slate-600 hover:border-[#1D4ED8] font-bold text-xs transition cursor-pointer shrink-0"
                             >
                               Go Do It
                             </button>
@@ -1711,12 +1711,12 @@ export default function KingShopRewardsSection({
                     <div>
                       <div className="text-[10px] uppercase font-bold tracking-widest text-white/70">ROYAL VIP TIER</div>
                       <div className="text-xl font-black text-white flex items-center gap-1.5 mt-0.5">
-                        <Crown className="w-5 h-5 text-amber-300" />
+                        <Crown className="w-5 h-5 text-[#1D4ED8]" />
                         {vipProfile.tierLabel}
                       </div>
                     </div>
                     <div className="text-right">
-                      <div className="text-xs font-black text-white">+{vipProfile.multiplierPercent}% Bonus</div>
+                      <div className="text-xs font-black text-slate-900">+{vipProfile.multiplierPercent}% Bonus</div>
                       <div className="text-[10px] text-white/80">Coins on check-in &amp; games</div>
                     </div>
                   </div>
@@ -1724,11 +1724,11 @@ export default function KingShopRewardsSection({
                   {/* Progress to next tier */}
                   {vipProfile.nextTier && (
                     <div className="mt-3 pt-3 border-t border-white/20 space-y-1">
-                      <div className="flex justify-between text-[10px] font-bold text-white">
+                      <div className="flex justify-between text-[10px] font-bold text-slate-900">
                         <span>Next: {vipProfile.nextTierLabel}</span>
                         <span>Rs. {vipProfile.amountToNextTier.toLocaleString()} remaining</span>
                       </div>
-                      <div className="w-full h-2 bg-black/40 rounded-full overflow-hidden">
+                      <div className="w-full h-2 bg-white/20 rounded-full overflow-hidden">
                         <div
                           className="h-full bg-white rounded-full transition-all"
                           style={{
@@ -1744,23 +1744,23 @@ export default function KingShopRewardsSection({
                 </div>
 
                 {/* Transparent Notice */}
-                <div className="p-3 rounded-2xl bg-[#0A0A0A] border border-neutral-800 space-y-1 text-xs">
-                  <div className="flex items-center gap-1.5 font-bold text-slate-300">
-                    <Shield className="w-4 h-4 text-cyan-400 shrink-0" />
+                <div className="p-3 rounded-2xl bg-[#F8FAFC] border border-slate-200 space-y-1 text-xs">
+                  <div className="flex items-center gap-1.5 font-bold text-slate-600">
+                    <Shield className="w-4 h-4 text-[#1D4ED8] shrink-0" />
                     Verified Order Integrity
                   </div>
-                  <p className="text-[10px] text-slate-400">
+                  <p className="text-[10px] text-slate-500">
                     VIP Loyalty spend is counted strictly from orders manually verified as paid by Super Admin. Opening
                     WhatsApp or earning Coins does not increase VIP spend.
                   </p>
-                  <div className="text-[10px] text-amber-300 font-bold">
+                  <div className="text-[10px] text-[#1D4ED8] font-bold">
                     Lifetime Verified Spend: Rs. {vipProfile.verifiedSpendTotal.toLocaleString()} ({vipProfile.verifiedOrderCount} Orders)
                   </div>
                 </div>
 
                 {/* Tier Thresholds Overview */}
                 <div className="space-y-1.5">
-                  <h4 className="text-xs font-black text-slate-300 uppercase tracking-wider">All VIP Tiers</h4>
+                  <h4 className="text-xs font-black text-slate-600 uppercase tracking-wider">All VIP Tiers</h4>
                   <div className="space-y-1">
                     {vipTiersOrder.map((tId) => {
                       const cfg = vipTiers?.[tId];
@@ -1771,26 +1771,26 @@ export default function KingShopRewardsSection({
                           key={tId}
                           className={`p-2 rounded-xl border flex items-center justify-between text-xs ${
                             isCurrent
-                              ? 'bg-amber-500/15 border-amber-400 text-white font-bold'
-                              : 'bg-[#141414] border-neutral-800 text-slate-400'
+                              ? 'bg-[#EFF6FF] border-[#1D4ED8] text-slate-900 font-bold'
+                              : 'bg-[#F8FAFC] border-slate-200 text-slate-500'
                           }`}
                         >
                           <div className="flex items-center gap-2">
                             <Crown
                               className={`w-3.5 h-3.5 ${
                                 tId === 'diamond'
-                                  ? 'text-cyan-400'
+                                  ? 'text-[#1D4ED8]'
                                   : tId === 'platinum'
-                                  ? 'text-slate-300'
+                                  ? 'text-slate-600'
                                   : tId === 'gold'
-                                  ? 'text-amber-400'
+                                  ? 'text-[#1D4ED8]'
                                   : 'text-amber-700'
                               }`}
                             />
                             <span>{cfg.label}</span>
                           </div>
                           <div className="text-right">
-                            <span className="font-mono text-[11px] text-amber-300">
+                            <span className="font-mono text-[11px] text-[#1D4ED8]">
                               {cfg.minSpend > 0 ? `Rs. ${cfg.minSpend.toLocaleString()}` : 'Free Entry'}
                             </span>
                             <span className="text-[10px] text-slate-500 ml-1">+{cfg.multiplierPercent}%</span>
@@ -1806,7 +1806,7 @@ export default function KingShopRewardsSection({
             {/* 6. ACHIEVEMENTS MODAL */}
             {activeModal === 'achievements' && wallet && (
               <div className="space-y-3">
-                <p className="text-xs text-slate-300">
+                <p className="text-xs text-slate-600">
                   Unlock one-time royal achievements to claim lump-sum KING Coin rewards.
                 </p>
 
@@ -1816,29 +1816,29 @@ export default function KingShopRewardsSection({
                       key={ach.id}
                       className={`p-3 rounded-2xl border flex items-center justify-between gap-3 ${
                         ach.claimed
-                          ? 'bg-neutral-900/60 border-neutral-800 opacity-70'
+                          ? 'bg-slate-100 border-slate-200 opacity-70'
                           : ach.unlocked
-                          ? 'bg-amber-500/10 border-amber-500/50'
-                          : 'bg-[#1A1A1A] border-neutral-800'
+                          ? 'bg-[#EFF6FF] border-blue-300'
+                          : 'bg-[#F8FAFC] border-slate-200'
                       }`}
                     >
                       <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                        <div className="w-8 h-8 rounded-xl bg-neutral-800 border border-neutral-700 flex items-center justify-center shrink-0 mt-0.5">
+                        <div className="w-8 h-8 rounded-xl bg-slate-100 border border-slate-300 flex items-center justify-center shrink-0 mt-0.5">
                           {getAchievementIcon(ach.icon)}
                         </div>
                         <div className="min-w-0 flex-1">
-                          <div className="text-xs font-black text-white truncate">{ach.title}</div>
-                          <div className="text-[10px] text-slate-400 leading-tight">{ach.desc}</div>
+                          <div className="text-xs font-black text-slate-900 truncate">{ach.title}</div>
+                          <div className="text-[10px] text-slate-500 leading-tight">{ach.desc}</div>
                           <div className="flex items-center gap-2 mt-1">
-                            <div className="flex-1 h-1.5 bg-neutral-800 rounded-full overflow-hidden max-w-[120px]">
+                            <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden max-w-[120px]">
                               <div
-                                className="h-full bg-amber-400 rounded-full"
+                                className="h-full bg-[#1D4ED8] rounded-full"
                                 style={{
                                   width: `${Math.min(100, Math.round((ach.progress / Math.max(1, ach.target)) * 100))}%`,
                                 }}
                               />
                             </div>
-                            <span className="text-[9px] font-mono text-slate-400">
+                            <span className="text-[9px] font-mono text-slate-500">
                               {ach.progress}/{ach.target}
                             </span>
                           </div>
@@ -1846,15 +1846,15 @@ export default function KingShopRewardsSection({
                       </div>
 
                       <div className="shrink-0 text-right">
-                        <div className="text-xs font-black text-amber-400">+{ach.rewardCoins}</div>
+                        <div className="text-xs font-black text-[#1D4ED8]">+{ach.rewardCoins}</div>
                         {ach.claimed ? (
-                          <span className="text-[9px] font-bold text-emerald-400">Claimed</span>
+                          <span className="text-[9px] font-bold text-emerald-700">Claimed</span>
                         ) : ach.unlocked ? (
                           <button
                             type="button"
                             disabled={busyAction === `ach_${ach.id}`}
                             onClick={() => void handleClaimAchievement(ach.id)}
-                            className="mt-1 px-2.5 py-1 rounded-lg bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-950 font-black text-[10px] uppercase cursor-pointer"
+                            className="mt-1 px-2.5 py-1 rounded-lg bg-[#1D4ED8] text-white font-black text-[10px] uppercase cursor-pointer"
                           >
                             {busyAction === `ach_${ach.id}` ? '...' : 'Claim'}
                           </button>
@@ -1872,7 +1872,7 @@ export default function KingShopRewardsSection({
             {activeModal === 'leaderboard' && (
               <div className="space-y-3">
                 {/* 3 Tabs: Weekly, Daily, VIP */}
-                <div className="flex bg-[#0A0A0A] p-1 rounded-xl border border-neutral-800 gap-1">
+                <div className="flex bg-[#F8FAFC] p-1 rounded-xl border border-slate-200 gap-1">
                   {(['weekly', 'daily', 'vip'] as const).map((m) => (
                     <button
                       key={m}
@@ -1881,7 +1881,7 @@ export default function KingShopRewardsSection({
                       className={`flex-1 py-1.5 rounded-lg text-xs font-bold capitalize cursor-pointer transition ${
                         leaderboardMode === m
                           ? 'bg-purple-600 text-white font-black shadow'
-                          : 'text-slate-400 hover:text-white'
+                          : 'text-slate-500 hover:text-slate-900'
                       }`}
                     >
                       {m === 'vip' ? 'VIP Rankings' : `${m} Coins`}
@@ -1891,12 +1891,12 @@ export default function KingShopRewardsSection({
 
                 {/* Privacy Toggle Banner */}
                 {user && wallet && (
-                  <div className="p-2.5 rounded-xl bg-[#141414] border border-neutral-800 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-1.5 text-slate-300">
+                  <div className="p-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 flex items-center justify-between text-xs">
+                    <div className="flex items-center gap-1.5 text-slate-600">
                       {wallet.leaderboardOptOut ? (
-                        <EyeOff className="w-3.5 h-3.5 text-rose-400" />
+                        <EyeOff className="w-3.5 h-3.5 text-rose-600" />
                       ) : (
-                        <Eye className="w-3.5 h-3.5 text-emerald-400" />
+                        <Eye className="w-3.5 h-3.5 text-emerald-700" />
                       )}
                       <span>Leaderboard Visibility</span>
                     </div>
@@ -1906,8 +1906,8 @@ export default function KingShopRewardsSection({
                       onClick={() => void handleToggleLeaderboardPrivacy()}
                       className={`px-2 py-1 rounded-lg text-[10px] font-bold cursor-pointer transition ${
                         wallet.leaderboardOptOut
-                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/40'
-                          : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                          ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                          : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                       }`}
                     >
                       {wallet.leaderboardOptOut ? 'Hidden (Opt-Out)' : 'Visible (Public)'}
@@ -1917,24 +1917,24 @@ export default function KingShopRewardsSection({
 
                 {leaderboardLoading ? (
                   <div className="p-6 text-center">
-                    <Loader2 className="w-6 h-6 animate-spin text-purple-400 mx-auto" />
+                    <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8] mx-auto" />
                   </div>
                 ) : leaderboardError ? (
-                  <div className="p-5 text-center bg-rose-950/30 rounded-2xl border border-rose-500/40 space-y-2">
-                    <p className="text-xs font-bold text-rose-300">{leaderboardError}</p>
+                  <div className="p-5 text-center bg-rose-950/30 rounded-2xl border border-rose-200 space-y-2">
+                    <p className="text-xs font-bold text-rose-700">{leaderboardError}</p>
                     <button
                       type="button"
                       onClick={() => void loadLeaderboardForMode(leaderboardMode)}
-                      className="px-3 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-[11px] font-black cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[11px] font-black cursor-pointer"
                     >
                       Retry Leaderboard
                     </button>
                   </div>
                 ) : leaderboard.length === 0 ? (
-                  <div className="p-6 text-center bg-[#1A1A1A] rounded-2xl border border-neutral-800 space-y-1">
-                    <Trophy className="w-6 h-6 text-amber-400 mx-auto opacity-70" />
-                    <p className="text-xs font-bold text-white">No entries on this board yet</p>
-                    <p className="text-[10px] text-slate-400">Be the first to claim a spot!</p>
+                  <div className="p-6 text-center bg-[#F8FAFC] rounded-2xl border border-slate-200 space-y-1">
+                    <Trophy className="w-6 h-6 text-[#1D4ED8] mx-auto opacity-70" />
+                    <p className="text-xs font-bold text-slate-900">No entries on this board yet</p>
+                    <p className="text-[10px] text-slate-500">Be the first to claim a spot!</p>
                   </div>
                 ) : (
                   <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
@@ -1943,38 +1943,38 @@ export default function KingShopRewardsSection({
                         key={`${entry.rank}-${entry.nickname}`}
                         className={`p-2 rounded-xl border flex items-center justify-between gap-2 text-xs ${
                           entry.rank === 1
-                            ? 'bg-amber-500/10 border-amber-500/50'
+                            ? 'bg-[#EFF6FF] border-blue-300'
                             : entry.rank === 2
                             ? 'bg-slate-400/10 border-slate-400/40'
                             : entry.rank === 3
                             ? 'bg-orange-600/10 border-orange-500/40'
-                            : 'bg-[#1A1A1A] border-neutral-800'
+                            : 'bg-[#F8FAFC] border-slate-200'
                         }`}
                       >
                         <div className="flex items-center gap-2 min-w-0">
                           <span
                             className={`w-5 h-5 rounded flex items-center justify-center text-[10px] font-black shrink-0 ${
                               entry.rank === 1
-                                ? 'bg-amber-400 text-slate-950'
+                                ? 'bg-[#1D4ED8] text-white'
                                 : entry.rank === 2
-                                ? 'bg-slate-300 text-slate-950'
+                                ? 'bg-slate-300 text-slate-900'
                                 : entry.rank === 3
-                                ? 'bg-orange-400 text-slate-950'
-                                : 'bg-neutral-800 text-slate-300'
+                                ? 'bg-orange-400 text-slate-900'
+                                : 'bg-slate-100 text-slate-600'
                             }`}
                           >
                             {entry.rank}
                           </span>
-                          <span className="font-bold text-white truncate">{entry.nickname}</span>
+                          <span className="font-bold text-slate-900 truncate">{entry.nickname}</span>
                         </div>
 
                         <div className="text-right shrink-0">
                           {leaderboardMode === 'vip' ? (
-                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-400/40 uppercase">
+                            <span className="text-[10px] font-black px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] border border-blue-200 uppercase">
                               {entry.vipTierLabel || entry.vipTier} VIP
                             </span>
                           ) : (
-                            <span className="font-black text-amber-400">
+                            <span className="font-black text-[#1D4ED8]">
                               {(entry.coins || entry.weeklyCoins || entry.dailyCoins || 0).toLocaleString()} Coins
                             </span>
                           )}
@@ -1990,8 +1990,8 @@ export default function KingShopRewardsSection({
             {activeModal === 'redeem' && wallet && (
               <div className="space-y-4">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-300">Available Balance:</span>
-                  <span className="font-black text-amber-400">{wallet.balance.toLocaleString()} Coins</span>
+                  <span className="text-slate-600">Available Balance:</span>
+                  <span className="font-black text-[#1D4ED8]">{wallet.balance.toLocaleString()} Coins</span>
                 </div>
 
                 <div className="space-y-2">
@@ -2003,19 +2003,19 @@ export default function KingShopRewardsSection({
                     return (
                       <div
                         key={r.id}
-                        className="p-3 rounded-2xl bg-[#1A1A1A] border border-neutral-800 flex items-center justify-between gap-3"
+                        className="p-3 rounded-2xl bg-[#F8FAFC] border border-slate-200 flex items-center justify-between gap-3"
                       >
                         <div className="min-w-0">
-                          <div className="text-xs font-black text-white">{r.title}</div>
-                          <div className="text-[10px] text-slate-400">{r.desc}</div>
+                          <div className="text-xs font-black text-slate-900">{r.title}</div>
+                          <div className="text-[10px] text-slate-500">{r.desc}</div>
                           <div className="flex flex-wrap items-center gap-x-2 text-[10px] mt-1">
-                            <span className="font-black text-amber-400">{r.cost} Coins</span>
+                            <span className="font-black text-[#1D4ED8]">{r.cost} Coins</span>
                             {(r.minOrderAmount ?? 0) > 0 && (
-                              <span className="text-cyan-300 font-bold">
+                              <span className="text-blue-700 font-bold">
                                 • Min Rs. {(r.minOrderAmount ?? 0).toLocaleString()}
                               </span>
                             )}
-                            <span className="text-slate-400">• Valid {r.expiryDays ?? 30}d</span>
+                            <span className="text-slate-500">• Valid {r.expiryDays ?? 30}d</span>
                           </div>
                         </div>
                         <button
@@ -2024,8 +2024,8 @@ export default function KingShopRewardsSection({
                           onClick={() => void handleRedeem(r.id)}
                           className={`px-3 py-1.5 rounded-xl font-bold text-xs transition shrink-0 ${
                             canAfford
-                              ? 'bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 hover:bg-emerald-500 hover:text-slate-950 cursor-pointer'
-                              : 'bg-neutral-900 border border-neutral-800 text-slate-500 cursor-not-allowed'
+                              ? 'bg-emerald-50 border border-emerald-200 text-emerald-700 hover:bg-emerald-600 hover:text-white cursor-pointer'
+                              : 'bg-slate-100 border border-slate-200 text-slate-500 cursor-not-allowed'
                           }`}
                         >
                           {busyAction === `redeem_${r.id}`
@@ -2043,8 +2043,8 @@ export default function KingShopRewardsSection({
 
                 {/* User's Vouchers */}
                 {wallet.coupons.length > 0 && (
-                  <div className="space-y-2 pt-2 border-t border-neutral-800">
-                    <h4 className="text-xs font-black text-emerald-300 uppercase tracking-wider flex items-center gap-1.5">
+                  <div className="space-y-2 pt-2 border-t border-slate-200">
+                    <h4 className="text-xs font-black text-emerald-700 uppercase tracking-wider flex items-center gap-1.5">
                       <Ticket className="w-3.5 h-3.5" />
                       My Vouchers
                     </h4>
@@ -2052,12 +2052,12 @@ export default function KingShopRewardsSection({
                       {wallet.coupons.map((c) => (
                         <div
                           key={c.id}
-                          className="p-2.5 rounded-xl bg-[#0A0A0A] border border-emerald-500/30 flex items-center justify-between gap-2"
+                          className="p-2.5 rounded-xl bg-[#F8FAFC] border border-emerald-200 flex items-center justify-between gap-2"
                         >
                           <div className="min-w-0">
-                            <div className="text-[11px] font-bold text-white truncate">{c.title}</div>
-                            <div className="text-[10px] font-mono text-amber-300 font-bold truncate">{c.code}</div>
-                            <div className="text-[9px] text-slate-400 truncate">
+                            <div className="text-[11px] font-bold text-slate-900 truncate">{c.title}</div>
+                            <div className="text-[10px] font-mono text-[#1D4ED8] font-bold truncate">{c.code}</div>
+                            <div className="text-[9px] text-slate-500 truncate">
                               {(c.minOrderAmount ?? 0) > 0 ? `Min Rs. ${c.minOrderAmount}` : 'No min order'}
                               {c.expiresAt ? ` • Exp ${new Date(c.expiresAt).toLocaleDateString()}` : ''}
                               {c.orderRef ? ` • Order ${c.orderRef}` : ''}
@@ -2067,10 +2067,10 @@ export default function KingShopRewardsSection({
                             <span
                               className={`text-[9px] font-black px-1.5 py-0.5 rounded uppercase ${
                                 c.status === 'active'
-                                  ? 'bg-emerald-500/20 text-emerald-300'
+                                  ? 'bg-emerald-50 text-emerald-700'
                                   : c.status === 'reserved'
-                                  ? 'bg-amber-500/20 text-amber-300'
-                                  : 'bg-neutral-800 text-slate-400'
+                                  ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                                  : 'bg-slate-100 text-slate-500'
                               }`}
                             >
                               {c.status}
@@ -2079,11 +2079,11 @@ export default function KingShopRewardsSection({
                               <button
                                 type="button"
                                 onClick={() => handleCopyCoupon(c.code)}
-                                className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-amber-300 cursor-pointer"
+                                className="p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-[#1D4ED8] cursor-pointer"
                                 title="Copy voucher code"
                               >
                                 {copiedCode === c.code ? (
-                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  <Check className="w-3.5 h-3.5 text-emerald-700" />
                                 ) : (
                                   <Copy className="w-3.5 h-3.5" />
                                 )}

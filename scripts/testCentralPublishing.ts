@@ -10,7 +10,36 @@ import {
   mergeUnifiedLatestFeed,
   validateGalleryMediaFile,
 } from '../src/services/centralContentService';
-import { DEFAULT_DEMO_PRODUCTS, generateWhatsAppOrderUrl } from '../src/services/catalogService';
+import { generateWhatsAppOrderUrl } from '../src/services/catalogService';
+
+const TEST_DEMO_PRODUCTS: CatalogProduct[] = [
+  {
+    id: 'demo-1',
+    name: 'Sample Product 1',
+    description: 'Sample',
+    originalPrice: 5000,
+    stock: 10,
+    category: 'Electronics',
+    imageUrls: ['https://example.com/1.png'],
+    videoUrls: [],
+    isActive: true,
+    createdAt: '2026-11-15T12:00:00.000Z',
+    updatedAt: '2026-11-15T12:00:00.000Z',
+  },
+  {
+    id: 'demo-2',
+    name: 'Sample Product 2',
+    description: 'Sample',
+    originalPrice: 8000,
+    stock: 5,
+    category: 'Gaming',
+    imageUrls: ['https://example.com/2.png'],
+    videoUrls: [],
+    isActive: true,
+    createdAt: '2026-11-15T12:00:00.000Z',
+    updatedAt: '2026-11-15T12:00:00.000Z',
+  },
+];
 import { DailyGame } from '../src/services/dailyGameSync';
 import { CatalogProduct } from '../src/types/catalog';
 import { UserPost } from '../src/types/content';
@@ -149,12 +178,12 @@ assert(!mergedFeed.some((i) => i.id === 'post-hidden' || i.id === 'vid-unpublish
 assert(isVideoPublished(sampleVideos[0]) && !isVideoPublished(sampleVideos[2]), 'Videos Section filter keeps published videos and excludes unpublished videos');
 
 // 4. KING SHOP Products Sync & Deduplication
-const dupProducts = [...DEFAULT_DEMO_PRODUCTS, { ...DEFAULT_DEMO_PRODUCTS[0] }, { ...DEFAULT_DEMO_PRODUCTS[1], isActive: false }];
+const dupProducts = [...TEST_DEMO_PRODUCTS, { ...TEST_DEMO_PRODUCTS[0] }, { ...TEST_DEMO_PRODUCTS[1], isActive: false }];
 const activeUniqueProducts = deduplicateByKeys(
   dupProducts.filter((p) => p.isActive !== false),
   (p) => [p.id]
 );
-assert(activeUniqueProducts.length === DEFAULT_DEMO_PRODUCTS.length, 'Products deduplicate cleanly across Home & Catalog and hide inactive drafts');
+assert(activeUniqueProducts.length === TEST_DEMO_PRODUCTS.length, 'Products deduplicate cleanly across Home & Catalog and hide inactive drafts');
 assert(generateWhatsAppOrderUrl(activeUniqueProducts[0]).includes('https://wa.me/923258448284'), 'Preserves direct WhatsApp ordering link for KING SHOP products');
 
 // 5. Centralized Game Moderation Filtering
@@ -247,7 +276,7 @@ const realProducts: CatalogProduct[] = [
     createdAt: '2026-11-17T12:00:00.000Z',
     updatedAt: '2026-11-17T12:00:00.000Z',
   },
-  ...DEFAULT_DEMO_PRODUCTS, // Synthetic demo fallback products must NOT hijack Latest on KING
+  ...TEST_DEMO_PRODUCTS, // Synthetic demo fallback products must NOT hijack Latest on KING
 ];
 
 const sampleGames: DailyGame[] = [

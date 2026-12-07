@@ -12,6 +12,7 @@ import {
   sortSpecialOffers,
 } from '../src/utils/specialOffers.ts';
 import type { SpecialOffer, SpecialOfferMediaType } from '../src/types/catalog.ts';
+import { sendWhatsAppCloudOrderNotification } from './whatsappCloudApi.ts';
 
 const FIRESTORE_DB_ID = 'ai-studio-king-4e115b8f-6ca5-4501-8ff0-73c2c7c21a47';
 
@@ -4266,6 +4267,514 @@ export function registerKingShopRoutes(
     }
   );
 
+  // 6e. Direct App Cash on Delivery (COD) Order Submission (Server-Trusted Stock + Coupon + Order Persistence)
+  app.post(
+    '/api/shop/checkout/cod',
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    mutationRateLimiter,
+    jsonParser,
+    async (req: Request, res: Response) => {
+      try {
+        const user = (req as any).user as VerifiedUser;
+        const customerName = typeof req.body?.customerName === 'string' ? req.body.customerName.trim() : '';
+        const rawPhone = typeof req.body?.customerPhone === 'string' ? req.body.customerPhone.trim() : '';
+        const deliveryAddress = typeof req.body?.deliveryAddress === 'string' ? req.body.deliveryAddress.trim() : '';
+        const city = typeof req.body?.city === 'string' ? req.body.city.trim().slice(0, 60) : '';
+        const deliveryNotes = typeof req.body?.deliveryNotes === 'string' ? req.body.deliveryNotes.trim().slice(0, 240) : '';
+        const rawCode = typeof req.body?.couponCode === 'string' ? req.body.couponCode.trim().toUpperCase() : '';
+        const idempotencyKey = sanitizeSafeId(req.body?.idempotencyKey, 64);
+
+        if (customerName.length < 2 || customerName.length > 80) {
+          return res.status(400).json({ error: { message: 'Please enter your full name (2-80 characters).' } });
+        }
+        const phoneDigits = rawPhone.replace(/[^0-9]/g, '');
+        if (phoneDigits.length < 10 || phoneDigits.length > 15) {
+          return res.status(400).json({ error: { message: 'Please enter a valid phone number (e.g. 03XX-XXXXXXX).' } });
+        }
+        if (deliveryAddress.length < 5 || deliveryAddress.length > 300) {
+          return res.status(400).json({ error: { message: 'Please enter a complete delivery address (min 5 characters).' } });
+        }
+        if (rawCode && (rawCode.length > 64 || !/^[A-Z0-9_-]+$/.test(rawCode))) {
+          return res.status(400).json({ error: { message: 'Invalid coupon code format.' } });
+        }
+
+        const db = getDb();
+        const now = getNow();
+        const nowMs = now.getTime();
+        const nowIso = now.toISOString();
+        const settings = await loadSettings(db);
+        if (rawCode && !settings.rewardsEnabled) {
+          return res.status(403).json({ error: { message: 'Rewards program is currently paused.' } });
+        }
+
+        const { items, subtotal } = await resolveTrustedCheckoutItems(db, req.body?.items);
+        const itemsSignature = items.map((i) => `${i.productId}:${i.quantity}`).sort().join('|');
+
+        let preFoundCouponId = '';
+        if (rawCode) {
+          const snap = await db.collection('king_shop_coupons').where('code', '==', rawCode).limit(1).get();
+          if (snap.docs.length === 0) {
+            return res.status(404).json({ error: { message: 'Coupon code not found.' } });
+          }
+          preFoundCouponId = snap.docs[0].id;
+        }
+
+        const codHoldMs = 14 * 24 * 60 * 60 * 1000;
+        const holdUntilMs = nowMs + codHoldMs;
+        const holdUntilIso = new Date(holdUntilMs).toISOString();
+        const candidateOrderRef = `KS-${randomBytes(4).toString('hex').toUpperCase()}`;
+
+        const savedOrder = await db.runTransaction(async (tx) => {
+          const idempRef = idempotencyKey
+            ? db.collection('king_shop_idempotency').doc(`${user.uid}_cod_${idempotencyKey}`)
+            : null;
+          const couponRef = preFoundCouponId
+            ? db.collection('king_shop_coupons').doc(preFoundCouponId)
+            : null;
+          const walletRef = db.collection('king_shop_wallets').doc(user.uid);
+          const orderDocRef = db.collection('king_shop_orders').doc(candidateOrderRef);
+          const productRefs = items.map((item) => db.collection('catalog_products').doc(item.productId));
+
+          const [idempSnap, couponSnap, walletSnap, ...productSnaps] = await Promise.all([
+            idempRef ? tx.get(idempRef) : Promise.resolve(null),
+            couponRef ? tx.get(couponRef) : Promise.resolve(null),
+            tx.get(walletRef),
+            ...productRefs.map((pRef) => tx.get(pRef)),
+          ]);
+
+          if (idempSnap && idempSnap.exists) {
+            const cached = idempSnap.data() || {};
+            if (cached.uid === user.uid && cached.itemsSignature === itemsSignature && cached.couponCode === rawCode && cached.orderSnapshot) {
+              return {
+                order: cached.orderSnapshot,
+                idempotentReplay: true,
+              };
+            }
+          }
+
+          // Re-verify real stock inside transaction before any writes
+          const stockUpdates: Array<{ ref: FirebaseFirestore.DocumentReference; nextStock: number }> = [];
+          for (let i = 0; i < items.length; i++) {
+            const item = items[i];
+            const pSnap = productSnaps[i];
+            if (!pSnap || !pSnap.exists) {
+              throw Object.assign(new Error(`Product "${item.name}" is no longer available.`), { statusCode: 404 });
+            }
+            const pData = pSnap.data() || {};
+            if (pData.isActive === false) {
+              throw Object.assign(new Error(`Product "${item.name}" is currently unavailable.`), { statusCode: 400 });
+            }
+            const currentStock = Math.max(0, Math.floor(Number(pData.stock) || 0));
+            if (currentStock < item.quantity) {
+              throw Object.assign(
+                new Error(`Insufficient stock for "${item.name}" (${currentStock} left).`),
+                { statusCode: 409 }
+              );
+            }
+            stockUpdates.push({
+              ref: productRefs[i],
+              nextStock: currentStock - item.quantity,
+            });
+          }
+
+          let discountAmount = 0;
+          let freeDelivery = false;
+          let validatedCoupon: any = null;
+          if (couponRef && couponSnap) {
+            if (!couponSnap.exists) {
+              throw Object.assign(new Error('Coupon code not found.'), { statusCode: 404 });
+            }
+            const evaluated = evaluateCouponAgainstItems(
+              couponSnap.data(),
+              couponSnap.id,
+              user.uid,
+              items,
+              subtotal,
+              nowMs,
+              settings,
+              walletSnap.exists ? walletSnap.data() : null
+            );
+            discountAmount = evaluated.discountAmount;
+            freeDelivery = evaluated.freeDelivery;
+            validatedCoupon = {
+              ...evaluated.coupon,
+              status: 'reserved',
+              reservedOrderRef: candidateOrderRef,
+              reservedUntil: holdUntilIso,
+            };
+          }
+
+          const finalTotal = Math.max(0, subtotal - discountAmount);
+          const orderPayload = {
+            orderRef: candidateOrderRef,
+            uid: user.uid,
+            items,
+            subtotal,
+            couponId: couponRef ? couponRef.id : '',
+            couponCode: rawCode || '',
+            discountAmount,
+            freeDelivery,
+            finalTotal,
+            paymentMethod: 'cod',
+            customerName,
+            customerPhone: rawPhone,
+            deliveryAddress,
+            city,
+            deliveryNotes,
+            status: 'pending_cod',
+            paymentStatus: 'unpaid',
+            verificationMethod: 'cod_pending_delivery',
+            stockReserved: true,
+            stockRestored: false,
+            vipCounted: false,
+            vipCountedAmount: 0,
+            refundedAmount: 0,
+            reservationExpiresAt: rawCode ? holdUntilIso : '',
+            reservationExpiresAtMs: rawCode ? holdUntilMs : 0,
+            auditLog: [
+              {
+                action: 'cod_order_placed',
+                actorUid: user.uid,
+                at: nowIso,
+                note: 'Customer submitted Cash on Delivery order in KING SHOP.',
+              },
+            ],
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          };
+
+          // Perform all writes after reads
+          for (const upd of stockUpdates) {
+            tx.update(upd.ref, {
+              stock: upd.nextStock,
+              updatedAt: nowIso,
+            });
+          }
+
+          if (couponRef && validatedCoupon) {
+            tx.update(couponRef, {
+              status: 'reserved',
+              reservedOrderRef: candidateOrderRef,
+              reservedAt: nowIso,
+              reservedUntil: holdUntilIso,
+              reservedUntilMs: holdUntilMs,
+              reservedAmount: subtotal,
+              reservedDiscount: discountAmount,
+              updatedAt: nowIso,
+            });
+          }
+
+          tx.set(orderDocRef, orderPayload);
+
+          if (idempRef) {
+            tx.set(idempRef, {
+              uid: user.uid,
+              orderRef: candidateOrderRef,
+              couponCode: rawCode,
+              itemsSignature,
+              orderSnapshot: orderPayload,
+              createdAt: nowIso,
+            });
+          }
+
+          return {
+            order: orderPayload,
+            idempotentReplay: false,
+          };
+        });
+
+        // Save/update customer delivery profile best-effort after transaction succeeds
+        try {
+          await db.collection('king_shop_customer_profiles').doc(user.uid).set(
+            {
+              uid: user.uid,
+              fullName: customerName,
+              phone: rawPhone,
+              city,
+              address: deliveryAddress,
+              deliveryNotes,
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+        } catch {
+          // Non-fatal profile sync error
+        }
+
+        // Dispatch WhatsApp Cloud API notification if configured (remains safely dormant when keys absent)
+        let whatsappCloudNotified = false;
+        if (!savedOrder.idempotentReplay) {
+          try {
+            const waRes = await sendWhatsAppCloudOrderNotification({
+              orderRef: savedOrder.order.orderRef,
+              customerName,
+              customerPhone: rawPhone,
+              deliveryAddress: city ? `${deliveryAddress}, ${city}` : deliveryAddress,
+              items: savedOrder.order.items.map((it: any) => ({
+                name: it.name,
+                quantity: it.quantity,
+                price: it.unitPrice,
+              })),
+              subtotal: savedOrder.order.subtotal,
+              discountAmount: savedOrder.order.discountAmount,
+              finalTotal: savedOrder.order.finalTotal,
+              paymentMethod: savedOrder.order.couponCode
+                ? `Cash on Delivery (Voucher ${savedOrder.order.couponCode})`
+                : 'Cash on Delivery (COD)',
+            });
+            whatsappCloudNotified = waRes.sent;
+          } catch {
+            whatsappCloudNotified = false;
+          }
+        }
+
+        return res.json({
+          success: true,
+          order: savedOrder.order,
+          idempotentReplay: savedOrder.idempotentReplay,
+          whatsappCloudNotified,
+        });
+      } catch (err: any) {
+        const status = err?.statusCode || 400;
+        return res.status(status).json({ error: { message: err?.message || 'COD checkout failed.' } });
+      }
+    }
+  );
+
+  // 6f. Customer Order History (Own Orders Only)
+  app.get(
+    '/api/shop/orders',
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    async (req: Request, res: Response) => {
+      try {
+        const user = (req as any).user as VerifiedUser;
+        const db = getDb();
+        const snap = await db.collection('king_shop_orders').where('uid', '==', user.uid).limit(50).get();
+        const orders = snap.docs
+          .map((d) => {
+            const o = d.data() || {};
+            return {
+              id: d.id,
+              orderRef: o.orderRef || d.id,
+              items: Array.isArray(o.items) ? o.items : [],
+              subtotal: Number(o.subtotal) || 0,
+              discountAmount: Number(o.discountAmount) || 0,
+              freeDelivery: Boolean(o.freeDelivery),
+              finalTotal: Number(o.finalTotal) || 0,
+              couponCode: typeof o.couponCode === 'string' ? o.couponCode : '',
+              paymentMethod: o.paymentMethod === 'cod' ? 'cod' : 'whatsapp',
+              status: String(o.status || 'pending_whatsapp'),
+              paymentStatus: String(o.paymentStatus || 'unpaid'),
+              customerName: typeof o.customerName === 'string' ? o.customerName : '',
+              customerPhone: typeof o.customerPhone === 'string' ? o.customerPhone : '',
+              deliveryAddress: typeof o.deliveryAddress === 'string' ? o.deliveryAddress : '',
+              city: typeof o.city === 'string' ? o.city : '',
+              deliveryNotes: typeof o.deliveryNotes === 'string' ? o.deliveryNotes : '',
+              refundedAmount: Number(o.refundedAmount) || 0,
+              createdAt: typeof o.createdAt === 'string' ? o.createdAt : '',
+              updatedAt: typeof o.updatedAt === 'string' ? o.updatedAt : '',
+            };
+          })
+          .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+        return res.json({ orders });
+      } catch (err: any) {
+        return res.status(500).json({ error: { message: 'Failed to load orders.' } });
+      }
+    }
+  );
+
+  // 6g. Customer Cancel Own Pending Order (Restores COD Stock & Releases Reserved Coupon)
+  app.post(
+    '/api/shop/orders/:orderRef/cancel',
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    mutationRateLimiter,
+    jsonParser,
+    async (req: Request, res: Response) => {
+      try {
+        const user = (req as any).user as VerifiedUser;
+        const orderRef = sanitizeSafeId(req.params.orderRef, 64);
+        if (!orderRef) {
+          return res.status(400).json({ error: { message: 'Valid orderRef is required.' } });
+        }
+        const db = getDb();
+        const now = getNow();
+        const nowMs = now.getTime();
+        const nowIso = now.toISOString();
+        const orderDocRef = db.collection('king_shop_orders').doc(orderRef);
+
+        const out = await db.runTransaction(async (tx) => {
+          const orderSnap = await tx.get(orderDocRef);
+          if (!orderSnap.exists) {
+            throw Object.assign(new Error('Order not found.'), { statusCode: 404 });
+          }
+          const oData = orderSnap.data() || {};
+          if (oData.uid !== user.uid) {
+            throw Object.assign(new Error('Order belongs to another account.'), { statusCode: 403 });
+          }
+          const currentStatus = String(oData.status || 'pending_whatsapp');
+          if (currentStatus !== 'pending_cod' && currentStatus !== 'pending_whatsapp') {
+            throw Object.assign(
+              new Error(`Only pending orders can be cancelled (current status: ${currentStatus}).`),
+              { statusCode: 409 }
+            );
+          }
+
+          const couponId = typeof oData.couponId === 'string' ? oData.couponId : '';
+          const couponRef = couponId ? db.collection('king_shop_coupons').doc(couponId) : null;
+          const items = Array.isArray(oData.items) ? oData.items : [];
+          const shouldRestoreStock = oData.stockReserved === true && oData.stockRestored !== true;
+          const productRefs = shouldRestoreStock
+            ? items
+                .map((it: any) => sanitizeSafeId(it?.productId, 128))
+                .filter(Boolean)
+                .map((pid: string) => db.collection('catalog_products').doc(pid))
+            : [];
+
+          const [couponSnap, ...productSnaps] = await Promise.all([
+            couponRef ? tx.get(couponRef) : Promise.resolve(null),
+            ...productRefs.map((pRef) => tx.get(pRef)),
+          ]);
+
+          if (shouldRestoreStock) {
+            for (let i = 0; i < productRefs.length; i++) {
+              const pSnap = productSnaps[i];
+              if (pSnap && pSnap.exists) {
+                const pData = pSnap.data() || {};
+                const qty = Math.max(0, Math.floor(Number(items[i]?.quantity) || 0));
+                if (qty > 0) {
+                  const curStock = Math.max(0, Math.floor(Number(pData.stock) || 0));
+                  tx.update(productRefs[i], {
+                    stock: curStock + qty,
+                    updatedAt: nowIso,
+                  });
+                }
+              }
+            }
+          }
+
+          if (
+            couponRef &&
+            couponSnap &&
+            couponSnap.exists &&
+            couponSnap.data()?.status === 'reserved' &&
+            couponSnap.data()?.reservedOrderRef === orderRef
+          ) {
+            const cData = couponSnap.data() || {};
+            const expMs = Number(cData.expiresAtMs) || 0;
+            tx.update(couponRef, {
+              status: expMs > 0 && nowMs > expMs ? 'expired' : 'active',
+              reservedOrderRef: '',
+              reservedAt: '',
+              reservedUntil: '',
+              reservedUntilMs: 0,
+              updatedAt: nowIso,
+            });
+          }
+
+          const prevLog = Array.isArray(oData.auditLog) ? oData.auditLog : [];
+          tx.update(orderDocRef, {
+            status: 'cancelled',
+            stockRestored: shouldRestoreStock ? true : Boolean(oData.stockRestored),
+            cancelledBy: user.email || user.uid,
+            cancelledAt: nowIso,
+            cancelReason: 'Cancelled by customer',
+            auditLog: [
+              ...prevLog.slice(-19),
+              {
+                action: 'customer_cancel',
+                actorUid: user.uid,
+                at: nowIso,
+                note: 'Customer cancelled pending order.',
+              },
+            ],
+            updatedAt: nowIso,
+          });
+
+          return { orderRef, status: 'cancelled' };
+        });
+
+        return res.json({ success: true, ...out });
+      } catch (err: any) {
+        const status = err?.statusCode || 400;
+        return res.status(status).json({ error: { message: err?.message || 'Failed to cancel order.' } });
+      }
+    }
+  );
+
+  // 6h. Customer Saved Delivery Profile
+  app.get(
+    '/api/shop/profile',
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    async (req: Request, res: Response) => {
+      try {
+        const user = (req as any).user as VerifiedUser;
+        const db = getDb();
+        const snap = await db.collection('king_shop_customer_profiles').doc(user.uid).get();
+        if (!snap.exists) {
+          return res.json({
+            profile: {
+              fullName: user.name || '',
+              phone: '',
+              city: '',
+              address: '',
+              deliveryNotes: '',
+            },
+          });
+        }
+        const d = snap.data() || {};
+        return res.json({
+          profile: {
+            fullName: typeof d.fullName === 'string' ? d.fullName : (user.name || ''),
+            phone: typeof d.phone === 'string' ? d.phone : '',
+            city: typeof d.city === 'string' ? d.city : '',
+            address: typeof d.address === 'string' ? d.address : '',
+            deliveryNotes: typeof d.deliveryNotes === 'string' ? d.deliveryNotes : '',
+            updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : '',
+          },
+        });
+      } catch {
+        return res.status(500).json({ error: { message: 'Failed to load customer profile.' } });
+      }
+    }
+  );
+
+  app.post(
+    '/api/shop/profile',
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    mutationRateLimiter,
+    jsonParser,
+    async (req: Request, res: Response) => {
+      try {
+        const user = (req as any).user as VerifiedUser;
+        const fullName = typeof req.body?.fullName === 'string' ? req.body.fullName.trim().slice(0, 80) : '';
+        const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim().slice(0, 24) : '';
+        const city = typeof req.body?.city === 'string' ? req.body.city.trim().slice(0, 60) : '';
+        const address = typeof req.body?.address === 'string' ? req.body.address.trim().slice(0, 300) : '';
+        const deliveryNotes = typeof req.body?.deliveryNotes === 'string' ? req.body.deliveryNotes.trim().slice(0, 240) : '';
+        const nowIso = getNow().toISOString();
+        const db = getDb();
+        const payload = {
+          uid: user.uid,
+          fullName,
+          phone,
+          city,
+          address,
+          deliveryNotes,
+          updatedAt: nowIso,
+        };
+        await db.collection('king_shop_customer_profiles').doc(user.uid).set(payload, { merge: true });
+        return res.json({ success: true, profile: payload });
+      } catch (err: any) {
+        return res.status(400).json({ error: { message: err?.message || 'Failed to save customer profile.' } });
+      }
+    }
+  );
+
   // 7. Admin Controls — Overview, Settings, Coupons, Orders, Transactions (Super Admin Only)
   app.get(
     '/api/shop/admin/overview',
@@ -4323,6 +4832,8 @@ export function registerKingShopRoutes(
           id: o.id,
           orderRef: o.orderRef || o.id,
           uidPrefix: typeof o.uid === 'string' ? o.uid.slice(0, 8) : '',
+          paymentMethod: o.paymentMethod || 'whatsapp',
+          customerName: typeof o.customerName === 'string' ? o.customerName : '',
           couponCode: o.couponCode || '',
           subtotal: Number(o.subtotal) || 0,
           discountAmount: Number(o.discountAmount) || 0,
@@ -4748,6 +5259,18 @@ export function registerKingShopRoutes(
               ? db.collection('king_shop_coupon_locks').doc(`${uid}_${effectiveRewardId}`)
               : null;
           const lockSnap = lockRef ? await tx.get(lockRef) : null;
+          const orderItems = Array.isArray(oData.items) ? oData.items : [];
+          const shouldRestoreStockOnCancel =
+            action === 'cancel' && oData.stockReserved === true && oData.stockRestored !== true;
+          const cancelProductRefs = shouldRestoreStockOnCancel
+            ? orderItems
+                .map((it: any) => sanitizeSafeId(it?.productId, 128))
+                .filter(Boolean)
+                .map((pid: string) => db.collection('catalog_products').doc(pid))
+            : [];
+          const cancelProductSnaps = cancelProductRefs.length
+            ? await Promise.all(cancelProductRefs.map((pRef) => tx.get(pRef)))
+            : [];
 
           const prevLog = Array.isArray(oData.auditLog) ? oData.auditLog : [];
           const finalTotal = Math.max(0, Math.round(Number(oData.finalTotal) || 0));
@@ -4903,8 +5426,25 @@ export function registerKingShopRoutes(
               );
             }
 
+            if (shouldRestoreStockOnCancel) {
+              for (let i = 0; i < cancelProductRefs.length; i++) {
+                const pSnap = cancelProductSnaps[i];
+                if (pSnap && pSnap.exists) {
+                  const pData = pSnap.data() || {};
+                  const qty = Math.max(0, Math.floor(Number(orderItems[i]?.quantity) || 0));
+                  if (qty > 0) {
+                    const curStock = Math.max(0, Math.floor(Number(pData.stock) || 0));
+                    tx.update(cancelProductRefs[i], {
+                      stock: curStock + qty,
+                      updatedAt: nowIso,
+                    });
+                  }
+                }
+              }
+            }
             tx.update(orderDocRef, {
               status: 'cancelled',
+              stockRestored: shouldRestoreStockOnCancel ? true : Boolean(oData.stockRestored),
               paymentStatus: 'unpaid',
               vipCounted: false,
               vipCountedAmount: 0,
