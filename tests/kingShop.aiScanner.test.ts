@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import http from 'node:http';
+import path from 'node:path';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
@@ -15,7 +17,9 @@ import {
 import {
   extractAiScanApiErrorMessage,
   isHtmlResponseText,
+  isServerWarmupHtml,
   normalizeScannedProductData,
+  parseAiScanHttpResponse,
   resolveImageMimeFromFile,
   scrubAiScannerSecrets,
 } from '../src/utils/aiProductScanner.ts';
@@ -694,5 +698,162 @@ describe('KING SHOP AI Product Scanner Audit, Security, Accuracy & Distributed R
       else delete process.env.VERCEL;
       await new Promise<void>((r) => devSrv.close(() => r()));
     }
+  });
+
+  it('12. Content-Type-first parsing handles Vercel 500 plain-text ("An error o..."), JSON errors, HTML proxy errors, stack traces, and pre-parsed Vercel req.body safely', async () => {
+    // 1) Vercel 500 plain-text response starting with "An error o..."
+    const vercelPlain = parseAiScanHttpResponse({
+      status: 500,
+      contentType: 'text/plain; charset=utf-8',
+      rawText: 'An error occurred with your application and your request could not be completed. Please try again later.',
+    });
+    assert.equal(vercelPlain.ok, false);
+    if (vercelPlain.ok === false) {
+      assert.equal(vercelPlain.status, 500);
+      assert.match(vercelPlain.error, /HTTP 500/);
+      assert.equal(vercelPlain.error.includes('Unexpected token'), false);
+    }
+
+    // 2) Upstream plain-text error preserving HTTP status and stripping stack trace
+    const upstreamPlain = parseAiScanHttpResponse({
+      status: 502,
+      contentType: 'text/plain',
+      rawText: 'Upstream gateway timeout\n    at Object.handler (/var/task/api/shop.js:12:5)',
+    });
+    assert.equal(upstreamPlain.ok, false);
+    if (upstreamPlain.ok === false) {
+      assert.equal(upstreamPlain.status, 502);
+      assert.match(upstreamPlain.error, /Upstream gateway timeout/);
+      assert.match(upstreamPlain.error, /502/);
+      assert.equal(upstreamPlain.error.includes('/var/task'), false);
+    }
+
+    // 3) Malformed body even with application/json Content-Type never crashes
+    const brokenJson = parseAiScanHttpResponse({
+      status: 502,
+      contentType: 'application/json; charset=utf-8',
+      rawText: 'An error occurred upstream',
+    });
+    assert.equal(brokenJson.ok, false);
+    if (brokenJson.ok === false) {
+      assert.equal(brokenJson.status, 502);
+      assert.match(brokenJson.error, /HTTP 502/);
+      assert.equal(brokenJson.error.includes('Unexpected token'), false);
+    }
+
+    // 4) Valid JSON error response preserves HTTP status and message
+    const validJsonErr = parseAiScanHttpResponse({
+      status: 429,
+      contentType: 'application/json',
+      rawText: JSON.stringify({ error: { message: 'Rate limit exceeded. Retry after 45s.' } }),
+    });
+    assert.equal(validJsonErr.ok, false);
+    if (validJsonErr.ok === false) {
+      assert.equal(validJsonErr.status, 429);
+      assert.match(validJsonErr.error, /Rate limit exceeded/);
+      assert.match(validJsonErr.error, /429/);
+    }
+
+    // 5) Raw SyntaxError "Unexpected token 'A', \"An error o\"..." never leaks directly
+    const rawSyntaxMsg = extractAiScanApiErrorMessage(
+      new SyntaxError(`Unexpected token 'A', "An error o"... is not valid JSON`),
+      502
+    );
+    assert.equal(rawSyntaxMsg.includes("Unexpected token 'A'"), false);
+    assert.match(rawSyntaxMsg, /HTTP 502/);
+
+    // 6) Valid JSON success payload returns extracted data cleanly
+    const validOk = parseAiScanHttpResponse({
+      status: 200,
+      contentType: 'application/json; charset=utf-8',
+      rawText: JSON.stringify({
+        success: true,
+        data: {
+          name: 'Samsung Galaxy S24 Ultra',
+          category: 'Mobiles',
+          description: 'Visible retail box.',
+          brand: 'Samsung',
+          model: 'Galaxy S24 Ultra',
+        },
+      }),
+    });
+    assert.equal(validOk.ok, true);
+    if (validOk.ok) {
+      assert.equal(validOk.data.name, 'Samsung Galaxy S24 Ultra');
+      assert.equal(validOk.data.category, 'Mobiles');
+    }
+
+    // 7) Backend pre-parsed req.body (Vercel @vercel/node behavior) works without hanging express.json()
+    const { authenticate, requireSuperAdmin } = createAuthMiddlewares();
+    const preParsedApp = express();
+    preParsedApp.use((req: any, _res, next) => {
+      req.body = JSON.stringify({ imageBase64: SAMPLE_PNG_BASE64, mimeType: 'image/png', categoryHint: 'Gaming' });
+      next();
+    });
+    registerKingShopRoutes(preParsedApp, null, authenticate, requireSuperAdmin, (_r, _s, n) => n(), {
+      upstashCommandExecutor: (cmd) => upstashStore.execute(cmd),
+      aiScannerAdapter: async () => ({
+        name: 'PreParsed Console',
+        category: 'Gaming',
+        description: 'Detected cleanly.',
+      }),
+    });
+    const srv = preParsedApp.listen(0);
+    await new Promise<void>((r) => srv.once('listening', r));
+    try {
+      const preUrl = `http://127.0.0.1:${(srv.address() as any).port}`;
+      const r = await apiCall('token-super-admin', undefined, {}, preUrl);
+      assert.equal(r.status, 200);
+      assert.equal(r.json.success, true);
+      assert.equal(r.json.data.name, 'PreParsed Console');
+    } finally {
+      await new Promise<void>((r) => srv.close(() => r()));
+    }
+  });
+
+  it('13. Distinguishes Nginx server warmup HTML (retryableWarmup) from Vite build errors and TimeoutError cleanly', () => {
+    const pureWarmupHtml =
+      '<!doctype html><html lang="en"><head><title>Starting Server...</title></head><body><h1>Please wait while your application starts...</h1></body></html>';
+    assert.equal(isServerWarmupHtml(pureWarmupHtml), true);
+
+    const parsedWarmup = parseAiScanHttpResponse({
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      rawText: pureWarmupHtml,
+    });
+    assert.equal(parsedWarmup.ok, false);
+    if (parsedWarmup.ok === false) {
+      assert.equal(parsedWarmup.retryableWarmup, true);
+      assert.match(parsedWarmup.error, /temporarily unavailable/i);
+      assert.equal(parsedWarmup.error.includes('rate-limit'), false);
+    }
+
+    const buildErrorHtml =
+      '<!doctype html><html><head><title>Starting Server...</title></head><body><h1>Your application failed to start</h1><p>There was an error during the build process.</p></body></html>';
+    const parsedBuildErr = parseAiScanHttpResponse({
+      status: 200,
+      contentType: 'text/html',
+      rawText: buildErrorHtml,
+    });
+    assert.equal(parsedBuildErr.ok, false);
+    if (parsedBuildErr.ok === false) {
+      assert.equal(parsedBuildErr.retryableWarmup, undefined);
+      assert.match(parsedBuildErr.error, /startup issue/i);
+    }
+
+    const timeoutMsg = extractAiScanApiErrorMessage(Object.assign(new Error('signal timed out'), { name: 'TimeoutError' }));
+    assert.match(timeoutMsg, /timed out/i);
+  });
+
+  it('14. Restored AI Product Scanner uses solely original gemini-4-hydrogen model with no unapproved fallback models', () => {
+    const backendSrc = fs.readFileSync(path.resolve(process.cwd(), 'server/kingShopBackend.ts'), 'utf8');
+    const scanSectionStart = backendSrc.indexOf("'/api/shop/admin/ai-scan-product'");
+    assert.ok(scanSectionStart > 0);
+    const scanSection = backendSrc.slice(scanSectionStart);
+
+    assert.ok(scanSection.includes("gemini-4-hydrogen"), 'Original gemini-4-hydrogen model must be configured');
+    assert.equal(scanSection.includes('gemini-3.1-flash-lite'), false);
+    assert.equal(scanSection.includes('gemini-3.5-flash-lite'), false);
+    assert.equal(scanSection.includes('gemini-3.5-flash'), false);
   });
 });

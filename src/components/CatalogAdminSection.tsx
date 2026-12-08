@@ -14,7 +14,9 @@ import {
   Image as ImageIcon, 
   Film,
   Package,
-  Sparkles
+  Sparkles,
+  Clipboard,
+  ShieldCheck,
 } from 'lucide-react';
 import { CatalogProduct } from '../types/catalog';
 import { 
@@ -25,11 +27,12 @@ import {
   toggleProductActive 
 } from '../services/catalogService';
 import { uploadFileToCloudinary, validateProductFile } from '../utils/cloudinaryUpload';
+import { parsePakistanModelCopyPayload, type MasterCatalogCopyPayload } from '../../server/pakistanMobileSeed';
 import {
   AI_SCANNER_ALLOWED_MIMES,
   AI_SCANNER_MAX_FILE_BYTES,
   extractAiScanApiErrorMessage,
-  isHtmlResponseText,
+  parseAiScanHttpResponse,
   resolveImageMimeFromFile,
   type ScannedProductData,
   type ScannedSpecificationItem,
@@ -140,60 +143,119 @@ export function CatalogAdminSection({
     setAiExtractedSpecs([]);
 
     try {
-      const base64Data = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const res = typeof reader.result === 'string' ? reader.result : '';
-          const match = res.match(/^data:[^;]+;base64,(.+)$/);
-          const cleaned = (match ? match[1] : res).replace(/\s+/g, '');
-          if (!cleaned) {
-            reject(new Error('Selected image file appears empty.'));
-            return;
-          }
-          resolve(cleaned);
-        };
-        reader.onerror = () => reject(new Error('Failed to read selected image file.'));
-        reader.readAsDataURL(file);
-      });
+      const readRawBase64 = () =>
+        new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const res = typeof reader.result === 'string' ? reader.result : '';
+            const match = res.match(/^data:[^;]+;base64,(.+)$/);
+            const cleaned = (match ? match[1] : res).replace(/\s+/g, '');
+            if (!cleaned) {
+              reject(new Error('Selected image file appears empty.'));
+              return;
+            }
+            resolve(cleaned);
+          };
+          reader.onerror = () => reject(new Error('Failed to read selected image file.'));
+          reader.readAsDataURL(file);
+        });
 
-      const token = await user.getIdToken();
-      const response = await fetch('/api/shop/admin/ai-scan-product', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          imageBase64: base64Data,
-          mimeType: resolvedMime,
-          categoryHint: category,
-        }),
-      });
+      let sendMime = resolvedMime;
+      let base64Data = await readRawBase64();
 
-      const contentType = (response.headers.get('content-type') || '').toLowerCase();
-      const rawText = await response.text();
-      const isHtmlBody = contentType.includes('text/html') || isHtmlResponseText(rawText);
-
-      let payload: { success?: boolean; data?: ScannedProductData; error?: any; message?: string } | null = null;
-      if (rawText && !isHtmlBody) {
+      // Keep JSON payload well below Vercel's 4.5MB serverless body limit (~2.8MB max base64 chars)
+      if (base64Data.length > 2_600_000 && typeof document !== 'undefined' && typeof Image !== 'undefined') {
         try {
-          payload = JSON.parse(rawText);
+          const objectUrl = URL.createObjectURL(file);
+          try {
+            const imgEl = await new Promise<HTMLImageElement>((resolve, reject) => {
+              const img = new Image();
+              img.onload = () => resolve(img);
+              img.onerror = () => reject(new Error('Image decode failed'));
+              img.src = objectUrl;
+            });
+            const maxDim = 1600;
+            const scale = Math.min(1, maxDim / Math.max(imgEl.width || 1, imgEl.height || 1));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round((imgEl.width || 1) * scale));
+            canvas.height = Math.max(1, Math.round((imgEl.height || 1) * scale));
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(imgEl, 0, 0, canvas.width, canvas.height);
+              const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
+              const compressedB64 = compressedDataUrl.split(',')[1] || '';
+              if (compressedB64 && compressedB64.length < base64Data.length) {
+                base64Data = compressedB64;
+                sendMime = 'image/jpeg';
+              }
+            }
+          } finally {
+            URL.revokeObjectURL(objectUrl);
+          }
         } catch {
-          payload = null;
+          // Keep original base64 if browser canvas re-encoding is unavailable
         }
       }
 
-      if (!response.ok || isHtmlBody || !payload?.success || !payload?.data) {
-        const errMessage = extractAiScanApiErrorMessage(
-          payload ?? rawText,
-          response.status,
-          `AI Product Scanner failed (HTTP ${response.status}).`,
-          contentType
-        );
-        throw new Error(errMessage);
+      const token = await user.getIdToken();
+      const requestBodyJson = JSON.stringify({
+        imageBase64: base64Data,
+        mimeType: sendMime,
+        categoryHint: category,
+      });
+
+      const executeScanRequest = async () => {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timeoutId = controller ? setTimeout(() => controller.abort(), 58_000) : null;
+        try {
+          const response = await fetch('/api/shop/admin/ai-scan-product', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: requestBodyJson,
+            ...(controller ? { signal: controller.signal } : {}),
+          });
+          const contentType = response.headers.get('content-type');
+          const rawText = await response.text();
+          return parseAiScanHttpResponse({
+            status: response.status,
+            contentType,
+            rawText,
+          });
+        } finally {
+          if (timeoutId) clearTimeout(timeoutId);
+        }
+      };
+
+      const waitForServerWarmupOnce = async () => {
+        for (let probe = 0; probe < 3; probe++) {
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+          try {
+            const healthRes = await fetch('/_healthz', { method: 'GET', cache: 'no-store' });
+            const healthCt = String(healthRes.headers.get('content-type') || '').toLowerCase();
+            if (healthRes.ok && !healthCt.includes('text/html')) {
+              return;
+            }
+          } catch {
+            // Continue waiting up to ~3.6s for server warmup
+          }
+        }
+      };
+
+      let parsedResponse = await executeScanRequest();
+      if (parsedResponse.ok === false && parsedResponse.retryableWarmup) {
+        await waitForServerWarmupOnce();
+        parsedResponse = await executeScanRequest();
       }
 
-      const scanned = payload.data;
+      if (parsedResponse.ok === false) {
+        throw new Error(parsedResponse.error);
+      }
+
+      const scanned = parsedResponse.data;
 
       if (scanned.name) setName(scanned.name);
       if (scanned.category) setCategory(scanned.category);
@@ -267,6 +329,80 @@ export function CatalogAdminSection({
     } finally {
       setIsAiScanning(false);
     }
+  };
+
+  // Paste Master Catalog Data State & Handlers
+  const [showPasteModal, setShowPasteModal] = useState(false);
+  const [pastedJsonText, setPastedJsonText] = useState('');
+  const [pasteError, setPasteError] = useState<string | null>(null);
+  const [pendingPastedPayload, setPendingPastedPayload] = useState<MasterCatalogCopyPayload | null>(null);
+  const [showPastePreviewModal, setShowPastePreviewModal] = useState(false);
+
+  const handlePasteMasterCatalogPayload = (jsonString: string) => {
+    setPasteError(null);
+    const parsed = parsePakistanModelCopyPayload(jsonString);
+    if (!parsed) {
+      setPasteError('Invalid or corrupted Master Catalog JSON payload. Ensure you copied valid structured mobile data.');
+      showToast('Invalid Master Catalog payload.');
+      return;
+    }
+
+    setPendingPastedPayload(parsed);
+    setShowPastePreviewModal(true);
+  };
+
+  const handleConfirmApplyMasterPayload = () => {
+    if (!pendingPastedPayload) return;
+    const p = pendingPastedPayload;
+
+    const primaryRam = p.ramVariants[0] || '8GB';
+    const primaryStorage = p.storageVariants[0] || '256GB';
+
+    setName(`${p.brand} ${p.model} ${primaryRam} ${primaryStorage}`.trim());
+    setCategory('Mobiles');
+    setMobileBrand(p.brand);
+    setMobileModel(p.model);
+    setMobileRam(primaryRam);
+    setMobileStorage(primaryStorage);
+    setMobileColor(p.colors[0] || '');
+    setDescription(`[Master Catalog: ${p.referenceCatalogId}] Series: ${p.series} (${p.modelNumber}). Display: ${p.display.size} ${p.display.type} (${p.display.resolution}). Processor: ${p.processor} (GPU: ${p.gpu}). Rear Camera: ${p.rearCamera}. Front Camera: ${p.frontCamera}. Battery: ${p.battery} (${p.charging}). OS: ${p.os}. Network: ${p.network}. Dimensions: ${p.dimensions}, ${p.weight}. Colors: ${p.colors.join(', ')}. Verified Specs: ${p.sourceUrl} (${p.verificationDate}).`);
+    
+    // Load verified product image into existing photo gallery interface without re-uploading
+    if (p.imageUrl) {
+      setExistingImageUrls([p.imageUrl]);
+    }
+
+    // STRICT SAFEGUARD: Master catalog NEVER invents sale price, discount, stock, condition, or PTA approval!
+    // These must be set or verified explicitly by Super Admin.
+    setMobilePtaStatus('');
+    setMobileCondition('');
+
+    setShowPastePreviewModal(false);
+    setShowPasteModal(false);
+    setPastedJsonText('');
+    setPendingPastedPayload(null);
+    showToast(`Master catalog specifications loaded for ${p.brand} ${p.model}! Please select PTA Status, Condition, Price and Stock.`);
+  };
+
+  const handleClipboardPasteClick = async () => {
+    if (!isSuperAdminAuthed) {
+      showToast('Verified Super Admin authentication required.');
+      return;
+    }
+    try {
+      const text = await navigator.clipboard.readText();
+      if (text && (text.includes('referenceCatalogId') || text.includes('modelNumber'))) {
+        const parsed = parsePakistanModelCopyPayload(text);
+        if (parsed) {
+          setPendingPastedPayload(parsed);
+          setShowPastePreviewModal(true);
+          return;
+        }
+      }
+    } catch {
+      // Clipboard read blocked, open manual paste modal
+    }
+    setShowPasteModal(true);
   };
 
   // Real-time listener for ALL products (including inactive drafts)
@@ -799,6 +935,27 @@ export function CatalogAdminSection({
               </div>
             )}
 
+            {/* Master Catalog Paste Data (Super Admin Only) */}
+            {isSuperAdminAuthed && (
+              <div className="p-3 bg-gradient-to-r from-blue-500/10 via-indigo-500/5 to-transparent border border-blue-500/30 rounded-2xl flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Clipboard className="w-4 h-4 text-blue-400 shrink-0" />
+                  <div className="min-w-0">
+                    <span className="text-xs font-black text-blue-300 block truncate">Paste Master Catalog Data</span>
+                    <span className="text-[10px] text-slate-400 block truncate">Auto-fill specs &amp; images from copied master record</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void handleClipboardPasteClick()}
+                  className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-black flex items-center gap-1.5 transition cursor-pointer shadow-md shadow-blue-600/20 shrink-0 whitespace-nowrap"
+                >
+                  <Clipboard className="w-3 h-3" />
+                  <span>Paste Master Data</span>
+                </button>
+              </div>
+            )}
+
             {/* Form Inputs */}
             <form onSubmit={handleSubmitProduct} className="space-y-3">
               
@@ -1252,6 +1409,158 @@ export function CatalogAdminSection({
 
             </form>
 
+          </div>
+        </div>
+      )}
+
+      {/* Manual Paste Master Catalog Data Modal */}
+      {showPasteModal && (
+        <div className="fixed inset-0 z-[160] bg-black/80 backdrop-blur-md p-4 flex items-center justify-center overflow-y-auto">
+          <div className="bg-[#080d1a] border border-blue-500/40 rounded-3xl p-6 max-w-lg w-full space-y-4 shadow-2xl my-8">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <h3 className="text-sm font-black text-white flex items-center gap-2">
+                <Clipboard className="w-4 h-4 text-blue-400" />
+                Paste Master Catalog JSON Payload
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShowPasteModal(false)}
+                className="w-7 h-7 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Paste the structured product JSON copied from the Mobile Master Catalog:
+            </p>
+            <textarea
+              value={pastedJsonText}
+              onChange={(e) => setPastedJsonText(e.target.value)}
+              rows={8}
+              placeholder='{"brand": "Samsung", "model": "Galaxy S24 Ultra", ...}'
+              className="w-full bg-[#040711] border border-slate-700 text-blue-300 font-mono text-[11px] rounded-xl p-3 focus:outline-none"
+            />
+            {pasteError && (
+              <p className="text-xs text-rose-400 font-bold">{pasteError}</p>
+            )}
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowPasteModal(false)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 font-bold text-xs cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePasteMasterCatalogPayload(pastedJsonText)}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-black text-xs cursor-pointer"
+              >
+                Preview Master Data
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Review Master Catalog Data Before Applying (Preview Modal) */}
+      {showPastePreviewModal && pendingPastedPayload && (
+        <div className="fixed inset-0 z-[170] bg-black/85 backdrop-blur-md p-4 flex items-center justify-center overflow-y-auto">
+          <div className="bg-[#091122] border border-blue-500/50 rounded-3xl p-5 max-w-lg w-full space-y-4 shadow-2xl my-8 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-blue-400" />
+                <h3 className="text-sm font-black text-white">Review Master Catalog Data Before Applying</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPastePreviewModal(false)}
+                className="w-7 h-7 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              {/* Product Header & Image */}
+              <div className="flex gap-3 p-3 rounded-2xl bg-[#040711] border border-slate-800">
+                <div className="w-20 h-20 rounded-xl bg-slate-900 overflow-hidden shrink-0 border border-slate-800">
+                  <img
+                    src={pendingPastedPayload.imageUrl}
+                    alt={pendingPastedPayload.model}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10px] font-black uppercase text-amber-400 bg-amber-400/10 px-1.5 py-0.5 rounded">
+                      {pendingPastedPayload.brand}
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-400">
+                      {pendingPastedPayload.modelNumber}
+                    </span>
+                  </div>
+                  <h4 className="text-sm font-black text-white truncate">
+                    {pendingPastedPayload.model}
+                  </h4>
+                  <p className="text-[11px] text-slate-400 truncate">
+                    {pendingPastedPayload.series} • {pendingPastedPayload.launchYear}
+                  </p>
+                </div>
+              </div>
+
+              {/* Verified Specs Checklist */}
+              <div className="p-3 rounded-2xl bg-[#040711] border border-slate-800 space-y-1.5">
+                <span className="font-bold text-slate-300 block text-[11px]">Verified Specifications to Auto-Fill:</span>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  <div><span className="text-slate-500">Display:</span> <span className="text-slate-200 font-semibold">{pendingPastedPayload.display.size}</span></div>
+                  <div><span className="text-slate-500">Processor:</span> <span className="text-slate-200 font-semibold truncate block">{pendingPastedPayload.processor}</span></div>
+                  <div><span className="text-slate-500">Rear Cam:</span> <span className="text-slate-200 font-semibold truncate block">{pendingPastedPayload.rearCamera}</span></div>
+                  <div><span className="text-slate-500">Battery:</span> <span className="text-slate-200 font-semibold">{pendingPastedPayload.battery}</span></div>
+                  <div><span className="text-slate-500">RAM:</span> <span className="text-blue-300 font-semibold">{pendingPastedPayload.ramVariants.join(', ')}</span></div>
+                  <div><span className="text-slate-500">Storage:</span> <span className="text-blue-300 font-semibold">{pendingPastedPayload.storageVariants.join(', ')}</span></div>
+                </div>
+              </div>
+
+              {/* Safeguards & Unverified Flags Banner */}
+              <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-[11px] space-y-1 text-amber-200">
+                <span className="font-black flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-amber-400 shrink-0" />
+                  Mandatory Super Admin Review Checklist:
+                </span>
+                <ul className="list-disc pl-4 space-y-0.5 text-[10px] text-amber-200/90 leading-relaxed">
+                  <li><strong>PTA Approval:</strong> Must be verified per device IMEI. NOT marked PTA Approved automatically.</li>
+                  <li><strong>Condition:</strong> Must be selected as New or Pre-Owned.</li>
+                  <li><strong>Sale Price &amp; Stock:</strong> Master data does not invent sale prices or inventory. Please enter manually.</li>
+                </ul>
+              </div>
+
+              {/* Existing Values Warning */}
+              {(name.trim() || mobileModel.trim()) && (
+                <div className="p-2.5 rounded-xl bg-blue-500/10 border border-blue-500/20 text-[10px] text-blue-300">
+                  ℹ️ Applying this master record will update the current phone specifications and load the verified product photo into your gallery. Existing price and stock values will be preserved.
+                </div>
+              )}
+
+              {/* Action Buttons */}
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowPastePreviewModal(false)}
+                  className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white font-bold text-xs transition cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmApplyMasterPayload}
+                  className="px-5 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-xs flex items-center gap-1.5 transition shadow-lg shadow-blue-600/30 cursor-pointer"
+                >
+                  <Check className="w-4 h-4 stroke-[3]" />
+                  <span>Confirm &amp; Apply Master Data</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

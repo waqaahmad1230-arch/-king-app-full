@@ -35,6 +35,7 @@ import {
   Lock,
   Crown,
   Key,
+  Smartphone,
 } from 'lucide-react';
 import {
   collection,
@@ -48,6 +49,7 @@ import { db, auth } from '../firebase';
 import { useAuth } from '../context/AuthContext';
 import { UserGameUploadsComponent } from './UserGameUploadsComponent';
 import { CatalogAdminSection } from './CatalogAdminSection';
+import { MobileCatalogAdminSection } from './MobileCatalogAdminSection';
 import { SpecialOffersAdminSection } from './SpecialOffersAdminSection';
 import {
   KingShopAdminSection,
@@ -85,6 +87,7 @@ export type AdminSectionId =
   | 'moderation'
   | 'games'
   | 'shop'
+  | 'mobile_catalog'
   | 'rewards'
   | 'play'
   | 'ai'
@@ -130,6 +133,12 @@ const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     label: 'KING SHOP',
     shortDesc: 'Products, orders, VIP & wallet',
     icon: ShoppingBag,
+  },
+  {
+    id: 'mobile_catalog',
+    label: 'Mobile Master Catalog',
+    shortDesc: '55 verified models & bulk import',
+    icon: Smartphone,
   },
   {
     id: 'rewards',
@@ -1884,6 +1893,17 @@ export default function SecretAdminPanel({
                     </div>
                   )}
                 </div>
+              )
+            )}
+
+            {/* ============================================================== */}
+            {/* SECTION: MOBILE MASTER CATALOG                                 */}
+            {/* ============================================================== */}
+            {activeSection === 'mobile_catalog' && (
+              !isSuperAdminAuthed ? (
+                renderAuthGateNotice('Mobile Master Catalog')
+              ) : (
+                <MobileCatalogAdminSection showToast={showToast} />
               )
             )}
 

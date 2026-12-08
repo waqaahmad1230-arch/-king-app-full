@@ -5908,7 +5908,29 @@ export function registerKingShopRoutes(
     }
   );
 
-  const aiScanJsonParser = express.json({ limit: '6mb' });
+  const rawAiScanJsonParser = express.json({ limit: '6mb' });
+  const aiScanJsonParser: RequestHandler = (req: Request, res: Response, next: NextFunction) => {
+    const anyReq = req as any;
+    if (anyReq.body !== undefined && !anyReq._body) {
+      if (typeof anyReq.body === 'string') {
+        try {
+          anyReq.body = anyReq.body.trim() ? JSON.parse(anyReq.body) : {};
+        } catch {
+          return res.status(400).json({ error: { message: 'Malformed JSON request body.' } });
+        }
+      } else if (Buffer.isBuffer(anyReq.body)) {
+        try {
+          const text = anyReq.body.toString('utf8').trim();
+          anyReq.body = text ? JSON.parse(text) : {};
+        } catch {
+          return res.status(400).json({ error: { message: 'Malformed JSON request body.' } });
+        }
+      }
+      anyReq._body = true;
+      return next();
+    }
+    return rawAiScanJsonParser(req, res, next);
+  };
   const localDevAiScanTimestampsByUid = new Map<string, number[]>();
 
   const aiScanDistributedRateLimiter: RequestHandler = async (req: Request, res: Response, next: NextFunction) => {
@@ -6136,91 +6158,98 @@ STRICT ACCURACY RULES:
 5. Do NOT generate or return image URLs.
 Merchant category hint: "${categoryHint || 'None'}".`;
 
-        const scannerModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
+        const ORIGINAL_SCANNER_MODEL = 'gemini-4-hydrogen';
+        const requestStartedAt = Date.now();
+        const TOTAL_SCAN_BUDGET_MS = 50_000;
 
         const callGeminiWithRetry = async () => {
+          const retryDelaysMs = [600, 1400];
           let lastErr: any;
-          for (const modelName of scannerModels) {
-            for (let attempt = 0; attempt < 2; attempt++) {
-              try {
-                return await ai.models.generateContent({
-                  model: modelName,
-                  contents: [
-                    {
-                      role: 'user',
-                      parts: [
-                        {
-                          inlineData: {
-                            mimeType: cleanMime,
-                            data: cleanBase64,
-                          },
+          for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+            const remainingBudgetMs = TOTAL_SCAN_BUDGET_MS - (Date.now() - requestStartedAt);
+            if (remainingBudgetMs < 3_000) {
+              throw lastErr || Object.assign(new Error('AI scanner request timed out.'), { status: 504, name: 'TimeoutError' });
+            }
+            const attemptTimeoutMs = Math.min(28_000, remainingBudgetMs);
+            try {
+              return await ai.models.generateContent({
+                model: ORIGINAL_SCANNER_MODEL,
+                contents: [
+                  {
+                    role: 'user',
+                    parts: [
+                      {
+                        inlineData: {
+                          mimeType: cleanMime,
+                          data: cleanBase64,
                         },
-                        {
-                          text: promptText,
-                        },
-                      ],
-                    },
-                  ],
-                  config: {
-                    responseMimeType: 'application/json',
-                    responseSchema: {
-                      type: Type.OBJECT,
-                      properties: {
-                        name: { type: Type.STRING },
-                        category: { type: Type.STRING },
-                        description: { type: Type.STRING },
-                        suggestedOriginalPrice: { type: Type.NUMBER },
-                        brand: { type: Type.STRING },
-                        model: { type: Type.STRING },
-                        variant: { type: Type.STRING },
-                        ram: { type: Type.STRING },
-                        storage: { type: Type.STRING },
-                        color: { type: Type.STRING },
-                        condition: { type: Type.STRING, enum: ['new', 'used', 'needs_verification'] },
-                        ptaStatus: {
-                          type: Type.STRING,
-                          enum: ['official_pta_approved', 'non_pta', 'needs_verification'],
-                        },
-                        warranty: { type: Type.STRING },
-                        specifications: {
-                          type: Type.ARRAY,
-                          items: {
-                            type: Type.OBJECT,
-                            properties: {
-                              label: { type: Type.STRING },
-                              value: { type: Type.STRING },
-                              status: {
-                                type: Type.STRING,
-                                enum: ['verified', 'needs_verification', 'not_found'],
-                              },
-                            },
-                            required: ['label', 'value', 'status'],
-                          },
-                        },
-                        fieldsNeedingVerification: {
-                          type: Type.ARRAY,
-                          items: { type: Type.STRING },
-                        },
-                        confidenceNote: { type: Type.STRING },
                       },
-                      required: ['name', 'category', 'description'],
-                    },
+                      {
+                        text: promptText,
+                      },
+                    ],
                   },
-                });
-              } catch (err: any) {
-                lastErr = err;
-                const status = Number(err?.status || err?.code || 0);
-                // Do not retry auth/key/bad-request errors across models
-                if (status === 400 || status === 401 || status === 403) {
-                  throw err;
-                }
-                const canRetrySameModel = (status === 503 || status === 429) && attempt === 0;
-                if (canRetrySameModel) {
-                  await new Promise((resolve) => setTimeout(resolve, 600));
-                  continue;
-                }
-                break; // Move to next fallback model on 503/404/429
+                ],
+                config: {
+                  responseMimeType: 'application/json',
+                  thinkingConfig: { thinkingBudget: 0 },
+                  abortSignal: AbortSignal.timeout(attemptTimeoutMs),
+                  responseSchema: {
+                    type: Type.OBJECT,
+                    properties: {
+                      name: { type: Type.STRING },
+                      category: { type: Type.STRING },
+                      description: { type: Type.STRING },
+                      suggestedOriginalPrice: { type: Type.NUMBER },
+                      brand: { type: Type.STRING },
+                      model: { type: Type.STRING },
+                      variant: { type: Type.STRING },
+                      ram: { type: Type.STRING },
+                      storage: { type: Type.STRING },
+                      color: { type: Type.STRING },
+                      condition: { type: Type.STRING, enum: ['new', 'used', 'needs_verification'] },
+                      ptaStatus: {
+                        type: Type.STRING,
+                        enum: ['official_pta_approved', 'non_pta', 'needs_verification'],
+                      },
+                      warranty: { type: Type.STRING },
+                      specifications: {
+                        type: Type.ARRAY,
+                        items: {
+                          type: Type.OBJECT,
+                          properties: {
+                            label: { type: Type.STRING },
+                            value: { type: Type.STRING },
+                            status: {
+                              type: Type.STRING,
+                              enum: ['verified', 'needs_verification', 'not_found'],
+                            },
+                          },
+                          required: ['label', 'value', 'status'],
+                        },
+                      },
+                      fieldsNeedingVerification: {
+                        type: Type.ARRAY,
+                        items: { type: Type.STRING },
+                      },
+                      confidenceNote: { type: Type.STRING },
+                    },
+                    required: ['name', 'category', 'description'],
+                  },
+                },
+              });
+            } catch (err: any) {
+              lastErr = err;
+              const status = Number(err?.status || err?.code || 0);
+              const isTransient = status === 503 || status === 429;
+              if (!isTransient || attempt >= retryDelaysMs.length) {
+                throw err;
               }
+              const delayMs = retryDelaysMs[attempt];
+              if (TOTAL_SCAN_BUDGET_MS - (Date.now() - requestStartedAt) <= delayMs + 3_000) {
+                throw err;
+              }
+              await new Promise((resolve) => setTimeout(resolve, delayMs));
             }
           }
           throw lastErr;
@@ -6249,8 +6278,20 @@ Merchant category hint: "${categoryHint || 'None'}".`;
         });
       } catch (err: any) {
         const providerStatus = Number(err?.status || err?.code || 0);
+        const rawErrMsg = String(err?.message || err || '');
         const safeRawMessage = extractAiScanApiErrorMessage(err, providerStatus || 500);
         console.error('[AI Product Scanner Error]:', scrubAiScannerSecrets(safeRawMessage));
+
+        if (
+          /unexpected token .* is not valid json/i.test(rawErrMsg) ||
+          /an error occurred with your application/i.test(rawErrMsg)
+        ) {
+          return res.status(502).json({
+            error: {
+              message: 'AI scanner upstream service returned an invalid response. Please try again shortly.',
+            },
+          });
+        }
 
         if (providerStatus === 400 || safeRawMessage.includes('API_KEY_INVALID')) {
           return res.status(400).json({
@@ -6277,6 +6318,13 @@ Merchant category hint: "${categoryHint || 'None'}".`;
           return res.status(429).json({
             error: {
               message: 'AI scanner quota / rate limit reached. Please wait a moment and try again.',
+            },
+          });
+        }
+        if (err?.name === 'AbortError' || err?.name === 'TimeoutError' || providerStatus === 504) {
+          return res.status(504).json({
+            error: {
+              message: 'AI scanner request timed out. Please try again with a clearer or smaller photo.',
             },
           });
         }

@@ -101,6 +101,73 @@ export function isHtmlResponseText(value: unknown): boolean {
   return false;
 }
 
+function stripStackTracesAndInternalNoise(text: string): string {
+  const lines = String(text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !/^at\s+.+\(.+\)$/.test(line) && !/^at\s+\S+:\d+:\d+/.test(line));
+  return lines.join(' ').replace(/\s+/g, ' ').trim();
+}
+
+function isOpaquePlatformOrParserError(text: string): boolean {
+  const lower = String(text || '').toLowerCase();
+  return (
+    /unexpected token .+ is not valid json/i.test(text) ||
+    /unexpected end of json input/i.test(text) ||
+    lower.includes('an error occurred with your application') ||
+    lower.includes('a server error has occurred') ||
+    lower.includes('function_invocation_failed') ||
+    lower.includes('function_payload_too_large') ||
+    lower.includes('request entity too large')
+  );
+}
+
+function buildStatusErrorMessage(status: number): string {
+  if (status === 401) {
+    return 'Authentication required. Please sign in as Super Admin and try again.';
+  }
+  if (status === 403) {
+    return 'Access denied. Verified Super Admin privileges are required for AI Product Scanner.';
+  }
+  if (status === 413) {
+    return 'Image payload exceeds server limit (HTTP 413). Please select a smaller photo.';
+  }
+  if (status === 429) {
+    return 'AI scanner rate limit exceeded (HTTP 429). Please wait a moment and try again.';
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return `AI Product Scanner service is temporarily unavailable (HTTP ${status}). Please try again shortly.`;
+  }
+  if (status === 500) {
+    return 'AI Product Scanner encountered a server error (HTTP 500). Please try again shortly.';
+  }
+  if (status === 200) {
+    return 'AI Product Scanner returned an unexpected response format. Please try again shortly.';
+  }
+  if (status >= 400) {
+    return `AI Product Scanner failed (HTTP ${status}).`;
+  }
+  return 'AI Product Scanner failed. Please try again.';
+}
+
+function appendHttpStatusIfUseful(message: string, status: number): string {
+  if (!status || status < 400) return message;
+  if (new RegExp(`\\b${status}\\b`).test(message)) return message;
+  return `${message} (HTTP ${status})`;
+}
+
+export function isServerWarmupHtml(rawHtml: unknown): boolean {
+  if (typeof rawHtml !== 'string') return false;
+  const lower = rawHtml.toLowerCase();
+  if (!isHtmlResponseText(rawHtml)) return false;
+  return (
+    lower.includes('starting server') ||
+    lower.includes('please wait while your application starts') ||
+    lower.includes('warmup_start_time') ||
+    lower.includes('warmup')
+  );
+}
+
 function classifyHtmlErrorResponse(rawHtml: string, status: number): string {
   const lower = String(rawHtml || '').toLowerCase();
   if (status === 403 || /403\s*forbidden/.test(lower)) {
@@ -110,27 +177,41 @@ function classifyHtmlErrorResponse(rawHtml: string, status: number): string {
     return 'Authentication required. Please sign in as Super Admin and try again.';
   }
   if (status === 429) {
-    return 'AI scanner rate limit exceeded. Please wait a moment and try again.';
+    return 'AI scanner rate limit exceeded (HTTP 429). Please wait a moment and try again.';
   }
-  if (
-    status === 502 ||
-    status === 503 ||
-    status === 504 ||
-    lower.includes('starting server') ||
-    lower.includes('application failed to start') ||
-    lower.includes('build process') ||
-    lower.includes('warmup') ||
-    lower.includes('reload now')
-  ) {
-    return 'AI Product Scanner is temporarily unavailable (rate-limit service or server unavailable). Please try again shortly.';
+  if (lower.includes('application failed to start') || lower.includes('build process')) {
+    const statusSuffix = status >= 400 ? ` (HTTP ${status})` : '';
+    return `AI Product Scanner is temporarily unavailable due to a server startup issue${statusSuffix}. Please try again shortly.`;
   }
-  return 'AI Product Scanner received an unexpected server page instead of JSON. Please try again shortly.';
+  if (isServerWarmupHtml(rawHtml)) {
+    const statusSuffix = status >= 400 ? ` (HTTP ${status})` : '';
+    return `AI Product Scanner is temporarily unavailable while the server finishes starting or processing${statusSuffix}. Please try again shortly.`;
+  }
+  if (status === 502 || status === 503 || status === 504 || lower.includes('reload now')) {
+    const statusSuffix = status >= 400 ? ` (HTTP ${status})` : '';
+    return `AI Product Scanner is temporarily unavailable${statusSuffix}. Please try again shortly.`;
+  }
+  return appendHttpStatusIfUseful(
+    'AI Product Scanner received an unexpected server page instead of JSON. Please try again shortly.',
+    status
+  );
+}
+
+function classifyPlainTextErrorResponse(rawText: string, status: number): string {
+  const cleaned = stripStackTracesAndInternalNoise(rawText);
+  if (!cleaned || isOpaquePlatformOrParserError(cleaned)) {
+    if (cleaned.toLowerCase().includes('payload') || cleaned.toLowerCase().includes('entity too large')) {
+      return buildStatusErrorMessage(status || 413);
+    }
+    return buildStatusErrorMessage(status || 502);
+  }
+  return appendHttpStatusIfUseful(cleaned.slice(0, 240), status);
 }
 
 function tryExtractNestedMessage(raw: unknown): string {
   if (raw === null || raw === undefined) return '';
   if (typeof raw === 'string') {
-    const trimmed = raw.trim();
+    const trimmed = stripStackTracesAndInternalNoise(raw);
     if (!trimmed || trimmed === '[object Object]' || isHtmlResponseText(trimmed)) return '';
     if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
       try {
@@ -141,9 +222,13 @@ function tryExtractNestedMessage(raw: unknown): string {
         // Keep trimmed string
       }
     }
-    return trimmed.replace(/\s+/g, ' ').slice(0, 280);
+    if (isOpaquePlatformOrParserError(trimmed)) return '';
+    return trimmed.slice(0, 240);
   }
   if (raw instanceof Error) {
+    if (raw.name === 'AbortError' || raw.name === 'TimeoutError') {
+      return 'AI Product Scanner request timed out. Please try again shortly.';
+    }
     return tryExtractNestedMessage(raw.message);
   }
   if (typeof raw === 'object') {
@@ -157,7 +242,10 @@ function tryExtractNestedMessage(raw: unknown): string {
       if (fromMsg) return fromMsg;
     }
     if ('details' in obj && typeof obj.details === 'string' && obj.details.trim() && !isHtmlResponseText(obj.details)) {
-      return obj.details.trim().replace(/\s+/g, ' ').slice(0, 280);
+      const cleanDetails = stripStackTracesAndInternalNoise(obj.details);
+      if (cleanDetails && !isOpaquePlatformOrParserError(cleanDetails)) {
+        return cleanDetails.slice(0, 240);
+      }
     }
   }
   return '';
@@ -169,7 +257,8 @@ export function extractAiScanApiErrorMessage(
   fallbackMessage?: string,
   contentType?: string | null
 ): string {
-  const isHtmlContentType = String(contentType || '').toLowerCase().includes('text/html');
+  const normalizedCt = String(contentType || '').split(';')[0].trim().toLowerCase();
+  const isHtmlContentType = normalizedCt === 'text/html';
   const rawString =
     typeof payload === 'string'
       ? payload
@@ -182,32 +271,98 @@ export function extractAiScanApiErrorMessage(
     return scrubAiScannerSecrets(classifyHtmlErrorResponse(rawString, status));
   }
 
+  if (normalizedCt && normalizedCt !== 'application/json' && !normalizedCt.endsWith('+json') && typeof payload === 'string') {
+    return scrubAiScannerSecrets(classifyPlainTextErrorResponse(payload, status));
+  }
+
   const extracted = tryExtractNestedMessage(payload);
   let resolved = extracted;
 
   if (!resolved) {
-    if (status === 401) {
-      resolved = 'Authentication required. Please sign in as Super Admin and try again.';
-    } else if (status === 403) {
-      resolved = 'Access denied. Verified Super Admin privileges are required for AI Product Scanner.';
-    } else if (status === 413) {
-      resolved = 'Image payload exceeds server limit (max 4MB). Please select a smaller photo.';
-    } else if (status === 429) {
-      resolved = 'AI scanner rate limit exceeded. Please wait a moment and try again.';
-    } else if (status === 502 || status === 503 || status === 504) {
-      resolved = 'AI scanner service is temporarily unavailable. Please try again in a moment.';
-    } else if (status === 200) {
-      resolved = 'AI Product Scanner returned an unexpected response format. Please try again shortly.';
-    } else if (fallbackMessage && fallbackMessage.trim() && !isHtmlResponseText(fallbackMessage)) {
-      resolved = fallbackMessage.trim();
-    } else if (status >= 400) {
-      resolved = `AI Product Scanner failed (HTTP ${status}).`;
+    if (status > 0) {
+      resolved = buildStatusErrorMessage(status);
+    } else if (
+      fallbackMessage &&
+      fallbackMessage.trim() &&
+      !isHtmlResponseText(fallbackMessage) &&
+      !isOpaquePlatformOrParserError(fallbackMessage)
+    ) {
+      resolved = stripStackTracesAndInternalNoise(fallbackMessage).slice(0, 240);
     } else {
-      resolved = 'AI Product Scanner failed. Please try again.';
+      resolved = buildStatusErrorMessage(status);
     }
   }
 
   return scrubAiScannerSecrets(resolved);
+}
+
+export function parseAiScanHttpResponse(params: {
+  status: number;
+  contentType?: string | null;
+  rawText: string;
+}):
+  | { ok: true; data: ScannedProductData }
+  | { ok: false; status: number; error: string; retryableWarmup?: boolean } {
+  const status = Number(params.status) || 0;
+  const normalizedCt = String(params.contentType || '').split(';')[0].trim().toLowerCase();
+  const rawText = typeof params.rawText === 'string' ? params.rawText : '';
+  const trimmed = rawText.trim();
+
+  const isHtml = normalizedCt === 'text/html' || isHtmlResponseText(rawText);
+  if (isHtml) {
+    const isBuildFailure =
+      rawText.toLowerCase().includes('application failed to start') ||
+      rawText.toLowerCase().includes('build process');
+    const retryableWarmup =
+      !isBuildFailure &&
+      (isServerWarmupHtml(rawText) || status === 502 || status === 503 || status === 504);
+    return {
+      ok: false,
+      status,
+      error: scrubAiScannerSecrets(classifyHtmlErrorResponse(rawText, status)),
+      ...(retryableWarmup ? { retryableWarmup: true } : {}),
+    };
+  }
+
+  const isJsonContentType = normalizedCt === 'application/json' || normalizedCt.endsWith('+json');
+  const looksLikeJsonWithoutHeader =
+    !normalizedCt && (trimmed.startsWith('{') || trimmed.startsWith('['));
+
+  if (!isJsonContentType && !looksLikeJsonWithoutHeader) {
+    // Never call JSON.parse on plain-text or non-JSON responses (e.g., "An error occurred...")
+    return {
+      ok: false,
+      status,
+      error: scrubAiScannerSecrets(classifyPlainTextErrorResponse(rawText, status)),
+    };
+  }
+
+  let payload: { success?: boolean; data?: ScannedProductData; error?: unknown; message?: string } | null = null;
+  if (trimmed) {
+    try {
+      payload = JSON.parse(trimmed);
+    } catch {
+      return {
+        ok: false,
+        status,
+        error: scrubAiScannerSecrets(buildStatusErrorMessage(status || 502)),
+      };
+    }
+  }
+
+  if (status < 200 || status >= 300 || !payload?.success || !payload?.data) {
+    const extracted = extractAiScanApiErrorMessage(payload ?? rawText, status, undefined, normalizedCt);
+    return {
+      ok: false,
+      status,
+      error: appendHttpStatusIfUseful(extracted, status),
+    };
+  }
+
+  return {
+    ok: true,
+    data: payload.data,
+  };
 }
 
 export function resolveImageMimeFromFile(file: { type?: string; name?: string }): string {
