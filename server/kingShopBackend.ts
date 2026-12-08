@@ -12,6 +12,16 @@ import {
   sortSpecialOffers,
 } from '../src/utils/specialOffers.ts';
 import type { SpecialOffer, SpecialOfferMediaType } from '../src/types/catalog.ts';
+import {
+  AI_SCANNER_ALLOWED_MIMES,
+  AI_SCANNER_MAX_BASE64_CHARS,
+  AI_SCANNER_MAX_FILE_BYTES,
+  extractAiScanApiErrorMessage,
+  normalizeScannedProductData,
+  scrubAiScannerSecrets,
+  type ScannedProductData,
+} from '../src/utils/aiProductScanner.ts';
+import { executeUpstashCommand, getUpstashConfig, scrubUpstashErrorText } from './upstashRedis.ts';
 import { sendWhatsAppCloudOrderNotification } from './whatsappCloudApi.ts';
 
 const FIRESTORE_DB_ID = 'ai-studio-king-4e115b8f-6ca5-4501-8ff0-73c2c7c21a47';
@@ -1258,21 +1268,43 @@ function mergeSettings(raw: any): KingShopSettings {
   return base;
 }
 
-export interface ScannedProductData {
-  name: string;
-  category: string;
-  description: string;
-  suggestedOriginalPrice?: number;
-  brand?: string;
-  model?: string;
-  ram?: string;
-  storage?: string;
-  color?: string;
-  condition?: 'new' | 'used';
-  ptaStatus?: 'official_pta_approved' | 'non_pta';
-  warranty?: string;
-  confidenceNote?: string;
-}
+export type { ScannedProductData };
+
+export const AI_SCAN_RATE_LIMIT_MAX_SCANS = 10;
+export const AI_SCAN_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+export const AI_SCAN_RATE_LIMIT_REDIS_KEY_PREFIX = 'king:ratelimit:ai_scan:v1:';
+
+export const AI_SCAN_SLIDING_WINDOW_LUA = `
+local key = KEYS[1]
+local now = tonumber(ARGV[1])
+local window = tonumber(ARGV[2])
+local limit = tonumber(ARGV[3])
+local member = ARGV[4]
+local cutoff = now - window
+
+redis.call('ZREMRANGEBYSCORE', key, '-inf', cutoff)
+local current = tonumber(redis.call('ZCARD', key))
+
+if current >= limit then
+  local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
+  local oldestScore = now
+  if oldest[2] then
+    oldestScore = tonumber(oldest[2])
+  end
+  local retryAfterMs = (oldestScore + window) - now
+  if retryAfterMs < 1000 then
+    retryAfterMs = 1000
+  end
+  local ttlSec = math.ceil(window / 1000) + 60
+  redis.call('EXPIRE', key, ttlSec)
+  return {0, current, retryAfterMs}
+end
+
+redis.call('ZADD', key, now, member)
+local ttlSec = math.ceil(window / 1000) + 60
+redis.call('EXPIRE', key, ttlSec)
+return {1, current + 1, 0}
+`.trim();
 
 export interface KingShopRouteOptions {
   dbOverride?: Firestore;
@@ -1282,6 +1314,8 @@ export interface KingShopRouteOptions {
     cleanMime: string;
     categoryHint?: string;
   }) => Promise<ScannedProductData>;
+  upstashCommandExecutor?: (command: Array<string | number>) => Promise<unknown>;
+  allowLocalDevRateLimitFallback?: boolean;
 }
 
 export function registerKingShopRoutes(
@@ -5875,33 +5909,194 @@ export function registerKingShopRoutes(
   );
 
   const aiScanJsonParser = express.json({ limit: '6mb' });
+  const localDevAiScanTimestampsByUid = new Map<string, number[]>();
+
+  const aiScanDistributedRateLimiter: RequestHandler = async (req: Request, res: Response, next: NextFunction) => {
+    const caller = (req as any).user as VerifiedUser | undefined;
+    if (
+      !caller ||
+      typeof caller.uid !== 'string' ||
+      !caller.uid.trim() ||
+      caller.email !== 'waqaahmad1230@gmail.com' ||
+      caller.emailVerified !== true
+    ) {
+      return res.status(403).json({
+        error: { message: 'Access denied. Verified Super Admin privileges required.' },
+      });
+    }
+
+    const verifiedUid = caller.uid.trim();
+    const nowMs = getNow().getTime();
+
+    const upstashCfg = getUpstashConfig();
+    const isHostedOrProductionRuntime =
+      Boolean(process.env.VERCEL) ||
+      Boolean(process.env.VERCEL_ENV) ||
+      process.env.NODE_ENV === 'production';
+    const hasPartialUpstashConfig = Boolean(upstashCfg.url || upstashCfg.token) && !upstashCfg.configured;
+    const canUseLocalDevSlidingWindow =
+      options.allowLocalDevRateLimitFallback === true &&
+      !options.upstashCommandExecutor &&
+      !isHostedOrProductionRuntime &&
+      !upstashCfg.configured &&
+      !hasPartialUpstashConfig;
+
+    if (canUseLocalDevSlidingWindow) {
+      const cutoff = nowMs - AI_SCAN_RATE_LIMIT_WINDOW_MS;
+      const existing = (localDevAiScanTimestampsByUid.get(verifiedUid) || []).filter((ts) => ts > cutoff);
+      if (existing.length >= AI_SCAN_RATE_LIMIT_MAX_SCANS) {
+        const oldestScore = existing[0] ?? nowMs;
+        const retryAfterMs = Math.max(1000, oldestScore + AI_SCAN_RATE_LIMIT_WINDOW_MS - nowMs);
+        const retryAfterSeconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
+        localDevAiScanTimestampsByUid.set(verifiedUid, existing);
+        res.setHeader('Retry-After', String(retryAfterSeconds));
+        res.setHeader('X-RateLimit-Limit', String(AI_SCAN_RATE_LIMIT_MAX_SCANS));
+        res.setHeader('X-RateLimit-Remaining', '0');
+        return res.status(429).json({
+          error: {
+            code: 'AI_SCAN_RATE_LIMIT_EXCEEDED',
+            message: `AI Product Scanner rate limit exceeded (max ${AI_SCAN_RATE_LIMIT_MAX_SCANS} scans per 10 minutes). Please retry after ${retryAfterSeconds}s.`,
+            retryAfterSeconds,
+          },
+        });
+      }
+      existing.push(nowMs);
+      localDevAiScanTimestampsByUid.set(verifiedUid, existing);
+      res.setHeader('X-RateLimit-Limit', String(AI_SCAN_RATE_LIMIT_MAX_SCANS));
+      res.setHeader('X-RateLimit-Remaining', String(Math.max(0, AI_SCAN_RATE_LIMIT_MAX_SCANS - existing.length)));
+      return next();
+    }
+
+    const redisKey = `${AI_SCAN_RATE_LIMIT_REDIS_KEY_PREFIX}${verifiedUid}`;
+    const memberId = `${nowMs}:${randomBytes(8).toString('hex')}`;
+    const executor =
+      options.upstashCommandExecutor || ((command: Array<string | number>) => executeUpstashCommand(command));
+
+    try {
+      const rawResult = await executor([
+        'EVAL',
+        AI_SCAN_SLIDING_WINDOW_LUA,
+        '1',
+        redisKey,
+        String(nowMs),
+        String(AI_SCAN_RATE_LIMIT_WINDOW_MS),
+        String(AI_SCAN_RATE_LIMIT_MAX_SCANS),
+        memberId,
+      ]);
+
+      if (!Array.isArray(rawResult) || rawResult.length < 3) {
+        throw new Error('Malformed Upstash rate-limit evaluation tuple.');
+      }
+
+      const allowedFlag = Number(rawResult[0]);
+      const countVal = Number(rawResult[1]);
+      const retryAfterMsVal = Number(rawResult[2]);
+
+      if (!Number.isFinite(allowedFlag) || !Number.isFinite(countVal) || !Number.isFinite(retryAfterMsVal)) {
+        throw new Error('Non-numeric Upstash rate-limit response.');
+      }
+
+      if (allowedFlag !== 1) {
+        const retryAfterSeconds = Math.max(1, Math.ceil(Math.max(1000, retryAfterMsVal) / 1000));
+        res.setHeader('Retry-After', String(retryAfterSeconds));
+        res.setHeader('X-RateLimit-Limit', String(AI_SCAN_RATE_LIMIT_MAX_SCANS));
+        res.setHeader('X-RateLimit-Remaining', '0');
+        return res.status(429).json({
+          error: {
+            code: 'AI_SCAN_RATE_LIMIT_EXCEEDED',
+            message: `AI Product Scanner rate limit exceeded (max ${AI_SCAN_RATE_LIMIT_MAX_SCANS} scans per 10 minutes). Please retry after ${retryAfterSeconds}s.`,
+            retryAfterSeconds,
+          },
+        });
+      }
+
+      res.setHeader('X-RateLimit-Limit', String(AI_SCAN_RATE_LIMIT_MAX_SCANS));
+      res.setHeader('X-RateLimit-Remaining', String(Math.max(0, AI_SCAN_RATE_LIMIT_MAX_SCANS - countVal)));
+      return next();
+    } catch (err: any) {
+      const safeErr = scrubUpstashErrorText(scrubAiScannerSecrets(String(err?.message || 'Rate limiter unavailable')));
+      console.error('[AI Scanner Distributed Rate Limit Error]:', safeErr);
+      return res.status(503).json({
+        error: {
+          code: 'AI_SCAN_RATE_LIMIT_UNAVAILABLE',
+          message: 'AI Product Scanner rate-limit verification is temporarily unavailable. Please try again shortly.',
+        },
+      });
+    }
+  };
 
   // Super Admin AI Product Scanner Endpoint
-  // Enforces generalApiRateLimiter, authenticateFirebaseToken, and requireSuperAdmin
-  // BEFORE any 6MB payload parsing and BEFORE any AI API call.
+  // Enforces generalApiRateLimiter, authenticateFirebaseToken, requireSuperAdmin,
+  // and fail-closed Upstash distributed rate limiting BEFORE any 6MB payload parsing and BEFORE any AI API call.
   app.post(
     '/api/shop/admin/ai-scan-product',
     generalApiRateLimiter,
     authenticateFirebaseToken,
     requireSuperAdmin,
+    aiScanDistributedRateLimiter,
     aiScanJsonParser,
     async (req: Request, res: Response) => {
       try {
-        const rawBase64 = typeof req.body?.imageBase64 === 'string' ? req.body.imageBase64.trim() : '';
-        const rawMime = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().toLowerCase() : '';
-        const categoryHint = typeof req.body?.categoryHint === 'string' ? req.body.categoryHint.trim().slice(0, 100) : '';
-
-        if (!rawBase64) {
-          return res.status(400).json({ error: { message: 'Image base64 payload is required.' } });
+        const caller = (req as any).user as VerifiedUser | undefined;
+        if (!caller || caller.email !== 'waqaahmad1230@gmail.com' || caller.emailVerified !== true) {
+          return res.status(403).json({
+            error: { message: 'Access denied. Verified Super Admin privileges required.' },
+          });
         }
 
-        const cleanBase64 = rawBase64.replace(/^data:image\/[a-zA-Z0-9.+_-]+;base64,/, '');
-        if (cleanBase64.length > 5.5 * 1024 * 1024) {
-          return res.status(400).json({ error: { message: 'Image payload exceeds 4MB maximum allowed size.' } });
+        const rawPayload =
+          typeof req.body?.imageBase64 === 'string' && req.body.imageBase64.trim()
+            ? req.body.imageBase64.trim()
+            : typeof req.body?.image === 'string'
+            ? req.body.image.trim()
+            : '';
+
+        const rawMimeInput =
+          typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().toLowerCase() : '';
+        const categoryHint =
+          typeof req.body?.categoryHint === 'string' ? req.body.categoryHint.trim().slice(0, 100) : '';
+
+        if (!rawPayload) {
+          return res.status(400).json({
+            error: { message: 'Product image payload (imageBase64) is required.' },
+          });
         }
 
-        const validMimes = new Set(['image/jpeg', 'image/png', 'image/webp']);
-        const cleanMime = validMimes.has(rawMime) ? rawMime : 'image/jpeg';
+        const dataUriMatch = rawPayload.match(/^data:([^;]+);base64,(.+)$/i);
+        const embeddedMime = dataUriMatch ? dataUriMatch[1].trim().toLowerCase() : '';
+        const cleanBase64 = (dataUriMatch ? dataUriMatch[2] : rawPayload).replace(/\s+/g, '');
+
+        const rawMime = rawMimeInput || embeddedMime;
+        const cleanMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+        if (!cleanMime || !(AI_SCANNER_ALLOWED_MIMES as readonly string[]).includes(cleanMime)) {
+          return res.status(400).json({
+            error: { message: 'Unsupported image format. Please upload a JPG, PNG, or WebP photo.' },
+          });
+        }
+
+        if (!cleanBase64 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+          return res.status(400).json({
+            error: { message: 'Invalid base64 image encoding.' },
+          });
+        }
+
+        if (cleanBase64.length > AI_SCANNER_MAX_BASE64_CHARS) {
+          return res.status(400).json({
+            error: { message: 'Image payload exceeds 4MB maximum allowed size.' },
+          });
+        }
+
+        const decodedBytes = Buffer.from(cleanBase64, 'base64');
+        if (decodedBytes.byteLength < 16) {
+          return res.status(400).json({
+            error: { message: 'Uploaded image data is empty or corrupted.' },
+          });
+        }
+        if (decodedBytes.byteLength > AI_SCANNER_MAX_FILE_BYTES) {
+          return res.status(400).json({
+            error: { message: 'Image exceeds 4MB maximum allowed size.' },
+          });
+        }
 
         if (options.aiScannerAdapter) {
           const scanned = await options.aiScannerAdapter({
@@ -5909,14 +6104,17 @@ export function registerKingShopRoutes(
             cleanMime,
             categoryHint,
           });
-          return res.json({ success: true, data: scanned });
+          return res.json({
+            success: true,
+            data: normalizeScannedProductData(scanned, categoryHint),
+          });
         }
 
         const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
         if (!geminiApiKey) {
           return res.status(503).json({
             error: {
-              message: 'Gemini AI scanner is currently unavailable (GEMINI_API_KEY not configured on server).',
+              message: 'AI Product Scanner is currently unavailable (server GEMINI_API_KEY is not configured).',
             },
           });
         }
@@ -5926,89 +6124,175 @@ export function registerKingShopRoutes(
           httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
         });
 
-        const promptText = `Analyze this product photograph for the KING SHOP online store.
-Extract accurate product specifications and format your response strictly as JSON adhering to the schema.
-If the item is a smartphone, identify the brand, model, estimated RAM, storage, color, condition, PTA status, and warranty.
-Category hint provided by merchant: "${categoryHint || 'None'}".`;
+        const promptText = `Analyze this product photograph for the KING SHOP e-commerce catalog.
+STRICT ACCURACY RULES:
+1. Extract ONLY details that are clearly visible in the photograph, printed on packaging/labels, or unambiguously verifiable for the exact visible product.
+2. NEVER invent, guess, or fabricate specifications, RAM/storage, PTA approval status, sealed/new condition, warranty period, or prices.
+3. For smartphone/mobile items:
+   - Set "condition" to "new" ONLY if clearly sealed retail packaging is shown, "used" ONLY if clearly pre-owned/unboxed wear is shown, otherwise "needs_verification".
+   - Set "ptaStatus" to "official_pta_approved" or "non_pta" ONLY if explicitly printed on a visible sticker/label, otherwise ALWAYS return "needs_verification".
+   - Only populate ram, storage, warranty, color, and suggestedOriginalPrice if visibly shown or clearly verifiable; otherwise omit them and list those field names in "fieldsNeedingVerification".
+4. Include a "specifications" array for key technical details relevant to the detected product category. For any important category spec not visible in the photo, set its value to "Needs Verification" or "Not Found" with matching status.
+5. Do NOT generate or return image URLs.
+Merchant category hint: "${categoryHint || 'None'}".`;
 
-        const aiResponse = await ai.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                {
-                  inlineData: {
-                    mimeType: cleanMime,
-                    data: cleanBase64,
+        const scannerModels = ['gemini-4-hydrogen', 'gemini-3.1-flash-lite'] as const;
+
+        const callGeminiWithRetry = async () => {
+          let lastErr: any;
+          for (const modelName of scannerModels) {
+            for (let attempt = 0; attempt < 2; attempt++) {
+              try {
+                return await ai.models.generateContent({
+                  model: modelName,
+                  contents: [
+                    {
+                      role: 'user',
+                      parts: [
+                        {
+                          inlineData: {
+                            mimeType: cleanMime,
+                            data: cleanBase64,
+                          },
+                        },
+                        {
+                          text: promptText,
+                        },
+                      ],
+                    },
+                  ],
+                  config: {
+                    responseMimeType: 'application/json',
+                    responseSchema: {
+                      type: Type.OBJECT,
+                      properties: {
+                        name: { type: Type.STRING },
+                        category: { type: Type.STRING },
+                        description: { type: Type.STRING },
+                        suggestedOriginalPrice: { type: Type.NUMBER },
+                        brand: { type: Type.STRING },
+                        model: { type: Type.STRING },
+                        variant: { type: Type.STRING },
+                        ram: { type: Type.STRING },
+                        storage: { type: Type.STRING },
+                        color: { type: Type.STRING },
+                        condition: { type: Type.STRING, enum: ['new', 'used', 'needs_verification'] },
+                        ptaStatus: {
+                          type: Type.STRING,
+                          enum: ['official_pta_approved', 'non_pta', 'needs_verification'],
+                        },
+                        warranty: { type: Type.STRING },
+                        specifications: {
+                          type: Type.ARRAY,
+                          items: {
+                            type: Type.OBJECT,
+                            properties: {
+                              label: { type: Type.STRING },
+                              value: { type: Type.STRING },
+                              status: {
+                                type: Type.STRING,
+                                enum: ['verified', 'needs_verification', 'not_found'],
+                              },
+                            },
+                            required: ['label', 'value', 'status'],
+                          },
+                        },
+                        fieldsNeedingVerification: {
+                          type: Type.ARRAY,
+                          items: { type: Type.STRING },
+                        },
+                        confidenceNote: { type: Type.STRING },
+                      },
+                      required: ['name', 'category', 'description'],
+                    },
                   },
-                },
-                {
-                  text: promptText,
-                },
-              ],
-            },
-          ],
-          config: {
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: {
-                name: { type: Type.STRING },
-                category: { type: Type.STRING },
-                description: { type: Type.STRING },
-                suggestedOriginalPrice: { type: Type.NUMBER },
-                brand: { type: Type.STRING },
-                model: { type: Type.STRING },
-                ram: { type: Type.STRING },
-                storage: { type: Type.STRING },
-                color: { type: Type.STRING },
-                condition: { type: Type.STRING, enum: ['new', 'used'] },
-                ptaStatus: { type: Type.STRING, enum: ['official_pta_approved', 'non_pta'] },
-                warranty: { type: Type.STRING },
-                confidenceNote: { type: Type.STRING },
-              },
-              required: ['name', 'category', 'description'],
-            },
-          },
-        });
+                });
+              } catch (err: any) {
+                lastErr = err;
+                const status = Number(err?.status || err?.code || 0);
+                // Do not retry auth/key/bad-request errors across models
+                if (status === 400 || status === 401 || status === 403) {
+                  throw err;
+                }
+                const canRetrySameModel = (status === 503 || status === 429) && attempt === 0;
+                if (canRetrySameModel) {
+                  await new Promise((resolve) => setTimeout(resolve, 600));
+                  continue;
+                }
+                break; // Move to next fallback model on 503/404/429
+              }
+            }
+          }
+          throw lastErr;
+        };
 
+        const aiResponse = await callGeminiWithRetry();
         const rawText = aiResponse?.text || '';
         if (!rawText.trim()) {
-          return res.status(502).json({ error: { message: 'AI scanner returned an empty response.' } });
+          return res.status(502).json({
+            error: { message: 'AI scanner returned an empty response. Please try another photo.' },
+          });
         }
 
-        let parsed: ScannedProductData;
+        let parsed: any;
         try {
           parsed = JSON.parse(rawText);
         } catch {
-          return res.status(502).json({ error: { message: 'Failed to parse AI scanner structured response.' } });
+          return res.status(502).json({
+            error: { message: 'AI scanner returned invalid structured output. Please try again.' },
+          });
         }
 
         return res.json({
           success: true,
-          data: {
-            name: typeof parsed.name === 'string' ? parsed.name.trim() : 'Scanned Product',
-            category: typeof parsed.category === 'string' ? parsed.category.trim() : (categoryHint || 'General'),
-            description: typeof parsed.description === 'string' ? parsed.description.trim() : '',
-            suggestedOriginalPrice:
-              typeof parsed.suggestedOriginalPrice === 'number' && parsed.suggestedOriginalPrice > 0
-                ? parsed.suggestedOriginalPrice
-                : undefined,
-            brand: typeof parsed.brand === 'string' ? parsed.brand.trim() : undefined,
-            model: typeof parsed.model === 'string' ? parsed.model.trim() : undefined,
-            ram: typeof parsed.ram === 'string' ? parsed.ram.trim() : undefined,
-            storage: typeof parsed.storage === 'string' ? parsed.storage.trim() : undefined,
-            color: typeof parsed.color === 'string' ? parsed.color.trim() : undefined,
-            condition: parsed.condition === 'used' ? 'used' : 'new',
-            ptaStatus: parsed.ptaStatus === 'non_pta' ? 'non_pta' : 'official_pta_approved',
-            warranty: typeof parsed.warranty === 'string' ? parsed.warranty.trim() : undefined,
-            confidenceNote: typeof parsed.confidenceNote === 'string' ? parsed.confidenceNote.trim() : undefined,
-          },
+          data: normalizeScannedProductData(parsed, categoryHint),
         });
       } catch (err: any) {
-        console.error('[AI Product Scanner Error]:', err?.message || err);
-        return res.status(500).json({ error: { message: err?.message || 'AI scanner processing failed.' } });
+        const providerStatus = Number(err?.status || err?.code || 0);
+        const safeRawMessage = extractAiScanApiErrorMessage(err, providerStatus || 500);
+        console.error('[AI Product Scanner Error]:', scrubAiScannerSecrets(safeRawMessage));
+
+        if (providerStatus === 400 || safeRawMessage.includes('API_KEY_INVALID')) {
+          return res.status(400).json({
+            error: {
+              message: 'AI scanner request rejected. Verify the photo format and server GEMINI_API_KEY configuration.',
+            },
+          });
+        }
+        if (providerStatus === 403 || safeRawMessage.includes('PERMISSION_DENIED')) {
+          return res.status(502).json({
+            error: {
+              message: 'AI provider permission denied. Verify server GEMINI_API_KEY permissions.',
+            },
+          });
+        }
+        if (providerStatus === 404) {
+          return res.status(502).json({
+            error: {
+              message: 'Configured Gemini scanner model is currently unavailable on the AI provider.',
+            },
+          });
+        }
+        if (providerStatus === 429) {
+          return res.status(429).json({
+            error: {
+              message: 'AI scanner quota / rate limit reached. Please wait a moment and try again.',
+            },
+          });
+        }
+        if (providerStatus === 503) {
+          return res.status(503).json({
+            error: {
+              message: 'AI scanner is temporarily busy due to high demand. Please retry in a few seconds.',
+            },
+          });
+        }
+
+        return res.status(502).json({
+          error: {
+            message: scrubAiScannerSecrets(safeRawMessage) || 'AI scanner processing failed. Please try again.',
+          },
+        });
       }
     }
   );

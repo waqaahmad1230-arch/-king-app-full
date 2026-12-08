@@ -1184,7 +1184,10 @@ app.post('/api/meta/disconnect', authenticateFirebaseToken, async (req, res) => 
 });
 
 // --- REGISTER KING SHOP REWARDS & WALLET API ROUTES ---
-registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requireSuperAdmin, generalApiRateLimiter);
+registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requireSuperAdmin, generalApiRateLimiter, {
+  allowLocalDevRateLimitFallback:
+    process.env.NODE_ENV !== 'production' && !process.env.VERCEL && !process.env.VERCEL_ENV,
+});
 
 // --- REGISTER KING PLAY (ISOLATED ADMOB SSV & PRACTICE BENEFITS) API ROUTES ---
 registerKingPlayRoutes(app, adminApp, authenticateFirebaseToken, requireSuperAdmin, generalApiRateLimiter);

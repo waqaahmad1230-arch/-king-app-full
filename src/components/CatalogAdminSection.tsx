@@ -24,7 +24,16 @@ import {
   deleteCatalogProduct, 
   toggleProductActive 
 } from '../services/catalogService';
-import { uploadFileToCloudinary, uploadBatchFilesToCloudinary, validateProductFile } from '../utils/cloudinaryUpload';
+import { uploadFileToCloudinary, validateProductFile } from '../utils/cloudinaryUpload';
+import {
+  AI_SCANNER_ALLOWED_MIMES,
+  AI_SCANNER_MAX_FILE_BYTES,
+  extractAiScanApiErrorMessage,
+  isHtmlResponseText,
+  resolveImageMimeFromFile,
+  type ScannedProductData,
+  type ScannedSpecificationItem,
+} from '../utils/aiProductScanner';
 import { useAuth } from '../context/AuthContext';
 import { KingShopAdminSection } from './KingShopAdminSection';
 
@@ -66,8 +75,8 @@ export function CatalogAdminSection({
   const [mobileRam, setMobileRam] = useState('8GB');
   const [mobileStorage, setMobileStorage] = useState('256GB');
   const [mobileColor, setMobileColor] = useState('');
-  const [mobileCondition, setMobileCondition] = useState<'new' | 'used'>('new');
-  const [mobilePtaStatus, setMobilePtaStatus] = useState<'official_pta_approved' | 'non_pta'>('official_pta_approved');
+  const [mobileCondition, setMobileCondition] = useState<'new' | 'used' | ''>('new');
+  const [mobilePtaStatus, setMobilePtaStatus] = useState<'official_pta_approved' | 'non_pta' | ''>('official_pta_approved');
   const [mobileWarranty, setMobileWarranty] = useState('1 Year Official Brand Warranty');
   const [mobileInstallmentEligible, setMobileInstallmentEligible] = useState(true);
 
@@ -95,37 +104,55 @@ export function CatalogAdminSection({
   const [isAiScanning, setIsAiScanning] = useState(false);
   const [aiScanError, setAiScanError] = useState<string | null>(null);
   const [aiScanSuccess, setAiScanSuccess] = useState<string | null>(null);
+  const [aiConfidenceNote, setAiConfidenceNote] = useState<string | null>(null);
+  const [aiVerificationFields, setAiVerificationFields] = useState<string[]>([]);
+  const [aiExtractedSpecs, setAiExtractedSpecs] = useState<ScannedSpecificationItem[]>([]);
   const aiScanInputRef = useRef<HTMLInputElement>(null);
 
   const handleAiScanFile = async (file: File) => {
     if (!isSuperAdminAuthed || !user) {
-      showToast('Super Admin authentication required');
+      const msg = 'Super Admin authentication (verified waqaahmad1230@gmail.com) is required.';
+      setAiScanError(msg);
+      showToast(msg);
       return;
     }
 
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
-      setAiScanError('Please select a valid JPG, PNG, or WebP image');
+    const resolvedMime = resolveImageMimeFromFile(file);
+    if (!(AI_SCANNER_ALLOWED_MIMES as readonly string[]).includes(resolvedMime)) {
+      const msg = 'Unsupported photo format. Please select a JPG, PNG, or WebP image.';
+      setAiScanError(msg);
+      showToast(msg);
       return;
     }
 
-    if (file.size > 5 * 1024 * 1024) {
-      setAiScanError('Image must be 5MB or smaller');
+    if (file.size <= 0 || file.size > AI_SCANNER_MAX_FILE_BYTES) {
+      const msg = 'Photo must be 4MB or smaller for AI scanning.';
+      setAiScanError(msg);
+      showToast(msg);
       return;
     }
 
     setIsAiScanning(true);
     setAiScanError(null);
     setAiScanSuccess(null);
+    setAiConfidenceNote(null);
+    setAiVerificationFields([]);
+    setAiExtractedSpecs([]);
 
     try {
       const base64Data = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => {
-          const res = reader.result as string;
+          const res = typeof reader.result === 'string' ? reader.result : '';
           const match = res.match(/^data:[^;]+;base64,(.+)$/);
-          resolve(match ? match[1] : res);
+          const cleaned = (match ? match[1] : res).replace(/\s+/g, '');
+          if (!cleaned) {
+            reject(new Error('Selected image file appears empty.'));
+            return;
+          }
+          resolve(cleaned);
         };
-        reader.onerror = () => reject(new Error('Failed to read image file'));
+        reader.onerror = () => reject(new Error('Failed to read selected image file.'));
         reader.readAsDataURL(file);
       });
 
@@ -134,46 +161,109 @@ export function CatalogAdminSection({
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`,
+          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify({
-          image: base64Data,
-          mimeType: file.type,
+          imageBase64: base64Data,
+          mimeType: resolvedMime,
+          categoryHint: category,
         }),
       });
 
-      const data = await response.json();
-      if (!response.ok || !data.ok) {
-        throw new Error(data?.error || `AI Scanner failed (${response.status})`);
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      const rawText = await response.text();
+      const isHtmlBody = contentType.includes('text/html') || isHtmlResponseText(rawText);
+
+      let payload: { success?: boolean; data?: ScannedProductData; error?: any; message?: string } | null = null;
+      if (rawText && !isHtmlBody) {
+        try {
+          payload = JSON.parse(rawText);
+        } catch {
+          payload = null;
+        }
       }
 
-      const scanned = data.product;
-      if (scanned?.name) setName(scanned.name);
-      if (scanned?.category) setCategory(scanned.category);
-      if (scanned?.description) setDescription(scanned.description);
-      if (scanned?.suggestedPrice) setOriginalPrice(String(scanned.suggestedPrice));
-
-      if (scanned?.mobileSpecs) {
-        if (scanned.mobileSpecs.brand) setMobileBrand(scanned.mobileSpecs.brand);
-        if (scanned.mobileSpecs.model) setMobileModel(scanned.mobileSpecs.model);
-        if (scanned.mobileSpecs.ram) setMobileRam(scanned.mobileSpecs.ram);
-        if (scanned.mobileSpecs.storage) setMobileStorage(scanned.mobileSpecs.storage);
-        if (scanned.mobileSpecs.color) setMobileColor(scanned.mobileSpecs.color);
-        if (scanned.mobileSpecs.condition) setMobileCondition(scanned.mobileSpecs.condition);
-        if (scanned.mobileSpecs.ptaStatus) setMobilePtaStatus(scanned.mobileSpecs.ptaStatus);
-        if (scanned.mobileSpecs.warranty) setMobileWarranty(scanned.mobileSpecs.warranty);
+      if (!response.ok || isHtmlBody || !payload?.success || !payload?.data) {
+        const errMessage = extractAiScanApiErrorMessage(
+          payload ?? rawText,
+          response.status,
+          `AI Product Scanner failed (HTTP ${response.status}).`,
+          contentType
+        );
+        throw new Error(errMessage);
       }
 
-      // Automatically include this photo file in selected files
-      setSelectedPhotoFiles((prev) => [...prev, file]);
+      const scanned = payload.data;
 
-      setAiScanSuccess('Product specifications extracted by Gemini! Review and adjust below.');
-      showToast('AI Scan complete! Product details pre-filled.');
+      if (scanned.name) setName(scanned.name);
+      if (scanned.category) setCategory(scanned.category);
+      if (scanned.description) setDescription(scanned.description);
+
+      if (typeof scanned.suggestedOriginalPrice === 'number' && scanned.suggestedOriginalPrice > 0) {
+        setOriginalPrice(String(scanned.suggestedOriginalPrice));
+      } else {
+        setOriginalPrice('');
+      }
+
+      const nextCategory = (scanned.category || category || '').trim().toLowerCase();
+      if (
+        nextCategory === 'mobiles' ||
+        scanned.brand ||
+        scanned.model ||
+        scanned.ram ||
+        scanned.storage
+      ) {
+        setMobileBrand(scanned.brand || '');
+        setMobileModel(scanned.model || '');
+        setMobileRam(scanned.ram || '');
+        setMobileStorage(scanned.storage || '');
+        setMobileColor(scanned.color || '');
+        setMobileWarranty(scanned.warranty || '');
+        setMobileCondition(
+          scanned.condition === 'new' || scanned.condition === 'used' ? scanned.condition : ''
+        );
+        setMobilePtaStatus(
+          scanned.ptaStatus === 'official_pta_approved' || scanned.ptaStatus === 'non_pta'
+            ? scanned.ptaStatus
+            : ''
+        );
+      }
+
+      setAiConfidenceNote(scanned.confidenceNote || null);
+      setAiVerificationFields(
+        Array.isArray(scanned.fieldsNeedingVerification) ? scanned.fieldsNeedingVerification : []
+      );
+      setAiExtractedSpecs(Array.isArray(scanned.specifications) ? scanned.specifications : []);
+
+      // Keep the admin's real photo in the form preview without duplicating or exceeding 4 photos
+      setSelectedPhotoFiles((prev) => {
+        const alreadyIncluded = prev.some(
+          (f) => f.name === file.name && f.size === file.size && f.lastModified === file.lastModified
+        );
+        if (alreadyIncluded || existingImageUrls.length + prev.length >= 4) {
+          return prev;
+        }
+        return [...prev, file];
+      });
+
+      const needsReviewCount = Array.isArray(scanned.fieldsNeedingVerification)
+        ? scanned.fieldsNeedingVerification.length
+        : 0;
+      const successMsg =
+        needsReviewCount > 0
+          ? `Details extracted from photo. Please verify ${needsReviewCount} unconfirmed field(s) below before publishing.`
+          : 'Product details extracted from photo! Review before publishing.';
+      setAiScanSuccess(successMsg);
+      showToast('AI Scan complete — please review extracted details.');
     } catch (err: any) {
-      console.error('AI Scan error:', err);
-      const msg = err?.message || 'Failed to scan product image';
-      setAiScanError(msg);
-      showToast(msg);
+      const safeMessage = extractAiScanApiErrorMessage(
+        err,
+        0,
+        'Failed to scan product image. Please try again.'
+      );
+      console.error('AI Scan error:', safeMessage);
+      setAiScanError(safeMessage);
+      showToast(safeMessage);
     } finally {
       setIsAiScanning(false);
     }
@@ -226,6 +316,9 @@ export function CatalogAdminSection({
     setUploadStatusText('');
     setAiScanError(null);
     setAiScanSuccess(null);
+    setAiConfidenceNote(null);
+    setAiVerificationFields([]);
+    setAiExtractedSpecs([]);
   };
 
   const handleOpenAddForm = () => {
@@ -333,11 +426,12 @@ export function CatalogAdminSection({
   const handleSubmitProduct = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!user || user.email !== 'waqaahmad1230@gmail.com') {
+    if (!isSuperAdminAuthed || !user) {
       try {
-        showToast('Firebase Auth required: Signing in as Super Admin...');
+        showToast('Verified Super Admin Firebase Auth required: Signing in...');
         await loginWithGoogle();
-      } catch (authErr: any) {
+        return;
+      } catch {
         showToast('Super Admin Google sign-in required to publish products.');
         return;
       }
@@ -346,6 +440,13 @@ export function CatalogAdminSection({
     if (!name.trim()) {
       showToast('Please enter a product name!');
       return;
+    }
+
+    if (category.trim().toLowerCase() === 'mobiles') {
+      if (!mobileBrand.trim() || !mobilePtaStatus || !mobileCondition) {
+        showToast('Please verify smartphone Brand, PTA Status, and Condition before publishing.');
+        return;
+      }
     }
 
     const origPriceNum = parseFloat(originalPrice);
@@ -635,16 +736,64 @@ export function CatalogAdminSection({
                   </button>
                 </div>
                 <p className="text-[10px] text-slate-400 leading-relaxed">
-                  Upload any product or smartphone photo. Verified Gemini AI extracts title, specifications, category, and suggested price into the form for your review.
+                  Upload any product photo (JPG, PNG, WebP up to 4MB). Gemini extracts visible product details and flags unconfirmed specs for your review.
                 </p>
                 {aiScanSuccess && (
-                  <div className="text-[10px] text-emerald-400 font-bold flex items-center gap-1">
-                    <Check className="w-3 h-3" /> {aiScanSuccess}
+                  <div className="text-[10px] text-emerald-400 font-bold flex items-start gap-1.5">
+                    <Check className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{aiScanSuccess}</span>
+                  </div>
+                )}
+                {aiConfidenceNote && (
+                  <p className="text-[10px] text-slate-300 bg-slate-900/70 border border-slate-800 rounded-xl px-2.5 py-1.5 leading-relaxed">
+                    {aiConfidenceNote}
+                  </p>
+                )}
+                {aiVerificationFields.length > 0 && (
+                  <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[10px] text-amber-200 space-y-1">
+                    <span className="font-black block">Needs Super Admin Verification:</span>
+                    <div className="flex flex-wrap gap-1">
+                      {aiVerificationFields.map((field) => (
+                        <span
+                          key={field}
+                          className="px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/30 font-bold text-amber-200"
+                        >
+                          {field}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {aiExtractedSpecs.length > 0 && (
+                  <div className="p-2 rounded-xl bg-[#050a14] border border-slate-800 space-y-1">
+                    <span className="text-[10px] font-bold text-slate-300 block">
+                      Detected Specifications Checklist
+                    </span>
+                    <div className="grid grid-cols-2 gap-1 text-[10px]">
+                      {aiExtractedSpecs.map((spec, idx) => (
+                        <div
+                          key={`${spec.label}-${idx}`}
+                          className="px-2 py-1 rounded bg-slate-900/80 border border-slate-800/80 flex items-center justify-between gap-1"
+                        >
+                          <span className="text-slate-400 truncate">{spec.label}:</span>
+                          <span
+                            className={`font-bold truncate ${
+                              spec.status === 'verified'
+                                ? 'text-emerald-300'
+                                : 'text-amber-300'
+                            }`}
+                          >
+                            {spec.value}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
                   </div>
                 )}
                 {aiScanError && (
-                  <div className="text-[10px] text-red-400 font-bold flex items-center gap-1">
-                    <AlertCircle className="w-3 h-3" /> {aiScanError}
+                  <div className="text-[10px] text-red-300 bg-red-950/50 border border-red-500/30 rounded-xl px-2.5 py-1.5 font-bold flex items-start gap-1.5">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-red-400" />
+                    <span>{aiScanError}</span>
                   </div>
                 )}
               </div>
@@ -735,6 +884,11 @@ export function CatalogAdminSection({
                         onChange={(e) => setMobileBrand(e.target.value)}
                         className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
                       >
+                        <option value="">Needs Verification — Select Brand</option>
+                        {mobileBrand &&
+                          !['Apple', 'Samsung', 'Xiaomi', 'Infinix', 'Tecno', 'Vivo', 'Oppo', 'Realme', 'Google', 'OnePlus', 'Other'].includes(mobileBrand) && (
+                            <option value={mobileBrand}>{mobileBrand}</option>
+                          )}
                         <option value="Apple">Apple</option>
                         <option value="Samsung">Samsung</option>
                         <option value="Xiaomi">Xiaomi / Redmi</option>
@@ -755,7 +909,7 @@ export function CatalogAdminSection({
                         type="text"
                         value={mobileModel}
                         onChange={(e) => setMobileModel(e.target.value)}
-                        placeholder="e.g. iPhone 15 Pro Max, S24 Ultra"
+                        placeholder="Needs verification (e.g. iPhone 15 Pro Max)"
                         className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
                       />
                     </div>
@@ -770,6 +924,10 @@ export function CatalogAdminSection({
                         onChange={(e) => setMobileRam(e.target.value)}
                         className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
                       >
+                        <option value="">Needs Verification</option>
+                        {mobileRam && !['4GB', '6GB', '8GB', '12GB', '16GB', 'Other'].includes(mobileRam) && (
+                          <option value={mobileRam}>{mobileRam}</option>
+                        )}
                         <option value="4GB">4GB</option>
                         <option value="6GB">6GB</option>
                         <option value="8GB">8GB</option>
@@ -786,6 +944,10 @@ export function CatalogAdminSection({
                         onChange={(e) => setMobileStorage(e.target.value)}
                         className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
                       >
+                        <option value="">Needs Verification</option>
+                        {mobileStorage && !['64GB', '128GB', '256GB', '512GB', '1TB'].includes(mobileStorage) && (
+                          <option value={mobileStorage}>{mobileStorage}</option>
+                        )}
                         <option value="64GB">64GB</option>
                         <option value="128GB">128GB</option>
                         <option value="256GB">256GB</option>
@@ -814,7 +976,7 @@ export function CatalogAdminSection({
                         type="text"
                         value={mobileWarranty}
                         onChange={(e) => setMobileWarranty(e.target.value)}
-                        placeholder="e.g. 1 Year Official Brand Warranty"
+                        placeholder="Needs verification (if not on box)"
                         className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
                       />
                     </div>
@@ -827,8 +989,11 @@ export function CatalogAdminSection({
                       <select
                         value={mobilePtaStatus}
                         onChange={(e) => setMobilePtaStatus(e.target.value as any)}
-                        className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
+                        className={`w-full bg-[#0a1222] border text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none ${
+                          !mobilePtaStatus ? 'border-amber-500/70' : 'border-slate-700 focus:border-amber-400'
+                        }`}
                       >
+                        <option value="">Needs Verification — Select PTA Status</option>
                         <option value="official_pta_approved">Official PTA Approved 🛡️</option>
                         <option value="non_pta">Non-PTA / Physical SIM / eSIM</option>
                       </select>
@@ -839,8 +1004,11 @@ export function CatalogAdminSection({
                       <select
                         value={mobileCondition}
                         onChange={(e) => setMobileCondition(e.target.value as any)}
-                        className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
+                        className={`w-full bg-[#0a1222] border text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none ${
+                          !mobileCondition ? 'border-amber-500/70' : 'border-slate-700 focus:border-amber-400'
+                        }`}
                       >
+                        <option value="">Needs Verification — Select Condition</option>
                         <option value="new">Brand New (Box Pack / Sealed)</option>
                         <option value="used">Used / Pre-Owned</option>
                       </select>

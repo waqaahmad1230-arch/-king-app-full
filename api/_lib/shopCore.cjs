@@ -123,6 +123,219 @@ function deriveOfferVideoPosterUrl(videoUrl, explicitPosterUrl) {
   return "";
 }
 
+// src/utils/aiProductScanner.ts
+var AI_SCANNER_ALLOWED_MIMES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp"
+];
+var AI_SCANNER_MAX_FILE_BYTES = 4 * 1024 * 1024;
+var AI_SCANNER_MAX_BASE64_CHARS = 5.5 * 1024 * 1024;
+var UNVERIFIED_SENTINELS = /* @__PURE__ */ new Set([
+  "unknown",
+  "not found",
+  "not_found",
+  "not visible",
+  "not specified",
+  "not shown",
+  "not available",
+  "unavailable",
+  "needs verification",
+  "needs_verification",
+  "unverified",
+  "verify",
+  "n/a",
+  "na",
+  "none",
+  "null",
+  "undefined",
+  "cannot determine",
+  "unclear",
+  "tbd"
+]);
+function isUnverifiedScannerValue(value) {
+  if (value === null || value === void 0) return true;
+  const text = String(value).trim().toLowerCase();
+  if (!text) return true;
+  if (UNVERIFIED_SENTINELS.has(text)) return true;
+  if (text.startsWith("needs verification") || text.startsWith("not visible") || text.startsWith("not found")) {
+    return true;
+  }
+  return false;
+}
+function cleanVerifiedString(value, maxLen = 200) {
+  if (typeof value !== "string") return void 0;
+  const trimmed = value.replace(/\s+/g, " ").trim();
+  if (!trimmed || isUnverifiedScannerValue(trimmed)) return void 0;
+  return trimmed.slice(0, maxLen);
+}
+function scrubAiScannerSecrets(text) {
+  return String(text || "").replace(/AIza[0-9A-Za-z_-]{16,}/g, "[REDACTED_KEY]").replace(/Bearer\s+[A-Za-z0-9._~+/=-]{12,}/gi, "Bearer [REDACTED_TOKEN]").replace(/sk-[A-Za-z0-9_-]{12,}/g, "[REDACTED_SECRET]").replace(/(x-goog-api-key|api_?key|GEMINI_API_KEY)\s*[:=]\s*["']?[^\s"',;}]+["']?/gi, "$1=[REDACTED]");
+}
+function tryExtractNestedMessage(raw) {
+  if (raw === null || raw === void 0) return "";
+  if (typeof raw === "string") {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === "[object Object]") return "";
+    if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        const nested = tryExtractNestedMessage(parsed);
+        if (nested) return nested;
+      } catch {
+      }
+    }
+    return trimmed;
+  }
+  if (raw instanceof Error) {
+    return tryExtractNestedMessage(raw.message);
+  }
+  if (typeof raw === "object") {
+    const obj = raw;
+    if ("error" in obj && obj.error !== void 0) {
+      const fromError = tryExtractNestedMessage(obj.error);
+      if (fromError) return fromError;
+    }
+    if ("message" in obj && obj.message !== void 0) {
+      const fromMsg = tryExtractNestedMessage(obj.message);
+      if (fromMsg) return fromMsg;
+    }
+    if ("details" in obj && typeof obj.details === "string" && obj.details.trim()) {
+      return obj.details.trim();
+    }
+  }
+  return "";
+}
+function extractAiScanApiErrorMessage(payload, status = 0, fallbackMessage) {
+  const extracted = tryExtractNestedMessage(payload);
+  let resolved = extracted;
+  if (!resolved) {
+    if (status === 401) {
+      resolved = "Authentication required. Please sign in as Super Admin and try again.";
+    } else if (status === 403) {
+      resolved = "Access denied. Verified Super Admin privileges are required for AI Product Scanner.";
+    } else if (status === 413) {
+      resolved = "Image payload exceeds server limit (max 4MB). Please select a smaller photo.";
+    } else if (status === 429) {
+      resolved = "AI scanner rate limit exceeded. Please wait a moment and try again.";
+    } else if (status === 503) {
+      resolved = "AI scanner service is temporarily unavailable. Please try again in a moment.";
+    } else if (fallbackMessage && fallbackMessage.trim()) {
+      resolved = fallbackMessage.trim();
+    } else if (status >= 400) {
+      resolved = `AI Product Scanner failed (HTTP ${status}).`;
+    } else {
+      resolved = "AI Product Scanner failed. Please try again.";
+    }
+  }
+  return scrubAiScannerSecrets(resolved);
+}
+function normalizeCategoryLabel(rawCategory, categoryHint) {
+  const candidate = cleanVerifiedString(rawCategory, 60) || cleanVerifiedString(categoryHint, 60) || "General";
+  const lower = candidate.toLowerCase();
+  if (lower === "mobile" || lower === "mobiles" || lower === "smartphone" || lower === "smartphones" || lower === "phone" || lower === "phones" || lower.includes("mobile") || lower.includes("smartphone")) {
+    return "Mobiles";
+  }
+  if (lower === "gaming" || lower.includes("console") || lower.includes("controller")) return "Gaming";
+  if (lower === "audio" || lower.includes("earbud") || lower.includes("headphone") || lower.includes("speaker")) {
+    return "Audio";
+  }
+  if (lower === "wearables" || lower === "wearable" || lower.includes("smartwatch") || lower.includes("watch")) {
+    return "Wearables";
+  }
+  if (lower === "accessories" || lower === "accessory" || lower.includes("charger") || lower.includes("cable")) {
+    return "Accessories";
+  }
+  return candidate;
+}
+function normalizeScannedProductData(raw, categoryHint) {
+  const category = normalizeCategoryLabel(raw?.category, categoryHint);
+  const isMobile = category.toLowerCase() === "mobiles";
+  const brand = cleanVerifiedString(raw?.brand, 80);
+  const model = cleanVerifiedString(raw?.model, 120);
+  const variant = cleanVerifiedString(raw?.variant, 80);
+  const ram = cleanVerifiedString(raw?.ram, 40);
+  const storage = cleanVerifiedString(raw?.storage, 40);
+  const color = cleanVerifiedString(raw?.color, 60);
+  const warranty = cleanVerifiedString(raw?.warranty, 140);
+  const confidenceNote = cleanVerifiedString(raw?.confidenceNote, 400);
+  const rawPrice = Number(raw?.suggestedOriginalPrice ?? raw?.suggestedPrice);
+  const suggestedOriginalPrice = Number.isFinite(rawPrice) && rawPrice > 0 ? Math.round(rawPrice) : void 0;
+  const rawCond = typeof raw?.condition === "string" ? raw.condition.trim().toLowerCase() : "";
+  const condition = rawCond === "new" || rawCond === "brand_new" || rawCond === "sealed" ? "new" : rawCond === "used" || rawCond === "pre_owned" || rawCond === "pre-owned" ? "used" : "needs_verification";
+  const rawPta = typeof raw?.ptaStatus === "string" ? raw.ptaStatus.trim().toLowerCase() : "";
+  const ptaStatus = rawPta === "official_pta_approved" || rawPta === "pta_approved" ? "official_pta_approved" : rawPta === "non_pta" || rawPta === "non-pta" ? "non_pta" : "needs_verification";
+  let name = cleanVerifiedString(raw?.name, 200);
+  if (!name) {
+    const composed = [brand, model, variant].filter(Boolean).join(" ").trim();
+    name = (composed || "Scanned Product (Needs Verification)").slice(0, 200);
+  }
+  let description = typeof raw?.description === "string" ? raw.description.replace(/\s+\n/g, "\n").trim().slice(0, 1500) : "";
+  if (!description || isUnverifiedScannerValue(description)) {
+    description = "Visual scan extracted limited details. Please verify full product description before publishing.";
+  }
+  const specifications = [];
+  if (Array.isArray(raw?.specifications)) {
+    for (const item of raw.specifications.slice(0, 16)) {
+      const label = cleanVerifiedString(item?.label, 60);
+      if (!label) continue;
+      const rawVal = typeof item?.value === "string" ? item.value.trim() : "";
+      const rawStatus = typeof item?.status === "string" ? item.status.trim().toLowerCase() : "";
+      if (!rawVal || isUnverifiedScannerValue(rawVal) || rawStatus === "not_found") {
+        specifications.push({
+          label,
+          value: rawStatus === "not_found" ? "Not Found" : "Needs Verification",
+          status: rawStatus === "not_found" ? "not_found" : "needs_verification"
+        });
+      } else {
+        specifications.push({
+          label,
+          value: rawVal.slice(0, 160),
+          status: rawStatus === "needs_verification" ? "needs_verification" : "verified"
+        });
+      }
+    }
+  }
+  const verificationSet = /* @__PURE__ */ new Set();
+  if (Array.isArray(raw?.fieldsNeedingVerification)) {
+    for (const field of raw.fieldsNeedingVerification) {
+      const f = cleanVerifiedString(field, 60);
+      if (f) verificationSet.add(f);
+    }
+  }
+  if (!suggestedOriginalPrice) verificationSet.add("Price");
+  if (!brand) verificationSet.add("Brand");
+  if (!model) verificationSet.add("Model");
+  if (isMobile) {
+    if (!ram) verificationSet.add("RAM");
+    if (!storage) verificationSet.add("Storage");
+    if (condition === "needs_verification") verificationSet.add("Condition");
+    if (ptaStatus === "needs_verification") verificationSet.add("PTA Status");
+    if (!warranty) verificationSet.add("Warranty");
+  } else {
+    if (condition === "needs_verification") verificationSet.add("Condition");
+    if (!warranty) verificationSet.add("Warranty");
+  }
+  return {
+    name,
+    category,
+    description,
+    ...suggestedOriginalPrice !== void 0 ? { suggestedOriginalPrice } : {},
+    ...brand ? { brand } : {},
+    ...model ? { model } : {},
+    ...variant ? { variant } : {},
+    ...ram ? { ram } : {},
+    ...storage ? { storage } : {},
+    ...color ? { color } : {},
+    condition,
+    ...isMobile ? { ptaStatus } : {},
+    ...warranty ? { warranty } : {},
+    ...specifications.length > 0 ? { specifications } : {},
+    fieldsNeedingVerification: Array.from(verificationSet),
+    ...confidenceNote ? { confidenceNote } : {}
+  };
+}
+
 // server/whatsappCloudApi.ts
 async function sendWhatsAppCloudOrderNotification(payload, recipientPhone = "923258448284") {
   const token = process.env.WHATSAPP_CLOUD_API_TOKEN;
@@ -5062,31 +5275,67 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
     aiScanJsonParser,
     async (req, res) => {
       try {
-        const rawBase64 = typeof req.body?.imageBase64 === "string" ? req.body.imageBase64.trim() : "";
-        const rawMime = typeof req.body?.mimeType === "string" ? req.body.mimeType.trim().toLowerCase() : "";
+        const caller = req.user;
+        if (!caller || caller.email !== "waqaahmad1230@gmail.com" || caller.emailVerified !== true) {
+          return res.status(403).json({
+            error: { message: "Access denied. Verified Super Admin privileges required." }
+          });
+        }
+        const rawPayload = typeof req.body?.imageBase64 === "string" && req.body.imageBase64.trim() ? req.body.imageBase64.trim() : typeof req.body?.image === "string" ? req.body.image.trim() : "";
+        const rawMimeInput = typeof req.body?.mimeType === "string" ? req.body.mimeType.trim().toLowerCase() : "";
         const categoryHint = typeof req.body?.categoryHint === "string" ? req.body.categoryHint.trim().slice(0, 100) : "";
-        if (!rawBase64) {
-          return res.status(400).json({ error: { message: "Image base64 payload is required." } });
+        if (!rawPayload) {
+          return res.status(400).json({
+            error: { message: "Product image payload (imageBase64) is required." }
+          });
         }
-        const cleanBase64 = rawBase64.replace(/^data:image\/[a-zA-Z0-9.+_-]+;base64,/, "");
-        if (cleanBase64.length > 5.5 * 1024 * 1024) {
-          return res.status(400).json({ error: { message: "Image payload exceeds 4MB maximum allowed size." } });
+        const dataUriMatch = rawPayload.match(/^data:([^;]+);base64,(.+)$/i);
+        const embeddedMime = dataUriMatch ? dataUriMatch[1].trim().toLowerCase() : "";
+        const cleanBase64 = (dataUriMatch ? dataUriMatch[2] : rawPayload).replace(/\s+/g, "");
+        const rawMime = rawMimeInput || embeddedMime;
+        const cleanMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+        if (!cleanMime || !AI_SCANNER_ALLOWED_MIMES.includes(cleanMime)) {
+          return res.status(400).json({
+            error: { message: "Unsupported image format. Please upload a JPG, PNG, or WebP photo." }
+          });
         }
-        const validMimes = /* @__PURE__ */ new Set(["image/jpeg", "image/png", "image/webp"]);
-        const cleanMime = validMimes.has(rawMime) ? rawMime : "image/jpeg";
+        if (!cleanBase64 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+          return res.status(400).json({
+            error: { message: "Invalid base64 image encoding." }
+          });
+        }
+        if (cleanBase64.length > AI_SCANNER_MAX_BASE64_CHARS) {
+          return res.status(400).json({
+            error: { message: "Image payload exceeds 4MB maximum allowed size." }
+          });
+        }
+        const decodedBytes = Buffer.from(cleanBase64, "base64");
+        if (decodedBytes.byteLength < 16) {
+          return res.status(400).json({
+            error: { message: "Uploaded image data is empty or corrupted." }
+          });
+        }
+        if (decodedBytes.byteLength > AI_SCANNER_MAX_FILE_BYTES) {
+          return res.status(400).json({
+            error: { message: "Image exceeds 4MB maximum allowed size." }
+          });
+        }
         if (options.aiScannerAdapter) {
           const scanned = await options.aiScannerAdapter({
             cleanBase64,
             cleanMime,
             categoryHint
           });
-          return res.json({ success: true, data: scanned });
+          return res.json({
+            success: true,
+            data: normalizeScannedProductData(scanned, categoryHint)
+          });
         }
         const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
         if (!geminiApiKey) {
           return res.status(503).json({
             error: {
-              message: "Gemini AI scanner is currently unavailable (GEMINI_API_KEY not configured on server)."
+              message: "AI Product Scanner is currently unavailable (server GEMINI_API_KEY is not configured)."
             }
           });
         }
@@ -5094,82 +5343,161 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
           apiKey: geminiApiKey,
           httpOptions: { headers: { "User-Agent": "aistudio-build" } }
         });
-        const promptText = `Analyze this product photograph for the KING SHOP online store.
-Extract accurate product specifications and format your response strictly as JSON adhering to the schema.
-If the item is a smartphone, identify the brand, model, estimated RAM, storage, color, condition, PTA status, and warranty.
-Category hint provided by merchant: "${categoryHint || "None"}".`;
-        const aiResponse = await ai.models.generateContent({
-          model: "gemini-4-hydrogen",
-          contents: [
-            {
-              role: "user",
-              parts: [
-                {
-                  inlineData: {
-                    mimeType: cleanMime,
-                    data: cleanBase64
+        const promptText = `Analyze this product photograph for the KING SHOP e-commerce catalog.
+STRICT ACCURACY RULES:
+1. Extract ONLY details that are clearly visible in the photograph, printed on packaging/labels, or unambiguously verifiable for the exact visible product.
+2. NEVER invent, guess, or fabricate specifications, RAM/storage, PTA approval status, sealed/new condition, warranty period, or prices.
+3. For smartphone/mobile items:
+   - Set "condition" to "new" ONLY if clearly sealed retail packaging is shown, "used" ONLY if clearly pre-owned/unboxed wear is shown, otherwise "needs_verification".
+   - Set "ptaStatus" to "official_pta_approved" or "non_pta" ONLY if explicitly printed on a visible sticker/label, otherwise ALWAYS return "needs_verification".
+   - Only populate ram, storage, warranty, color, and suggestedOriginalPrice if visibly shown or clearly verifiable; otherwise omit them and list those field names in "fieldsNeedingVerification".
+4. Include a "specifications" array for key technical details relevant to the detected product category. For any important category spec not visible in the photo, set its value to "Needs Verification" or "Not Found" with matching status.
+5. Do NOT generate or return image URLs.
+Merchant category hint: "${categoryHint || "None"}".`;
+        const callGeminiWithRetry = async () => {
+          const retryDelaysMs = [600, 1400];
+          let lastErr;
+          for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+            try {
+              return await ai.models.generateContent({
+                model: "gemini-4-hydrogen",
+                contents: [
+                  {
+                    role: "user",
+                    parts: [
+                      {
+                        inlineData: {
+                          mimeType: cleanMime,
+                          data: cleanBase64
+                        }
+                      },
+                      {
+                        text: promptText
+                      }
+                    ]
                   }
-                },
-                {
-                  text: promptText
+                ],
+                config: {
+                  responseMimeType: "application/json",
+                  responseSchema: {
+                    type: import_genai.Type.OBJECT,
+                    properties: {
+                      name: { type: import_genai.Type.STRING },
+                      category: { type: import_genai.Type.STRING },
+                      description: { type: import_genai.Type.STRING },
+                      suggestedOriginalPrice: { type: import_genai.Type.NUMBER },
+                      brand: { type: import_genai.Type.STRING },
+                      model: { type: import_genai.Type.STRING },
+                      variant: { type: import_genai.Type.STRING },
+                      ram: { type: import_genai.Type.STRING },
+                      storage: { type: import_genai.Type.STRING },
+                      color: { type: import_genai.Type.STRING },
+                      condition: { type: import_genai.Type.STRING, enum: ["new", "used", "needs_verification"] },
+                      ptaStatus: {
+                        type: import_genai.Type.STRING,
+                        enum: ["official_pta_approved", "non_pta", "needs_verification"]
+                      },
+                      warranty: { type: import_genai.Type.STRING },
+                      specifications: {
+                        type: import_genai.Type.ARRAY,
+                        items: {
+                          type: import_genai.Type.OBJECT,
+                          properties: {
+                            label: { type: import_genai.Type.STRING },
+                            value: { type: import_genai.Type.STRING },
+                            status: {
+                              type: import_genai.Type.STRING,
+                              enum: ["verified", "needs_verification", "not_found"]
+                            }
+                          },
+                          required: ["label", "value", "status"]
+                        }
+                      },
+                      fieldsNeedingVerification: {
+                        type: import_genai.Type.ARRAY,
+                        items: { type: import_genai.Type.STRING }
+                      },
+                      confidenceNote: { type: import_genai.Type.STRING }
+                    },
+                    required: ["name", "category", "description"]
+                  }
                 }
-              ]
-            }
-          ],
-          config: {
-            responseMimeType: "application/json",
-            responseSchema: {
-              type: import_genai.Type.OBJECT,
-              properties: {
-                name: { type: import_genai.Type.STRING },
-                category: { type: import_genai.Type.STRING },
-                description: { type: import_genai.Type.STRING },
-                suggestedOriginalPrice: { type: import_genai.Type.NUMBER },
-                brand: { type: import_genai.Type.STRING },
-                model: { type: import_genai.Type.STRING },
-                ram: { type: import_genai.Type.STRING },
-                storage: { type: import_genai.Type.STRING },
-                color: { type: import_genai.Type.STRING },
-                condition: { type: import_genai.Type.STRING, enum: ["new", "used"] },
-                ptaStatus: { type: import_genai.Type.STRING, enum: ["official_pta_approved", "non_pta"] },
-                warranty: { type: import_genai.Type.STRING },
-                confidenceNote: { type: import_genai.Type.STRING }
-              },
-              required: ["name", "category", "description"]
+              });
+            } catch (err) {
+              lastErr = err;
+              const status = Number(err?.status || err?.code || 0);
+              const isTransient = status === 503 || status === 429;
+              if (!isTransient || attempt >= retryDelaysMs.length) {
+                throw err;
+              }
+              await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
             }
           }
-        });
+          throw lastErr;
+        };
+        const aiResponse = await callGeminiWithRetry();
         const rawText = aiResponse?.text || "";
         if (!rawText.trim()) {
-          return res.status(502).json({ error: { message: "AI scanner returned an empty response." } });
+          return res.status(502).json({
+            error: { message: "AI scanner returned an empty response. Please try another photo." }
+          });
         }
         let parsed;
         try {
           parsed = JSON.parse(rawText);
         } catch {
-          return res.status(502).json({ error: { message: "Failed to parse AI scanner structured response." } });
+          return res.status(502).json({
+            error: { message: "AI scanner returned invalid structured output. Please try again." }
+          });
         }
         return res.json({
           success: true,
-          data: {
-            name: typeof parsed.name === "string" ? parsed.name.trim() : "Scanned Product",
-            category: typeof parsed.category === "string" ? parsed.category.trim() : categoryHint || "General",
-            description: typeof parsed.description === "string" ? parsed.description.trim() : "",
-            suggestedOriginalPrice: typeof parsed.suggestedOriginalPrice === "number" && parsed.suggestedOriginalPrice > 0 ? parsed.suggestedOriginalPrice : void 0,
-            brand: typeof parsed.brand === "string" ? parsed.brand.trim() : void 0,
-            model: typeof parsed.model === "string" ? parsed.model.trim() : void 0,
-            ram: typeof parsed.ram === "string" ? parsed.ram.trim() : void 0,
-            storage: typeof parsed.storage === "string" ? parsed.storage.trim() : void 0,
-            color: typeof parsed.color === "string" ? parsed.color.trim() : void 0,
-            condition: parsed.condition === "used" ? "used" : "new",
-            ptaStatus: parsed.ptaStatus === "non_pta" ? "non_pta" : "official_pta_approved",
-            warranty: typeof parsed.warranty === "string" ? parsed.warranty.trim() : void 0,
-            confidenceNote: typeof parsed.confidenceNote === "string" ? parsed.confidenceNote.trim() : void 0
-          }
+          data: normalizeScannedProductData(parsed, categoryHint)
         });
       } catch (err) {
-        console.error("[AI Product Scanner Error]:", err?.message || err);
-        return res.status(500).json({ error: { message: err?.message || "AI scanner processing failed." } });
+        const providerStatus = Number(err?.status || err?.code || 0);
+        const safeRawMessage = extractAiScanApiErrorMessage(err, providerStatus || 500);
+        console.error("[AI Product Scanner Error]:", scrubAiScannerSecrets(safeRawMessage));
+        if (providerStatus === 400 || safeRawMessage.includes("API_KEY_INVALID")) {
+          return res.status(400).json({
+            error: {
+              message: "AI scanner request rejected. Verify the photo format and server GEMINI_API_KEY configuration."
+            }
+          });
+        }
+        if (providerStatus === 403 || safeRawMessage.includes("PERMISSION_DENIED")) {
+          return res.status(502).json({
+            error: {
+              message: "AI provider permission denied. Verify server GEMINI_API_KEY permissions."
+            }
+          });
+        }
+        if (providerStatus === 404) {
+          return res.status(502).json({
+            error: {
+              message: "Configured Gemini scanner model is currently unavailable on the AI provider."
+            }
+          });
+        }
+        if (providerStatus === 429) {
+          return res.status(429).json({
+            error: {
+              message: "AI scanner quota / rate limit reached. Please wait a moment and try again."
+            }
+          });
+        }
+        if (providerStatus === 503) {
+          return res.status(503).json({
+            error: {
+              message: "AI scanner is temporarily busy due to high demand. Please retry in a few seconds."
+            }
+          });
+        }
+        return res.status(502).json({
+          error: {
+            message: scrubAiScannerSecrets(safeRawMessage) || "AI scanner processing failed. Please try again."
+          }
+        });
       }
     }
   );

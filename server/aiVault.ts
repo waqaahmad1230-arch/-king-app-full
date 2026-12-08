@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { getUpstashConfig } from './upstashRedis.ts';
 
 export type GeminiModelCapability = 'image' | 'text' | 'omni';
 export type ImageQualityTier = 'lite' | 'standard' | 'pro';
@@ -480,16 +481,6 @@ export interface VaultPersistenceInfo {
   decryptionError?: string;
   lastSyncedAt?: string;
   warning?: string;
-}
-
-function getUpstashConfig(): { url: string; token: string; configured: boolean } {
-  const url = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
-  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
-  return {
-    url,
-    token,
-    configured: Boolean(url && token),
-  };
 }
 
 export function getVaultPersistenceInfo(): VaultPersistenceInfo {
