@@ -21,7 +21,10 @@ function getCachedApp() {
 
   const standardJsonParser = express.json({ limit: '16kb' });
   app.use((req: any, res: any, next: any) => {
-    if (req.path === '/api/shop/admin/ai-scan-product') {
+    if (
+      req.path === '/api/shop/admin/ai-scan-product' ||
+      req.path.startsWith('/api/shop/admin/mobile-discovery/')
+    ) {
       return next();
     }
     if (req.body !== undefined && !req._body) {

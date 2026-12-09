@@ -2720,6 +2720,7 @@ export interface MasterCatalogCopyPayload {
   model: string;
   series: string;
   modelNumber: string;
+  aliases?: string[];
   ramVariants: string[];
   storageVariants: string[];
   display: {
@@ -2750,13 +2751,20 @@ export interface MasterCatalogCopyPayload {
   referenceCatalogId: string;
 }
 
-export function getPakistanModelCopyPayload(record: PakistanMobileSeedRecord): string {
+export function getPakistanModelCopyPayload(
+  record: PakistanMobileSeedRecord & {
+    aliases?: string[];
+    masterId?: string;
+    verificationStatus?: 'verified' | 'partially_verified' | 'unverified';
+  }
+): string {
   const payload: MasterCatalogCopyPayload = {
     version: '1.0',
     brand: record.brand,
     model: record.model,
     series: record.series,
     modelNumber: record.modelNumber,
+    ...(Array.isArray(record.aliases) && record.aliases.length > 0 ? { aliases: record.aliases } : {}),
     ramVariants: record.ramVariants,
     storageVariants: record.storageVariants,
     display: record.display,
@@ -2778,9 +2786,11 @@ export function getPakistanModelCopyPayload(record: PakistanMobileSeedRecord): s
     imageSource: record.imageSource,
     imageStatus: record.imageStatus || (record.imageUrl ? 'verified' : 'image_missing'),
     sourceUrl: record.sourceUrl,
-    verificationStatus: 'verified',
+    verificationStatus: record.verificationStatus || 'verified',
     verificationDate: record.verificationDate,
-    referenceCatalogId: `ref-pk-${record.brand.toLowerCase().replace(/[^a-z0-9]/g, '')}-${record.model.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
+    referenceCatalogId:
+      record.masterId ||
+      `ref-pk-${record.brand.toLowerCase().replace(/[^a-z0-9]/g, '')}-${record.model.toLowerCase().replace(/[^a-z0-9]/g, '')}`,
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -2795,3 +2805,4 @@ export function parsePakistanModelCopyPayload(rawText: string): MasterCatalogCop
     return null;
   }
 }
+

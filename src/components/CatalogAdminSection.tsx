@@ -368,9 +368,7 @@ export function CatalogAdminSection({
     setDescription(`[Master Catalog: ${p.referenceCatalogId}] Series: ${p.series} (${p.modelNumber}). Display: ${p.display.size} ${p.display.type} (${p.display.resolution}). Processor: ${p.processor} (GPU: ${p.gpu}). Rear Camera: ${p.rearCamera}. Front Camera: ${p.frontCamera}. Battery: ${p.battery} (${p.charging}). OS: ${p.os}. Network: ${p.network}. Dimensions: ${p.dimensions}, ${p.weight}. Colors: ${p.colors.join(', ')}. Verified Specs: ${p.sourceUrl} (${p.verificationDate}).`);
     
     // Load verified product image into existing photo gallery interface without re-uploading
-    if (p.imageUrl) {
-      setExistingImageUrls([p.imageUrl]);
-    }
+    setExistingImageUrls(p.imageUrl ? [p.imageUrl] : []);
 
     // STRICT SAFEGUARD: Master catalog NEVER invents sale price, discount, stock, condition, or PTA approval!
     // These must be set or verified explicitly by Super Admin.

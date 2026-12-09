@@ -1,0 +1,383 @@
+MOTOROLA 5G
+Moto G37 5G 4/128 PKR 57,000
+Moto G47 5G 8/128 PKR 72,000
+Moto G77 5G 8/256 PKR 89,500
+Moto Edge 70 Fusion 5G 12/256 PKR 131,000
+Moto Edge 70 Pro 5G 12/512 PKR 165,000
+Moto Razr 60 Ultra 5G 16/512 PKR 284,000
+
+REDMI
+A7 Pro 4/64 PKR 35,000
+A7 Pro 4/128 PKR 42,000
+15C 4/128 PKR 45,000
+15C 6/128 PKR 50,000
+Redmi 15 8/128 PKR 60,000
+Redmi 17 4/128 PKR 58,500
+Redmi 17 5G 4/128 PKR 68,000
+Note 14 Pro 8/256 PKR 74,000
+Note 14 Pro 12/512 PKR 88,000
+Note 15 8/128 PKR 70,000
+Note 15 8/256 PKR 74,000
+Note 15 Pro 8/256 PKR 91,000
+Note 15 Pro 12/512 PKR 111,000
+
+POCO
+C85 8/256 PKR 53,000
+M8 5G 8/256 PKR 94,000
+M8 Pro 5G 8/256 PKR 130,000
+X8 Pro 5G 12/512 PKR 180,000
+
+XIAOMI
+Xiaomi 17T 12/512 PKR 225,000
+Xiaomi 15 Ultra 16/512 PKR 360,000
+Xiaomi 17 Ultra 16/512 PKR 480,000 with Photography Kit
+
+TAB / PAD & PEN
+Focus Pen Pro PKR 20,000
+Redmi Pad 2 9.7 WiFi 4/128 PKR 59,000
+Redmi Pad 2 9.7 4G 4/128 PKR 63,000
+Redmi Pad 2 WiFi 8/256 PKR 71,000
+Redmi Pad 2 4G 8/256 PKR 80,000
+Redmi Pad 2 Pro 8/256 with Keyboard PKR 109,000
+Xiaomi Pad 7 8/256 PKR 124,000
+Xiaomi Pad 8 8/256 with Keyboard PKR 154,000
+
+HONOR
+T10 4/64 PKR 31,000
+X5c 4/64 PKR 33,000
+Play 20C 4/64 PKR 37,000
+X5c Plus 4/128 PKR 37,000
+X6c 6/128 PKR 46,000
+X6c 6/256 PKR 51,000
+X8d 8/256 PKR 79,000
+X9d 12/256 PKR 140,000
+Honor Earbuds X7e PKR 5,000
+
+SAMSUNG
+A07 4/64 PKR 38,000
+A07 4/128 PKR 44,000
+A07 6/128 PKR 53,000
+A08 4/64 PKR 53,000
+A08 4/128 PKR 64,000
+A08 6/128 PKR 74,500
+A17 6/128 PKR 68,000
+A17 8/256 PKR 78,000
+A17 5G 8/256 PKR 90,500
+A18 8/128 PKR 93,500
+A18 8/256 PKR 114,500
+A27 8/256 PKR 109,000
+A36 8/256 PKR 116,000
+A37 8/256 PKR 124,000 Active
+A37 8/256 PKR 131,000 Non Active
+A57 12/256 PKR 165,000
+A57 12/512 PKR 201,000
+S23 Ultra 12/256 PKR 277,000
+S24 Ultra 12/512 PKR 320,000
+S26 12/256 PKR 284,000
+S26 12/512 PKR 320,000
+S26FE 8/256 PKR 234,000
+S26FE 8/512 PKR 299,000
+S26 Ultra 12/256 PKR 384,000
+S26 Ultra 12/512 PKR 436,000
+
+INFINIX
+Smart 20 4/64 PKR 36,000
+Smart 20 4/128 PKR 43,000
+Hot 70 6/128 PKR 61,500
+Hot 70 Pro 5G 8/128 PKR 81,500
+Note 60 8/256 PKR 106,000
+Note 60 Pro 8/256 130,000
+Infinix Earbuds GT Buds 3 PKR 3,000
+Infinix XWatch 3 WE PKR 4,500
+
+TECNO
+Spark Go 3 4/64 PKR 36,000
+Spark Go 3 4/128 PKR 43,000
+Spark 50 6/128 PKR 57,000
+Spark 50 Pro 8/128 PKR 67,000
+Pova Curve 2 8/256 PKR 94,500
+Camon 50 8/256 PKR 93,500
+Camon 50 Pro 8/256 PKR 102,500
+
+REALME
+Note 60x 3/64 PKR 29,500
+Note 60x 4/64 PKR 32,500
+Note 80 4/64 PKR 39,300
+C100i 4/64 PKR 39,700
+C100i 4/128 PKR 48,500
+C100i 6/128 PKR 58,500
+C100x 6/128 PKR 60,500
+C100x 8/128 PKR 70,000
+C100 8/256 PKR 84,000
+
+VIVO
+Y05e 4/64 PKR 36,500
+Y05 4/64 PKR 41,800
+Y05 4/128 PKR 48,000
+Y11d 6/128 PKR 63,000
+Y31d 8/128 PKR 73,500
+Y31d 8/256 PKR 84,500
+Y32 6/128 PKR 73,500
+Y32 6/256 PKR 88,000
+Y500 6/128 PKR 79,000
+Y500 8/128 PKR 92,500
+Y500 6/256 PKR 101,000
+V80 Lite 5G 8/128 PKR 109,000
+V80 Lite 5G 8/256 PKR 132,000
+V70FE 12/256 PKR 136,000
+V80 8/256 PKR 185,000
+V80 8/512 PKR 221,000
+X300FE 12/256 PKR 247,000
+
+OPPO
+A6c 4/64 PKR 44,800
+A6c 4/128 PKR 53,200
+A6k 4/128 PKR 56,500
+A6k 6/128 PKR 67,500
+A6k 8/128 PKR 70,000
+A6 8/256 PKR 84,000
+A6s 8/256 PKR 92,500
+A6s Pro 8/256 PKR 107,000
+A7 pro 5G 8/128 blue/titanium PKR 124,500
+A7 pro 5G 8/256 blue/titanium PKR 142,500
+(A6s Pro 8/256 PKR 85,000 in 10 Months Warranty)
+Reno 16F 8/256 PKR 156,000
+Reno 16 12/256 PKR 193,000
+
+ZTE NUBIA
+A35e 2/64 PKR 21,500
+A36 4/64 PKR 28,000
+A56 4/128 PKR 31,000
+A57 4/64 PKR 32,300
+A57 4/128 PKR 37,000
+Neo 3 8/256 PKR 65,700
+Neo 5 Max 8/256 PKR 93,500
+Air Pro 8/256 PKR 103,000
+Neo 5 Pro 12/256 PKR 112,500
+
+ITEL
+A100C Special Edition 2/32 PKR 19,500
+A100C Special Edition 2/64 PKR 22,300
+A100C Special Edition 4/64 PKR 26,800
+A200 4/128 PKR 31,300
+City 200s 4/128 PKR 35,000
+2165 PKR 2,200
+2165 Pro PKR 2,500
+2210 PKR 2500
+2166 PKR 2,600
+2181 PKR 2,700
+Signal 10 PKR 2,900
+Itel Muzik 300 PKR 3,200
+Muzik 300 Pro PKR 3,600
+Power 451 PKR 3,400
+Muzik 450 PKR 3,700
+M400 Pro PKR 4,000
+
+VGOTEL
+Onyx 2 3/32 PKR 14,300
+Onyx 3 3/32 PKR 18,700
+Flex 3 3/32 PKR 18,700
+Smart 8 Go 4/64 PKR 25,300
+New 16 Pro 4/64 PKR 26,700
+New 17 4/64 PKR 27,200
+Smart 9 Pro 4/64 PKR 27,900
+
+DCODE
+Cygnal X 4/64 PKR 25,500
+Cygnal Evo 4/128 PKR 29,500
+Cygnal Evo 2 4/128 PKR 31,700
+Cygnal Prime 6/128 PKR 33,500
+
+NOTHING
+Phone 1 8/128 PKR 73,000
+Phone 2 Pro 8/128 PKR 99,000
+Phone 3A 12/256 PKR 151,000
+Phone 3A Pro 12/256 PKR 178,000
+Phone 4A 12/256 PKR 202,000
+Phone 4A Pro 12/256 PKR 244,000
+Nothing CMF Buds PKR 10,000
+
+SEGO
+Smart 20 HD 3/32 PKR 20,000
+Smart 20 HD 4/64 PKR 23,000
+Smart 20 4/64 PKR 26,000
+Smart 20x 4/64 PKR 25,500
+Note 80x Pro 4/64 PKR 24,000
+Hot 100 4/128 PKR 28,000
+Epic X 4/128 PKR 31,500
+Note 80 Ultra 4/128 PKR 34,000
+Zero 60 6/128 PKR 38,000
+
+NOKIA HMD
+Nokia 105 Pure PKR 2,800
+Nokia 105 Classic PKR 3,100
+Nokia 105 Classic Power PKR 3,200
+HMD 106 PKR 3,300
+Nokia 106 PKR 4,000
+Nokia 125 PKR 5,000
+Nokia 130 Music PKR 6,500
+Nokia 150 Music PKR 6,300
+
+XIAOMI TV & DEVICE
+Xiaomi TV Stick HD 2nd Gen PKR 16,000
+Xiaomi TV Box S 3rd Gen PKR 27,000
+Xiaomi 32" TV 2026 PKR 47,000
+Xiaomi 43" TV FHD 2026 PKR 70,000
+Xiaomi 43" TV 4K QLED 2026 PKR 90,000
+Xiaomi 55" TV 4K QLED 2026 PKR 127,000 with Installation
+Xiaomi 65" TV 4K QLED 2026 PKR 182,000 with Installation
+
+GAMING MONITOR & ACCESSORIES
+Xiaomi Wireless Mouse Lite 2 PKR 3,000
+Xiaomi Gaming Mouse Lite PKR 6,000
+Xiaomi Wireless Keyboard & Mouse Combo PKR 8,500
+Xiaomi Gaming Monitor G27i 2026 PKR 50,000
+Xiaomi Curved Gaming Monitor G34WQi 2026 PKR 94,000
+Xiaomi Mini LED Gaming Monitor G Pro 27Qi 2026 PKR 105,000
+
+PROJECTOR
+Xiaomi Smart Projector L1 PKR 75,000
+
+FITNESS BAND
+Xiaomi Band 11 Active PKR 9,500
+Xiaomi Band 11 PKR 16,000
+Xiaomi Band 10 Ceramic Edition PKR 18,000
+Xiaomi Band 10 Pro PKR 22,000
+
+SMART WATCH
+Redmi Watch 5 Active PKR 10,500
+Redmi Watch 6 Active PKR 13,000
+Redmi Watch 5 Lite PKR 15,000
+Redmi Watch 6 Lite PKR 18,000
+Redmi Watch 6 PKR 29,000
+Xiaomi Watch 2 PKR 40,000
+Xiaomi Watch S5 PKR 47,000
+Infinix XWatch 3 WE PKR 5,000
+
+HEADPHONES
+Xiaomi Type-C Earphones PKR 2,100
+MI In-Ear Headphones Basic PKR 2,100
+Redmi Headphones Neo PKR 18,000
+
+EARBUDS
+Redmi Buds 6 Play PKR 5,000
+Redmi Buds 8 Active PKR 7,000
+Redmi Buds 8 Lite PKR 8,000
+Redmi Buds 8 PKR 13,000
+Redmi Buds 8 Pro PKR 19,000
+Xiaomi Buds 6 PKR 29,000
+Honor Earbuds X7e PKR 5,000
+Infinix Earbuds GT Buds 3 PKR 3,000
+Nothing CMF Buds PKR 10,000
+
+SPEAKER & SOUNDBAR
+Xiaomi Bluetooth Speaker Essential PKR 5,800
+Xiaomi Sound Pocket PKR 6,000
+Xiaomi Sound Outdoor 30W PKR 15,000
+Xiaomi Sound Party PKR 27,000
+Xiaomi Desktop Speaker Pro Set PKR 37,000
+Xiaomi Soundbar 2.0ch PKR 13,000
+Xiaomi Soundbar Pro 2.0ch PKR 30,000
+Xiaomi Soundbar Pro 2.1ch PKR 52,000
+
+POWER BANK
+Xiaomi 22.5W 10,000mAh Power Bank PKR 7,000
+Xiaomi 22.5W 20,000mAh Power Bank PKR 8,000
+Xiaomi 33W 10,000mAh Power Bank PKR 7,700
+Xiaomi 33W 20,000mAh Power Bank PKR 10,000
+Xiaomi 67W 10,000mAh Power Bank PKR 11,000
+Xiaomi 67W 20,000mAh Power Bank PKR 12,400
+Xiaomi Magnetic Power Bank 10,000mAh with Built-in Stand PKR 11,500
+Xiaomi 165W Power Bank 10,000mAh PKR 13,000
+Xiaomi 212W Hyper Charge 25,000mAh Power Bank PKR 28,000
+
+CHARGER & CABLE
+Xiaomi Magnetic Charging Cable for Smart Watch PKR 1,100
+Xiaomi 6A Cable PKR 1,800
+Xiaomi 6A Type C to Type C Cable PKR 2,300
+Xiaomi 20W Adapter PKR 3,500
+Xiaomi 22.5W Adapter PKR 3,500
+Xiaomi 33W Charger PKR 4,200
+Xiaomi 67W Adapter PKR 5,000
+MI 20W Wireless Charging Stand PKR 5,400
+
+LIGHT & FAN
+Xiaomi Night Light 3 PKR 4,900
+Xiaomi Desk Lamp Lite PKR 7,200
+MI Bedside Lamp 2 PKR 14,500
+MI Smart LED Bulb Warm White PKR 2,500
+Xiaomi LED Bulb White & Color PKR 4,000
+Xiaomi Magnetic Reading Light Bar PKR 5,000
+Xiaomi Smart Desktop Air Circulation Fan PKR 26,000
+
+SECURITY CAMERA
+Xiaomi Camera C201 PKR 9,5,00
+Xiaomi Camera C302 PKR 12,500
+Xiaomi Camera C400 PKR 17,500
+Xiaomi Camera C701 PKR 24,500
+Xiaomi Outdoor Camera CW100 Dual PKR 14,500
+
+VACUUM / ROBOT
+Xiaomi Robot Vacuum H40 PKR 80,000
+Xiaomi Robot Vacuum H50 PKR 110,000
+Xiaomi Truclean W20 Wet Dry Vacuum PKR 67,000
+Xiaomi Truclean W20 Wet Dry Vacuum Roller Brush PKR 4,000
+Xiaomi Truclean W30 Pro Wet Dry Vacuum PKR 95,000
+
+AIR PURIFIER & FILTER
+Xiaomi Air Purifier 4 Compact PKR 38,000
+Xiaomi Air Purifier 4 Compact Filter Pro PKR 8,500
+Xiaomi Air Purifier 4 Lite PKR 56,000
+Xiaomi Air Purifier 4 PKR 69,000
+Xiaomi Air Purifier 4 Filter PKR 11,500
+Xiaomi Air Purifier 4 Pro PKR 94,000
+Xiaomi Air Purifier Elite PKR 124,000
+Mijia Air Purifier 6 PKR 74,000
+Mijia Air Purifier 6 Plus PKR 114,000
+Mijia Air Purifier Max PKR 144,000
+
+HUMIDIFIER & DEHUMIDIFIER
+Xiaomi Smart Humidifier 2 PKR 19,000
+Xiaomi Smart Dehumidifier Lite PKR 58,000
+
+HOME APPLIANCE
+Mijia Lint Remover 2 PKR 4,200
+Xiaomi Portable Blender PKR 10,200
+Xiaomi Toaster PKR 11,000
+Mijia Capsule Coffee Machine PKR 30,000
+
+WIFI RANGE EXTENDER
+Xiaomi WiFi Range Extender N300 PKR 5,500
+MI WiFi Range Extender Pro PKR 6,500
+MI WiFi Range Extender AC1200 PKR 8,700
+
+HEALTH & BEAUTY
+Xiaomi Smart Temperature & Humidity Monitor 3 PKR 3,400
+Xiaomi Nose Hair Trimmer PKR 4,200
+MI Smart Scale 2 PKR 5,000
+Xiaomi Smart Scale S200 PKR 6,500
+Xiaomi Body Composition Scale S400 PKR 8,600
+Mijia Body Composition Scale S400 Pro PKR 13,000
+Xiaomi Compact Hair Dryer H101 PKR 7,000
+Xiaomi Smart Jump Rope PKR 7,500
+Xiaomi Oscillation Electric Toothbrush PKR 6,500
+Xiaomi Oscillation Electric Toothbrush Pro PKR 10,500
+Xiaomi Massage Gun Mini 2 PKR 16,000
+Xiaomi Water Flosser 2 PKR 8,500
+MI Grooming Kit Pro PKR 11,500
+Xiaomi Cordless Hair Straightener Brush PKR 16,000
+
+SMART LIFE
+Xiaomi Smart Plug 2 PKR 3,200
+Xiaomi Tag PKR 6,000
+MI 16 in 1 Ratchet Screwdriver PKR 5,500
+MI Cordless Screwdriver PKR 8,800
+Xiaomi Smart Scent Diffuser PKR 6,500
+Xiaomi Smart Scent Diffuser Refill PKR 2,300
+Xiaomi LCD Writing Tab 13.5" Color Edition PKR 6,500
+Xiaomi Zoom Floor Selfie Stick Tripod 62" PKR 9,000
+Xiaomi Portable Electric Air Compressor 2 PKR 13,000
+
+NON-PRODUCT STORE INFORMATION (keep outside catalog records):
+Cash on Delivery Available Across Karachi.
+Store Timings: Monday to Saturday 1:00 PM – 10:00 PM.

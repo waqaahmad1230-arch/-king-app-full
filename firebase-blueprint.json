@@ -451,6 +451,28 @@
       },
       "required": ["action", "targetType", "targetId", "actorUid", "createdAt"]
     },
+    "KingShopMobileMaster": {
+      "title": "KingShopMobileMaster",
+      "description": "Server-only Super Admin approved permanent Mobile Master Catalog records discovered beyond local seed",
+      "type": "object",
+      "properties": {
+        "brand": { "type": "string" },
+        "model": { "type": "string" },
+        "modelNumber": { "type": "string" },
+        "aliases": { "type": "array", "items": { "type": "string" } },
+        "ramVariants": { "type": "array", "items": { "type": "string" } },
+        "storageVariants": { "type": "array", "items": { "type": "string" } },
+        "imageUrl": { "type": "string" },
+        "imageStatus": { "type": "string", "enum": ["verified", "image_missing"] },
+        "dataProvider": { "type": "string" },
+        "retrievalDate": { "type": "string" },
+        "verificationStatus": { "type": "string" },
+        "syncedShopProductId": { "type": "string" },
+        "approvedAt": { "type": "string" },
+        "approvedBy": { "type": "string" }
+      },
+      "required": ["brand", "model", "modelNumber", "imageStatus", "dataProvider", "approvedAt"]
+    },
     "SpecialOffer": {
       "title": "SpecialOffer",
       "description": "KING SHOP promotional offer banner or video linked to existing catalog products",
@@ -783,6 +805,10 @@
     "/king_shop_admin_audit/{auditId}": {
       "schema": "KingShopAdminAudit",
       "description": "Server-only Super Admin audit logs for orders, wallet adjustments, and VIP overrides"
+    },
+    "/king_shop_mobile_master/{masterId}": {
+      "schema": "KingShopMobileMaster",
+      "description": "Server-only Super Admin approved Permanent Mobile Master Catalog models synced with KING SHOP"
     },
     "/king_shop_special_offers/{offerId}": {
       "schema": "SpecialOffer",

@@ -1,21 +1,22 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Smartphone,
   Search,
-  Filter,
-  CheckCircle2,
   ExternalLink,
   ShieldCheck,
   Upload,
   Eye,
   Info,
-  Lock,
   Loader2,
   Sparkles,
-  Layers,
   Check,
   Copy,
   Clipboard,
+  Globe,
+  AlertTriangle,
+  ImageOff,
+  CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import {
   PAKISTAN_MOBILE_MASTER_SEED,
@@ -29,140 +30,486 @@ import {
 import { subscribeCatalogProducts, createCatalogProduct } from '../services/catalogService';
 import { useAuth } from '../context/AuthContext';
 import { CatalogProduct } from '../types/catalog';
+import { uploadFileToCloudinary } from '../utils/cloudinaryUpload';
+import type {
+  ApproveDiscoveredModelResponse,
+  LiveDiscoveryProviderStatus,
+  MobileDiscoveryResult,
+  MobileDiscoverySearchResponse,
+  MobileSpecVerificationStatus,
+  PermanentMasterCatalogResponse,
+} from '../types/mobileDiscovery';
 
 interface MobileCatalogAdminSectionProps {
   showToast: (msg: string) => void;
+}
+
+function seedToDiscoveryFallback(seed: PakistanMobileSeedRecord): MobileDiscoveryResult {
+  const masterId = `ref-pk-${seed.brand.toLowerCase().replace(/[^a-z0-9]/g, '')}-${seed.model.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
+  const hasPhoto = Boolean(seed.imageUrl) && seed.imageStatus === 'verified';
+  return {
+    tempId: masterId,
+    catalogOrigin: 'local_seed_55',
+    masterId,
+    brand: seed.brand,
+    model: seed.model,
+    series: seed.series,
+    modelNumber: seed.modelNumber,
+    aliases: [],
+    ramVariants: seed.ramVariants,
+    storageVariants: seed.storageVariants,
+    display: seed.display,
+    processor: seed.processor,
+    gpu: seed.gpu,
+    rearCamera: seed.rearCamera,
+    frontCamera: seed.frontCamera,
+    battery: seed.battery,
+    charging: seed.charging,
+    os: seed.os,
+    network: seed.network,
+    dimensions: seed.dimensions,
+    weight: seed.weight,
+    colors: seed.colors,
+    launchYear: seed.launchYear,
+    pakistanAvailability: seed.pakistanAvailability,
+    warranty: seed.warranty,
+    ptaStatus: 'needs_verification',
+    imageUrl: hasPhoto ? seed.imageUrl : '',
+    galleryUrls: hasPhoto ? (seed.galleryUrls?.length ? seed.galleryUrls : [seed.imageUrl]) : [],
+    imageSource: seed.imageSource,
+    imageStatus: hasPhoto ? 'verified' : 'image_missing',
+    imageAttribution: {
+      status: hasPhoto ? 'verified' : 'image_missing',
+      imageUrl: hasPhoto ? seed.imageUrl : '',
+      galleryUrls: hasPhoto ? (seed.galleryUrls?.length ? seed.galleryUrls : [seed.imageUrl]) : [],
+      sourcePageUrl: seed.sourceUrl,
+      sourceDomain: hasPhoto ? 'commons.wikimedia.org' : '',
+      licenseStatus: hasPhoto ? 'creative_commons' : 'none',
+      licenseName: hasPhoto ? seed.imageSource : 'None',
+      modelMatchStatus: hasPhoto ? 'exact_match' : 'unmatched',
+      attributionText: hasPhoto
+        ? seed.imageSource
+        : 'Original Product Photo Not Available — Super Admin may upload an official verified photo.',
+    },
+    sourceUrl: seed.sourceUrl,
+    sources: seed.sourceUrl
+      ? [
+          {
+            title: `${seed.brand} ${seed.model} Specifications`,
+            uri: seed.sourceUrl,
+            domain: 'seed-catalog',
+          },
+        ]
+      : [],
+    webSearchQueries: [],
+    dataProvider: 'KING SHOP Local Seed Catalog (55 Models)',
+    retrievalDate: seed.verificationDate,
+    verificationDate: seed.verificationDate,
+    verificationStatus: 'verified',
+    specsVerification: {
+      display: 'verified',
+      processor: 'verified',
+      rearCamera: 'verified',
+      frontCamera: 'verified',
+      battery: 'verified',
+      os: 'verified',
+      network: 'verified',
+    },
+    duplicateStatus: {
+      isInLocal55: true,
+      isInPermanentMaster: false,
+      isInKingShop: false,
+      existingMasterId: masterId,
+    },
+  };
+}
+
+function getSpecStatusBadgeClass(status?: MobileSpecVerificationStatus) {
+  if (status === 'verified') return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+  if (status === 'not_found') return 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+  return 'bg-amber-500/15 text-amber-300 border-amber-500/30';
+}
+
+function formatSpecStatusLabel(status?: MobileSpecVerificationStatus) {
+  if (status === 'verified') return 'Verified';
+  if (status === 'not_found') return 'Not Found';
+  return 'Needs Verification';
 }
 
 export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSectionProps) {
   const { user } = useAuth();
   const isSuperAdminAuthed = user?.email === 'waqaahmad1230@gmail.com' && user?.emailVerified === true;
 
+  // Local Seed (55) + Permanent Master (king_shop_mobile_master) state
+  const [masterCatalogModels, setMasterCatalogModels] = useState<MobileDiscoveryResult[]>(() =>
+    PAKISTAN_MOBILE_MASTER_SEED.map(seedToDiscoveryFallback)
+  );
+  const [permanentMasterCount, setPermanentMasterCount] = useState(0);
+  const [isLoadingMaster, setIsLoadingMaster] = useState(false);
+
+  // Filters & Sorting
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<PakistanAvailabilityCategory | 'all'>('all');
   const [selectedBrand, setSelectedBrand] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'name_asc' | 'name_desc' | 'brand'>('newest');
-  const [selectedModelForModal, setSelectedModelForModal] = useState<PakistanMobileSeedRecord | null>(null);
-  const [activeModalPhotoIndex, setActiveModalPhotoIndex] = useState(0);
-  const [copiedModelId, setCopiedModelId] = useState<string | null>(null);
 
-  // Manual copy fallback modal state
+  // Live Gemini Search Grounding state
+  const [isSearchingLive, setIsSearchingLive] = useState(false);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [liveResults, setLiveResults] = useState<MobileDiscoveryResult[]>([]);
+  const [liveProviderStatus, setLiveProviderStatus] = useState<LiveDiscoveryProviderStatus | 'idle'>('idle');
+  const [liveProviderMessage, setLiveProviderMessage] = useState<string>(
+    'Ready for live global search beyond 55 local models using Gemini Google Search Grounding.'
+  );
+  const [liveGroundingModel, setLiveGroundingModel] = useState<string>('');
+  const [liveWebQueries, setLiveWebQueries] = useState<string[]>([]);
+  const [liveSearchPage, setLiveSearchPage] = useState(1);
+  const [liveHasMore, setLiveHasMore] = useState(false);
+  const [lastLiveQuery, setLastLiveQuery] = useState('');
+
+  // Verification Preview & Approval Modal state
+  const [reviewDraft, setReviewDraft] = useState<MobileDiscoveryResult | null>(null);
+  const [aliasesInputText, setAliasesInputText] = useState('');
+  const [ramInputText, setRamInputText] = useState('');
+  const [storageInputText, setStorageInputText] = useState('');
+  const [isApproving, setIsApproving] = useState(false);
+  const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
+  const [uploadProgressText, setUploadProgressText] = useState('');
+
+  // Copy state
+  const [copiedModelId, setCopiedModelId] = useState<string | null>(null);
   const [manualCopyText, setManualCopyText] = useState('');
   const [showManualCopyModal, setShowManualCopyModal] = useState(false);
 
-  // Super Admin missing photo upload modal state
-  const [uploadModalModel, setUploadModalModel] = useState<PakistanMobileSeedRecord | null>(null);
-  const [customPhotoInput, setCustomPhotoInput] = useState('');
-  const [customPhotoOverrides, setCustomPhotoOverrides] = useState<Record<string, string>>({});
-
-  // Live Catalog Products for Preview / Import check
+  // Live Catalog Products for Bulk Seed Import & duplicate visibility
   const [existingCatalog, setExistingCatalog] = useState<CatalogProduct[]>([]);
   const [isImporting, setIsImporting] = useState(false);
   const [previewResult, setPreviewResult] = useState<ReturnType<typeof previewMasterMobileImport> | null>(null);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
 
-  // Subscribe to live catalog products
-  React.useEffect(() => {
+  useEffect(() => {
     const unsubscribe = subscribeCatalogProducts(true, (list) => {
       setExistingCatalog(list);
     });
     return () => unsubscribe();
   }, []);
 
+  const loadMasterCatalog = useCallback(async () => {
+    if (!user || !isSuperAdminAuthed) return;
+    setIsLoadingMaster(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/shop/admin/mobile-master/catalog', {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      if (!res.ok) return;
+      const json = (await res.json()) as PermanentMasterCatalogResponse;
+      if (json.ok && Array.isArray(json.models)) {
+        setMasterCatalogModels(json.models);
+        setPermanentMasterCount(json.permanentMasterCount);
+      }
+    } catch {
+      // Keep local seed fallback silently if backend unavailable
+    } finally {
+      setIsLoadingMaster(false);
+    }
+  }, [user, isSuperAdminAuthed]);
+
+  useEffect(() => {
+    void loadMasterCatalog();
+  }, [loadMasterCatalog]);
+
   const auditReport = useMemo(() => generateCatalogAuditReport(PAKISTAN_MOBILE_MASTER_SEED), []);
+  const totalMasterModelsCount = masterCatalogModels.length;
 
   const availableBrands = useMemo(() => {
-    const brands = new Set(PAKISTAN_MOBILE_MASTER_SEED.map((r) => r.brand));
+    const brands = new Set([
+      ...masterCatalogModels.map((r) => r.brand),
+      ...liveResults.map((r) => r.brand),
+    ]);
     return Array.from(brands).sort();
-  }, []);
+  }, [masterCatalogModels, liveResults]);
 
-  const resolveRecord = (r: PakistanMobileSeedRecord): PakistanMobileSeedRecord => {
-    const key = `${r.brand}-${r.modelNumber}`;
-    if (customPhotoOverrides[key]) {
-      return {
-        ...r,
-        imageUrl: customPhotoOverrides[key],
-        galleryUrls: [customPhotoOverrides[key]],
-        imageStatus: 'verified',
-        imageSource: 'Super Admin Verified Upload',
-      };
+  const handleTriggerLiveSearch = async (targetPage = 1) => {
+    const cleanQuery = searchQuery.trim();
+    if (cleanQuery.length < 2) {
+      showToast('Enter at least 2 characters (brand, model, model #, or alias) to search.');
+      return;
     }
-    return r;
+    if (!isSuperAdminAuthed || !user) {
+      showToast('Verified Super Admin authentication required for Live Global Mobile Search.');
+      return;
+    }
+
+    const isPagination = targetPage > 1;
+    if (isPagination) {
+      setIsLoadingMore(true);
+    } else {
+      setIsSearchingLive(true);
+      setLiveHasMore(false);
+      setLiveSearchPage(1);
+    }
+
+    try {
+      const token = await user.getIdToken();
+      const excludeModels = isPagination
+        ? liveResults.map((m) => `${m.brand} ${m.model}`.trim())
+        : [];
+
+      const res = await fetch('/api/shop/admin/mobile-discovery/search', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          query: cleanQuery,
+          page: targetPage,
+          excludeModels,
+        }),
+      });
+
+      const data = (await res.json().catch(() => ({}))) as Partial<MobileDiscoverySearchResponse> & {
+        error?: { code?: string; message?: string };
+      };
+
+      const status = data.providerStatus || (res.ok ? 'ok' : 'provider_error');
+      const message =
+        data.providerMessage ||
+        data.error?.message ||
+        'Unable to query Live Gemini Search Grounding right now.';
+
+      setLiveProviderStatus(status);
+      setLiveProviderMessage(message);
+      setLiveGroundingModel(data.groundingModel || '');
+      setLiveWebQueries(Array.isArray(data.webSearchQueries) ? data.webSearchQueries : []);
+      setLastLiveQuery(cleanQuery);
+
+      const incoming = Array.isArray(data.liveDiscoveryResults) ? data.liveDiscoveryResults : [];
+      if (isPagination) {
+        setLiveResults((prev) => {
+          const seen = new Set(prev.map((p) => p.masterId));
+          const merged = [...prev];
+          for (const item of incoming) {
+            if (!seen.has(item.masterId)) {
+              seen.add(item.masterId);
+              merged.push(item);
+            }
+          }
+          return merged;
+        });
+      } else {
+        setLiveResults(incoming);
+      }
+      setLiveSearchPage(targetPage);
+      setLiveHasMore(Boolean(data.hasMore) && incoming.length > 0);
+
+      if (status === 'quota_exceeded') {
+        showToast('Gemini Search Grounding quota reached — check AI Vault / quota.');
+      } else if (status === 'api_not_configured') {
+        showToast('No Gemini API key configured in Admin AI Vault.');
+      } else if (incoming.length > 0) {
+        showToast(`Discovered ${incoming.length} live mobile model(s) beyond Master Catalog!`);
+      }
+    } catch (err: any) {
+      setLiveProviderStatus('provider_error');
+      setLiveProviderMessage(err?.message || 'Network error contacting live search backend.');
+      showToast('Live global search request failed.');
+    } finally {
+      setIsSearchingLive(false);
+      setIsLoadingMore(false);
+    }
   };
 
-  const filteredModels = useMemo(() => {
-    const list = PAKISTAN_MOBILE_MASTER_SEED.map(resolveRecord).filter((record) => {
-      const q = searchQuery.toLowerCase().trim();
-      const matchesSearch =
-        !q ||
-        record.brand.toLowerCase().includes(q) ||
-        record.model.toLowerCase().includes(q) ||
-        record.modelNumber.toLowerCase().includes(q) ||
-        record.series.toLowerCase().includes(q);
+  const openVerificationModal = (record: MobileDiscoveryResult) => {
+    setReviewDraft(structuredClone(record));
+    setAliasesInputText((record.aliases || []).join(', '));
+    setRamInputText((record.ramVariants || []).join(', '));
+    setStorageInputText((record.storageVariants || []).join(', '));
+    setUploadProgressText('');
+  };
 
+  const handleUploadOfficialPhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !reviewDraft) return;
+    if (!isSuperAdminAuthed) {
+      showToast('Verified Super Admin authentication required.');
+      return;
+    }
+
+    setIsUploadingPhoto(true);
+    setUploadProgressText('Starting Cloudinary upload...');
+    try {
+      const secureUrl = await uploadFileToCloudinary(file, 'image', (_pct, statusText) => {
+        setUploadProgressText(statusText);
+      });
+      setReviewDraft((prev) =>
+        prev
+          ? {
+              ...prev,
+              imageUrl: secureUrl,
+              galleryUrls: [secureUrl],
+              imageStatus: 'verified',
+              imageSource: 'Super Admin Uploaded Official Asset',
+              imageAttribution: {
+                status: 'verified',
+                imageUrl: secureUrl,
+                galleryUrls: [secureUrl],
+                sourcePageUrl: secureUrl,
+                sourceDomain: 'res.cloudinary.com',
+                licenseStatus: 'admin_uploaded',
+                licenseName: 'Super Admin Uploaded Official Asset',
+                modelMatchStatus: 'admin_verified',
+                attributionText: 'Verified Super Admin Cloudinary upload',
+              },
+            }
+          : null
+      );
+      showToast('Official photo uploaded to Cloudinary! Click Verify & Approve to save permanently.');
+    } catch (err: any) {
+      showToast(`Photo upload failed: ${err?.message || 'Upload error'}`);
+    } finally {
+      setIsUploadingPhoto(false);
+      setUploadProgressText('');
+    }
+  };
+
+  const handleApproveToMasterAndShop = async () => {
+    if (!reviewDraft) return;
+    if (!isSuperAdminAuthed || !user) {
+      showToast('Verified Super Admin authentication required.');
+      return;
+    }
+
+    const parsedAliases = aliasesInputText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const parsedRam = ramInputText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const parsedStorage = storageInputText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const payload: MobileDiscoveryResult = {
+      ...reviewDraft,
+      aliases: parsedAliases,
+      ramVariants: parsedRam.length > 0 ? parsedRam : ['Needs Verification'],
+      storageVariants: parsedStorage.length > 0 ? parsedStorage : ['Needs Verification'],
+    };
+
+    setIsApproving(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/shop/admin/mobile-discovery/approve', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = (await res.json().catch(() => ({}))) as Partial<ApproveDiscoveredModelResponse> & {
+        error?: { message?: string };
+      };
+
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error?.message || 'Approval failed.');
+      }
+
+      // Remove newly approved item from ephemeral liveResults list & refresh master catalog
+      setLiveResults((prev) =>
+        prev.filter((item) => item.tempId !== reviewDraft.tempId && item.masterId !== data.masterId)
+      );
+      await loadMasterCatalog();
+      setReviewDraft(null);
+
+      const syncNote =
+        data.shopSyncAction === 'created_draft'
+          ? `New KING SHOP draft created (${data.shopProductId})`
+          : `Already synced in KING SHOP (${data.shopProductId})`;
+      showToast(
+        `Approved ${payload.brand} ${payload.model}! Total Master Models: ${data.updatedTotalMasterCount}. ${syncNote}.`
+      );
+    } catch (err: any) {
+      showToast(`Approval failed: ${err?.message || 'Unknown error'}`);
+    } finally {
+      setIsApproving(false);
+    }
+  };
+
+  // Filtered display combining Live Web Discoveries (on top if present) + Permanent Master + Local 55
+  const filteredModels = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const qTokens = q.split(/\s+/).filter(Boolean);
+
+    const matchesLocalFilters = (record: MobileDiscoveryResult, isLiveItem: boolean) => {
       const matchesCategory =
         selectedCategory === 'all' || record.pakistanAvailability === selectedCategory;
-
       const matchesBrand =
         selectedBrand === 'all' || record.brand.toLowerCase() === selectedBrand.toLowerCase();
+      if (!matchesCategory || !matchesBrand) return false;
+      if (isLiveItem || !q) return true;
 
-      return matchesSearch && matchesCategory && matchesBrand;
-    });
+      const haystack = [
+        record.brand,
+        record.model,
+        record.modelNumber,
+        record.series,
+        ...(record.aliases || []),
+        record.processor,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return qTokens.every((tok) => haystack.includes(tok));
+    };
 
-    list.sort((a, b) => {
-      switch (sortBy) {
-        case 'newest':
-          return (b.launchYear - a.launchYear) || a.model.localeCompare(b.model);
-        case 'oldest':
-          return (a.launchYear - b.launchYear) || a.model.localeCompare(b.model);
-        case 'name_asc':
-          return a.model.localeCompare(b.model);
-        case 'name_desc':
-          return b.model.localeCompare(a.model);
-        case 'brand':
-          return a.brand.localeCompare(b.brand) || a.model.localeCompare(b.model);
-        default:
-          return 0;
-      }
-    });
+    const masterFiltered = masterCatalogModels.filter((r) => matchesLocalFilters(r, false));
+    const liveFiltered = liveResults.filter((r) => matchesLocalFilters(r, true));
 
-    return list;
-  }, [searchQuery, selectedCategory, selectedBrand, sortBy, customPhotoOverrides]);
+    const sortList = (list: MobileDiscoveryResult[]) => {
+      return [...list].sort((a, b) => {
+        switch (sortBy) {
+          case 'newest':
+            return b.launchYear - a.launchYear || a.model.localeCompare(b.model);
+          case 'oldest':
+            return a.launchYear - b.launchYear || a.model.localeCompare(b.model);
+          case 'name_asc':
+            return a.model.localeCompare(b.model);
+          case 'name_desc':
+            return b.model.localeCompare(a.model);
+          case 'brand':
+            return a.brand.localeCompare(b.brand) || a.model.localeCompare(b.model);
+          default:
+            return 0;
+        }
+      });
+    };
 
-  const handleSaveMissingPhotoUpload = () => {
-    if (!uploadModalModel) return;
-    if (!isSuperAdminAuthed) {
-      showToast('Super Admin authentication required to upload catalog photo.');
-      return;
-    }
-    const cleanUrl = customPhotoInput.trim();
-    if (!cleanUrl || !cleanUrl.startsWith('http')) {
-      showToast('Please provide a valid image URL starting with http/https.');
-      return;
-    }
-    const key = `${uploadModalModel.brand}-${uploadModalModel.modelNumber}`;
-    setCustomPhotoOverrides((prev) => ({
-      ...prev,
-      [key]: cleanUrl,
-    }));
-    showToast(`Original photo updated for ${uploadModalModel.brand} ${uploadModalModel.model}!`);
-    setUploadModalModel(null);
-    setCustomPhotoInput('');
-  };
+    return [...sortList(liveFiltered), ...sortList(masterFiltered)];
+  }, [masterCatalogModels, liveResults, searchQuery, selectedCategory, selectedBrand, sortBy]);
 
-  const handleCopyPayload = async (record: PakistanMobileSeedRecord) => {
+  const handleCopyPayload = async (record: MobileDiscoveryResult) => {
     if (!isSuperAdminAuthed) {
       showToast('Verified Super Admin authentication required to copy master catalog data.');
       return;
     }
-    const targetRecord = resolveRecord(record);
-    const payloadText = getPakistanModelCopyPayload(targetRecord);
+    const payloadText = getPakistanModelCopyPayload(record as any);
     try {
       await navigator.clipboard.writeText(payloadText);
-      const copyKey = `${targetRecord.brand}-${targetRecord.modelNumber}`;
+      const copyKey = `${record.brand}-${record.modelNumber}-${record.masterId}`;
       setCopiedModelId(copyKey);
       setTimeout(() => setCopiedModelId(null), 2500);
-      showToast(`Copied complete product details for ${targetRecord.brand} ${targetRecord.model}! Paste into KING Shop Add Product form.`);
+      showToast(
+        `Copied complete product details for ${record.brand} ${record.model}! Paste into KING Shop Add Product form.`
+      );
     } catch {
       setManualCopyText(payloadText);
       setShowManualCopyModal(true);
@@ -187,7 +534,6 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
     setIsImporting(true);
     try {
       const { importedProducts } = executeMasterMobileImport(existingCatalog, PAKISTAN_MOBILE_MASTER_SEED);
-      
       const newItems = importedProducts.slice(existingCatalog.length);
       let successfullySaved = 0;
 
@@ -217,7 +563,9 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
         }
       }
 
-      showToast(`Successfully imported ${successfullySaved} new reference models into KING Shop catalog! (Draft / Inactive)`);
+      showToast(
+        `Successfully imported ${successfullySaved} new reference models into KING Shop catalog! (Draft / Inactive)`
+      );
       setShowPreviewModal(false);
     } catch (err: any) {
       showToast(`Import failed: ${err?.message || 'Unknown error'}`);
@@ -256,32 +604,52 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
     }
   };
 
+  const isProviderErrorState =
+    liveProviderStatus === 'quota_exceeded' ||
+    liveProviderStatus === 'api_not_configured' ||
+    liveProviderStatus === 'provider_error' ||
+    liveProviderStatus === 'timeout';
+
   return (
     <div className="space-y-5">
       {/* Section Header & Summary Banner */}
       <div className="p-5 rounded-2xl bg-[#080d1a] border border-blue-500/30 shadow-[0_0_24px_rgba(37,99,235,0.12)] flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="space-y-1.5">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <div className="w-8 h-8 rounded-xl bg-blue-500/15 border border-blue-500/35 flex items-center justify-center text-blue-400">
               <Smartphone className="w-4 h-4" />
             </div>
             <h2 className="text-base font-black text-white">
-              Pakistan Mobile Master Catalog ({auditReport.totalModels} Verified Models)
+              Pakistan Mobile Master Catalog ({totalMasterModelsCount} Total Models)
             </h2>
+            {permanentMasterCount > 0 && (
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                55 Seed + {permanentMasterCount} Approved
+              </span>
+            )}
           </div>
           <p className="text-xs text-slate-400 max-w-2xl">
-            Premium visual mobile database with original verified product images, complete specifications, and one-click &quot;Copy Complete Product Details&quot; integration for KING Shop Add Products form.
+            Live global smartphone &amp; feature phone discovery powered by Gemini Google Search Grounding + Wikimedia/OEM photo verification. Approve any new model to save permanently &amp; auto-sync an inactive draft into KING SHOP.
           </p>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
+            onClick={() => void loadMasterCatalog()}
+            disabled={isLoadingMaster}
+            className="px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isLoadingMaster ? 'animate-spin' : ''}`} />
+            <span>Sync</span>
+          </button>
+          <button
+            type="button"
             onClick={handleOpenPreview}
             className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-black text-xs flex items-center gap-2 transition shadow-lg shadow-blue-600/20 cursor-pointer"
           >
             <Upload className="w-4 h-4" />
-            <span>Preview &amp; Bulk Import</span>
+            <span>Bulk Import 55 Seed</span>
           </button>
         </div>
       </div>
@@ -293,7 +661,7 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
           <div className="text-xl font-black text-emerald-400 font-mono tabular-nums">
             {auditReport.byCategory.official_launch}
           </div>
-          <div className="text-[10px] text-slate-500">PTA official models</div>
+          <div className="text-[10px] text-slate-500">Seed baseline</div>
         </div>
 
         <div className="p-3.5 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-1">
@@ -301,7 +669,7 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
           <div className="text-xl font-black text-blue-400 font-mono tabular-nums">
             {auditReport.byCategory.common_import}
           </div>
-          <div className="text-[10px] text-slate-500">Imported flagships</div>
+          <div className="text-[10px] text-slate-500">Seed baseline</div>
         </div>
 
         <div className="p-3.5 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-1">
@@ -321,18 +689,18 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
         </div>
       </div>
 
-      {/* Original Photo Completion Audit Status */}
+      {/* Original Photo Completion & Master Status */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         <div className="p-3 rounded-2xl bg-[#060a14] border border-blue-500/20 space-y-1">
-          <div className="text-[10px] uppercase font-bold text-slate-400">Total Models</div>
+          <div className="text-[10px] uppercase font-bold text-slate-400">Master Catalog</div>
           <div className="text-lg font-black text-white font-mono tabular-nums">
-            {auditReport.totalModels}
+            {totalMasterModelsCount}
           </div>
-          <div className="text-[10px] text-slate-500">25 Pakistan Brands</div>
+          <div className="text-[10px] text-slate-500">55 Seed + {permanentMasterCount} Approved</div>
         </div>
 
         <div className="p-3 rounded-2xl bg-[#060a14] border border-emerald-500/30 space-y-1">
-          <div className="text-[10px] uppercase font-bold text-slate-400">Photos Verified</div>
+          <div className="text-[10px] uppercase font-bold text-slate-400">Seed Verified Photos</div>
           <div className="text-lg font-black text-emerald-400 font-mono tabular-nums">
             {auditReport.originalPhotosVerifiedCount}
           </div>
@@ -344,310 +712,670 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
           <div className="text-lg font-black text-amber-400 font-mono tabular-nums">
             {auditReport.missingPhotosCount}
           </div>
-          <div className="text-[10px] text-amber-400/80">Historic / Local Models</div>
+          <div className="text-[10px] text-amber-400/80">No Fake Fallbacks</div>
         </div>
 
-        <div className="p-3 rounded-2xl bg-[#060a14] border border-slate-800 space-y-1">
-          <div className="text-[10px] uppercase font-bold text-slate-400">Broken URLs</div>
-          <div className="text-lg font-black text-emerald-400 font-mono tabular-nums">
-            {auditReport.brokenUrlsCount}
+        <div className="p-3 rounded-2xl bg-[#060a14] border border-purple-500/30 space-y-1">
+          <div className="text-[10px] uppercase font-bold text-slate-400">Live Web Found</div>
+          <div className="text-lg font-black text-purple-400 font-mono tabular-nums">
+            {liveResults.length}
           </div>
-          <div className="text-[10px] text-slate-500">100% Valid Assets</div>
+          <div className="text-[10px] text-purple-300/80">Pending Review</div>
         </div>
 
         <div className="p-3 rounded-2xl bg-[#060a14] border border-slate-800 space-y-1 col-span-2 sm:col-span-1">
-          <div className="text-[10px] uppercase font-bold text-slate-400">Mismatched / AI</div>
-          <div className="text-lg font-black text-emerald-400 font-mono tabular-nums">
-            {auditReport.mismatchedImagesCount}
+          <div className="text-[10px] uppercase font-bold text-slate-400">Fake / AI Photos</div>
+          <div className="text-lg font-black text-emerald-400 font-mono tabular-nums">0</div>
+          <div className="text-[10px] text-slate-500">Strictly Blocked</div>
+        </div>
+      </div>
+
+      {/* Live Global Search & Provider Status Banner */}
+      <div
+        className={`p-4 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs ${
+          isProviderErrorState
+            ? 'bg-rose-950/30 border-rose-500/40'
+            : liveResults.length > 0
+            ? 'bg-purple-950/20 border-purple-500/40'
+            : 'bg-[#070b16] border-slate-800'
+        }`}
+      >
+        <div className="flex items-start gap-3">
+          <div
+            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 mt-0.5 ${
+              isProviderErrorState
+                ? 'bg-rose-500/15 border border-rose-500/30 text-rose-400'
+                : 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400'
+            }`}
+          >
+            {isProviderErrorState ? <AlertTriangle className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
           </div>
-          <div className="text-[10px] text-slate-500">Zero Fake Photos</div>
+          <div>
+            <div className="font-bold text-white flex items-center gap-2 flex-wrap">
+              <span>Live Global Mobile Discovery (Gemini Search Grounding)</span>
+              {liveResults.length > 0 && (
+                <span className="text-[10px] px-2 py-0.5 rounded-md font-bold bg-purple-500/20 text-purple-300 border border-purple-500/30">
+                  {liveResults.length} Live Discovery Result(s)
+                </span>
+              )}
+              {liveGroundingModel && (
+                <span className="text-[10px] px-2 py-0.5 rounded-md font-mono bg-slate-800 text-slate-300 border border-slate-700">
+                  {liveGroundingModel}
+                </span>
+              )}
+            </div>
+            <p className={`text-[11px] mt-0.5 ${isProviderErrorState ? 'text-rose-200' : 'text-slate-400'}`}>
+              {liveProviderMessage}
+            </p>
+            {liveWebQueries.length > 0 && (
+              <p className="text-[10px] text-slate-500 mt-1 font-mono truncate max-w-2xl">
+                Search Queries: {liveWebQueries.join(' • ')}
+              </p>
+            )}
+          </div>
+        </div>
+        <div className="text-[11px] font-mono text-slate-400 shrink-0">
+          Status:{' '}
+          <span
+            className={`font-bold uppercase ${
+              isProviderErrorState
+                ? 'text-rose-400'
+                : liveProviderStatus === 'ok'
+                ? 'text-emerald-400'
+                : 'text-amber-300'
+            }`}
+          >
+            {liveProviderStatus}
+          </span>
         </div>
       </div>
 
       {/* Search & Filter Toolbar */}
-      <div className="p-4 rounded-2xl bg-[#070b16] border border-slate-800 flex flex-col md:flex-row gap-3 items-center justify-between">
-        <div className="relative w-full md:w-80">
-          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search by model, brand, model #..."
-            className="w-full bg-[#040711] border border-slate-700/80 focus:border-blue-500 text-white text-xs rounded-xl pl-10 pr-3 py-2.5 focus:outline-none"
-          />
-        </div>
+      <div className="p-4 rounded-2xl bg-[#070b16] border border-slate-800 space-y-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleTriggerLiveSearch(1);
+          }}
+          className="flex flex-col md:flex-row gap-2.5 items-stretch md:items-center justify-between"
+        >
+          <div className="relative flex-1 flex items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search any global model, Pakistani brand (Dcode, Sparx, Vgotel), model # or alias..."
+                className="w-full bg-[#040711] border border-slate-700/80 focus:border-blue-500 text-white text-xs rounded-xl pl-10 pr-3 py-2.5 focus:outline-none"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={isSearchingLive || searchQuery.trim().length < 2}
+              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-purple-600 to-blue-600 hover:from-purple-500 hover:to-blue-500 text-white font-black text-xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              {isSearchingLive ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Searching Web...</span>
+                </>
+              ) : (
+                <>
+                  <Globe className="w-3.5 h-3.5" />
+                  <span>Search Live Web</span>
+                </>
+              )}
+            </button>
+          </div>
 
-        <div className="flex items-center gap-2 w-full md:w-auto overflow-x-auto pb-1 md:pb-0 scrollbar-none">
-          {/* Brand Filter */}
-          <select
-            value={selectedBrand}
-            onChange={(e) => setSelectedBrand(e.target.value)}
-            className="bg-[#040711] border border-slate-700/80 text-white text-xs rounded-xl px-3 py-2.5 focus:outline-none"
-          >
-            <option value="all">All Brands ({availableBrands.length})</option>
-            {availableBrands.map((brand) => (
-              <option key={brand} value={brand}>
-                {brand}
-              </option>
-            ))}
-          </select>
+          <div className="flex items-center gap-2 overflow-x-auto pb-1 md:pb-0 scrollbar-none">
+            <select
+              value={selectedBrand}
+              onChange={(e) => setSelectedBrand(e.target.value)}
+              className="bg-[#040711] border border-slate-700/80 text-white text-xs rounded-xl px-3 py-2.5 focus:outline-none"
+            >
+              <option value="all">All Brands ({availableBrands.length})</option>
+              {availableBrands.map((brand) => (
+                <option key={brand} value={brand}>
+                  {brand}
+                </option>
+              ))}
+            </select>
 
-          {/* Sort By Filter */}
-          <select
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as any)}
-            className="bg-[#040711] border border-slate-700/80 text-white text-xs rounded-xl px-3 py-2.5 focus:outline-none"
-          >
-            <option value="newest">Year: Newest</option>
-            <option value="oldest">Year: Oldest</option>
-            <option value="name_asc">Name: A to Z</option>
-            <option value="name_desc">Name: Z to A</option>
-            <option value="brand">Brand: A to Z</option>
-          </select>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as any)}
+              className="bg-[#040711] border border-slate-700/80 text-white text-xs rounded-xl px-3 py-2.5 focus:outline-none"
+            >
+              <option value="newest">Year: Newest</option>
+              <option value="oldest">Year: Oldest</option>
+              <option value="name_asc">Name: A to Z</option>
+              <option value="name_desc">Name: Z to A</option>
+              <option value="brand">Brand: A to Z</option>
+            </select>
+          </div>
+        </form>
 
-          {/* Category Filter Pills */}
-          <div className="flex items-center gap-1.5 shrink-0">
-            {(['all', 'official_launch', 'common_import', 'discontinued_older', 'feature_phone'] as const).map((cat) => (
+        {/* Category Filter Tabs */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+          {(['all', 'official_launch', 'common_import', 'discontinued_older', 'feature_phone'] as const).map(
+            (cat) => (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setSelectedCategory(cat)}
-                className={`px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer whitespace-nowrap ${
                   selectedCategory === cat
                     ? 'bg-blue-600 text-white shadow-md'
                     : 'bg-[#040711] text-slate-400 border border-slate-800 hover:text-white'
                 }`}
               >
-                {cat === 'all' ? 'All Models' : formatCategoryName(cat)}
+                {cat === 'all' ? 'All Categories' : formatCategoryName(cat)}
               </button>
-            ))}
-          </div>
+            )
+          )}
         </div>
       </div>
 
-      {/* Premium Visual Model Cards Grid */}
+      {/* Model Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filteredModels.map((model, idx) => (
-          <div
-            key={`${model.brand}-${model.model}-${idx}`}
-            className="bg-[#070b16] border border-slate-800/90 hover:border-blue-500/40 rounded-2xl p-4 flex flex-col justify-between space-y-3 transition group shadow-lg"
-          >
-            <div className="space-y-3">
-              {/* Image Preview & Brand Header */}
-              <div className="relative aspect-[16/9] w-full rounded-xl overflow-hidden bg-[#040711] border border-slate-800">
-                <img
-                  src={model.imageUrl}
-                  alt={`${model.brand} ${model.model}`}
-                  className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = 'https://images.unsplash.com/photo-1580910051074-3eb694886505?w=800&auto=format&fit=crop&q=80';
-                  }}
-                />
-                <div className="absolute top-2 left-2 flex items-center gap-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-slate-950 bg-amber-400 px-2 py-0.5 rounded-md shadow">
-                    {model.brand}
-                  </span>
+        {filteredModels.map((model, idx) => {
+          const isLive = model.catalogOrigin === 'live_web_discovery';
+          const isPermanent = model.catalogOrigin === 'permanent_master';
+          const copyKey = `${model.brand}-${model.modelNumber}-${model.masterId}`;
+          return (
+            <div
+              key={`${model.tempId}-${idx}`}
+              className={`bg-[#070b16] border rounded-2xl p-4 flex flex-col justify-between space-y-3 transition group shadow-lg ${
+                isLive
+                  ? 'border-purple-500/40 hover:border-purple-400'
+                  : isPermanent
+                  ? 'border-emerald-500/35 hover:border-emerald-400'
+                  : 'border-slate-800/90 hover:border-blue-500/40'
+              }`}
+            >
+              <div className="space-y-3">
+                {/* Image Preview OR Explicit Non-<img> Missing Photo Placeholder */}
+                <div className="relative aspect-[16/9] w-full rounded-xl overflow-hidden bg-[#040711] border border-slate-800">
+                  {model.imageStatus === 'verified' && model.imageUrl ? (
+                    <img
+                      src={model.imageUrl}
+                      alt={`${model.brand} ${model.model}`}
+                      className="w-full h-full object-cover group-hover:scale-105 transition duration-300"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-center p-3 bg-gradient-to-br from-slate-900 to-[#040711]">
+                      <ImageOff className="w-7 h-7 text-amber-400/80" />
+                      <span className="text-[11px] font-bold text-amber-300">
+                        Original Photo Not Available
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        No fake/stock images shown • Click Verify to upload
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="absolute top-2 left-2 flex items-center gap-1.5 flex-wrap">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-950 bg-amber-400 px-2 py-0.5 rounded-md shadow">
+                      {model.brand}
+                    </span>
+                    {isLive ? (
+                      <span className="text-[9px] font-black bg-purple-600 text-white px-2 py-0.5 rounded-md shadow">
+                        Live Web Discovery
+                      </span>
+                    ) : isPermanent ? (
+                      <span className="text-[9px] font-black bg-emerald-600 text-white px-2 py-0.5 rounded-md shadow">
+                        Permanent Master
+                      </span>
+                    ) : (
+                      <span className="text-[9px] font-black bg-blue-600/90 text-white px-2 py-0.5 rounded-md shadow">
+                        Local Master (55)
+                      </span>
+                    )}
+                    {model.duplicateStatus?.isInKingShop && (
+                      <span className="text-[9px] font-black bg-emerald-400 text-slate-950 px-2 py-0.5 rounded-md shadow">
+                        In KING SHOP
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="absolute top-2 right-2">
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-md border shadow backdrop-blur-md ${getCategoryBadgeColor(
+                        model.pakistanAvailability
+                      )}`}
+                    >
+                      {formatCategoryName(model.pakistanAvailability)}
+                    </span>
+                  </div>
                 </div>
-                <div className="absolute top-2 right-2">
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shadow backdrop-blur-md ${getCategoryBadgeColor(model.pakistanAvailability)}`}>
-                    {formatCategoryName(model.pakistanAvailability)}
+
+                <div>
+                  <h3 className="text-sm font-black text-white group-hover:text-blue-300 transition truncate">
+                    {model.model}
+                  </h3>
+                  <p className="text-[11px] font-mono text-slate-400 flex items-center justify-between gap-2">
+                    <span className="truncate">Model #: {model.modelNumber}</span>
+                    <span className="text-slate-500 shrink-0">{model.launchYear}</span>
+                  </p>
+                  {model.aliases && model.aliases.length > 0 && (
+                    <p className="text-[10px] text-purple-300/90 mt-0.5 truncate">
+                      Aliases: {model.aliases.join(', ')}
+                    </p>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-300 bg-[#040711] p-2.5 rounded-xl border border-slate-800/80">
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Display:</span>
+                    <span className="font-semibold truncate block">{model.display.size}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Processor:</span>
+                    <span className="font-semibold truncate block">{model.processor}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Camera:</span>
+                    <span className="font-semibold truncate block">{model.rearCamera}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block text-[10px]">Battery:</span>
+                    <span className="font-semibold truncate block">{model.battery}</span>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-1">
+                  {model.ramVariants.map((r) => (
+                    <span
+                      key={r}
+                      className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] text-slate-300 font-mono"
+                    >
+                      {r} RAM
+                    </span>
+                  ))}
+                  {model.storageVariants.map((s) => (
+                    <span
+                      key={s}
+                      className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] text-slate-300 font-mono"
+                    >
+                      {s}
+                    </span>
+                  ))}
+                </div>
+
+                <div className="text-[10px] text-slate-400 flex items-center justify-between gap-2 bg-slate-900/50 px-2.5 py-1.5 rounded-lg border border-slate-800">
+                  <span className="truncate">{model.dataProvider}</span>
+                  <span
+                    className={`font-bold shrink-0 ${
+                      model.imageStatus === 'verified' ? 'text-emerald-400' : 'text-amber-400'
+                    }`}
+                  >
+                    {model.imageStatus === 'verified' ? '✓ Photo Verified' : 'Image Missing'}
                   </span>
                 </div>
               </div>
 
-              <div>
-                <h3 className="text-sm font-black text-white group-hover:text-blue-300 transition truncate">
-                  {model.model}
-                </h3>
-                <p className="text-[11px] font-mono text-slate-400 flex items-center justify-between">
-                  <span>Model: {model.modelNumber}</span>
-                  <span className="text-slate-500">{model.launchYear}</span>
-                </p>
-              </div>
+              <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => openVerificationModal(model)}
+                  className={`px-3 py-2 rounded-xl font-bold text-xs flex items-center gap-1.5 transition cursor-pointer ${
+                    isLive
+                      ? 'bg-purple-600 hover:bg-purple-500 text-white'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                  }`}
+                >
+                  {isLive ? <ShieldCheck className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5 text-blue-400" />}
+                  <span>{isLive ? 'Verify & Approve' : 'Specs / Sync'}</span>
+                </button>
 
-              <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-300 bg-[#040711] p-2.5 rounded-xl border border-slate-800/80">
-                <div>
-                  <span className="text-slate-500 block text-[10px]">Display:</span>
-                  <span className="font-semibold truncate block">{model.display.size}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[10px]">Processor:</span>
-                  <span className="font-semibold truncate block">{model.processor}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[10px]">Camera:</span>
-                  <span className="font-semibold truncate block">{model.rearCamera}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500 block text-[10px]">Battery:</span>
-                  <span className="font-semibold truncate block">{model.battery}</span>
-                </div>
-              </div>
-
-              <div className="flex flex-wrap gap-1">
-                {model.ramVariants.map((r) => (
-                  <span key={r} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] text-slate-300 font-mono">
-                    {r} RAM
-                  </span>
-                ))}
-                {model.storageVariants.map((s) => (
-                  <span key={s} className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-[10px] text-slate-300 font-mono">
-                    {s}
-                  </span>
-                ))}
-              </div>
-
-              <div className="text-[10px] text-slate-400 flex items-center justify-between bg-slate-900/50 px-2.5 py-1.5 rounded-lg border border-slate-800">
-                <span className="truncate">Source: {model.imageSource}</span>
-                <span className="text-emerald-400 font-bold shrink-0">✓ Verified</span>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPayload(model)}
+                  className={`px-3.5 py-2 rounded-xl text-slate-950 font-black text-xs flex items-center gap-1.5 transition shadow-md cursor-pointer whitespace-nowrap ${
+                    copiedModelId === copyKey
+                      ? 'bg-emerald-400 shadow-emerald-500/20 text-slate-950'
+                      : 'bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 shadow-amber-500/20'
+                  }`}
+                >
+                  {copiedModelId === copyKey ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      <span>Copied!</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3.5 h-3.5 stroke-[2.5]" />
+                      <span>Copy Details</span>
+                    </>
+                  )}
+                </button>
               </div>
             </div>
-
-            <div className="pt-2 border-t border-slate-800/80 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setSelectedModelForModal(model)}
-                className="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center gap-1 transition cursor-pointer"
-              >
-                <Eye className="w-3.5 h-3.5 text-blue-400" />
-                <span>Specs</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void handleCopyPayload(model)}
-                className={`px-3.5 py-2 rounded-xl text-slate-950 font-black text-xs flex items-center gap-1.5 transition shadow-md cursor-pointer whitespace-nowrap ${
-                  copiedModelId === `${model.brand}-${model.modelNumber}`
-                    ? 'bg-emerald-400 shadow-emerald-500/20 text-slate-950'
-                    : 'bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 shadow-amber-500/20'
-                }`}
-              >
-                {copiedModelId === `${model.brand}-${model.modelNumber}` ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 stroke-[3]" />
-                    <span>Copied!</span>
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-3.5 h-3.5 stroke-[2.5]" />
-                    <span>Copy Product Details</span>
-                  </>
-                )}
-              </button>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
-      {filteredModels.length === 0 && (
-        <div className="p-12 text-center bg-[#070b16] rounded-2xl border border-slate-800 space-y-2">
-          <Info className="w-8 h-8 text-slate-500 mx-auto" />
-          <h4 className="text-sm font-bold text-white">No matching mobile models found</h4>
-          <p className="text-xs text-slate-400">Try adjusting your search query, brand, or category filters.</p>
+      {/* Pagination Load More for Live Search Results */}
+      {liveHasMore && lastLiveQuery && (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            disabled={isLoadingMore}
+            onClick={() => void handleTriggerLiveSearch(liveSearchPage + 1)}
+            className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-black text-xs flex items-center gap-2 transition cursor-pointer disabled:opacity-50 shadow-lg"
+          >
+            {isLoadingMore ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" />
+                <span>Loading Additional Web Results...</span>
+              </>
+            ) : (
+              <>
+                <Globe className="w-4 h-4" />
+                <span>Load More Web Results (Page {liveSearchPage + 1})</span>
+              </>
+            )}
+          </button>
         </div>
       )}
 
-      {/* FULL SPECIFICATIONS MODAL */}
-      {selectedModelForModal && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md p-4 flex items-center justify-center overflow-y-auto">
-          <div className="bg-[#080d1a] border border-blue-500/40 rounded-3xl p-6 max-w-xl w-full space-y-4 shadow-2xl my-8 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+      {filteredModels.length === 0 && (
+        <div className="p-10 text-center bg-[#070b16] rounded-2xl border border-slate-800 space-y-3">
+          <Info className="w-8 h-8 text-slate-500 mx-auto" />
+          <h4 className="text-sm font-bold text-white">No local Master Catalog matches for this filter</h4>
+          <p className="text-xs text-slate-400 max-w-md mx-auto">
+            Click &quot;Search Live Web&quot; above to search billions of global mobile models beyond the local Master Catalog.
+          </p>
+          {searchQuery.trim().length >= 2 && (
+            <button
+              type="button"
+              disabled={isSearchingLive}
+              onClick={() => void handleTriggerLiveSearch(1)}
+              className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>Search Live Web for &quot;{searchQuery.trim()}&quot;</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* VERIFICATION PREVIEW & APPROVAL MODAL */}
+      {reviewDraft && (
+        <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md p-4 flex items-center justify-center overflow-y-auto">
+          <div className="bg-[#080d1a] border border-purple-500/40 rounded-3xl p-6 max-w-2xl w-full space-y-4 shadow-2xl my-8 max-h-[92vh] overflow-y-auto">
+            <div className="flex items-start justify-between pb-3 border-b border-slate-800 gap-3">
               <div>
-                <span className="text-[11px] font-black uppercase text-blue-400">
-                  {selectedModelForModal.brand} • {selectedModelForModal.series}
-                </span>
-                <h3 className="text-lg font-black text-white">{selectedModelForModal.model}</h3>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-[11px] font-black uppercase text-blue-400">
+                    {reviewDraft.brand} • {reviewDraft.series}
+                  </span>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-800 text-slate-300">
+                    {reviewDraft.catalogOrigin === 'live_web_discovery'
+                      ? 'Live Web Discovery'
+                      : reviewDraft.catalogOrigin === 'permanent_master'
+                      ? 'Permanent Master'
+                      : 'Local Seed (55)'}
+                  </span>
+                </div>
+                <h3 className="text-lg font-black text-white mt-0.5">{reviewDraft.model}</h3>
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedModelForModal(null)}
+                disabled={isApproving}
+                onClick={() => setReviewDraft(null)}
                 className="w-8 h-8 rounded-full bg-slate-800 text-slate-400 hover:text-white flex items-center justify-center transition cursor-pointer"
               >
                 ✕
               </button>
             </div>
 
-            <div className="space-y-3 text-xs">
-              <div className="aspect-[16/9] w-full rounded-xl overflow-hidden bg-[#040711] border border-slate-800">
-                <img
-                  src={selectedModelForModal.imageUrl}
-                  alt={selectedModelForModal.model}
-                  className="w-full h-full object-cover"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2 p-3 rounded-xl bg-[#040711] border border-slate-800">
-                <div>
-                  <span className="text-slate-500">Model Number:</span>
-                  <div className="font-mono font-bold text-white">{selectedModelForModal.modelNumber}</div>
-                </div>
-                <div>
-                  <span className="text-slate-500">Launch Year:</span>
-                  <div className="font-bold text-white">{selectedModelForModal.launchYear}</div>
-                </div>
-                <div>
-                  <span className="text-slate-500">Pakistan Availability:</span>
-                  <div className="font-bold text-emerald-400">{formatCategoryName(selectedModelForModal.pakistanAvailability)}</div>
-                </div>
-                <div>
-                  <span className="text-slate-500">PTA Status:</span>
-                  <div className="font-bold text-amber-300">Needs Verification</div>
+            <div className="space-y-4 text-xs">
+              {/* Duplicate & Sync Status Banner */}
+              <div className="p-3 rounded-xl bg-[#040711] border border-slate-800 flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="font-bold text-slate-200 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Duplicate &amp; KING SHOP Sync Check</span>
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Local 55: {reviewDraft.duplicateStatus?.isInLocal55 ? 'Present' : 'New'} • Permanent Master:{' '}
+                    {reviewDraft.duplicateStatus?.isInPermanentMaster ? 'Saved' : 'New'} • KING SHOP:{' '}
+                    {reviewDraft.duplicateStatus?.isInKingShop
+                      ? `Synced (${reviewDraft.duplicateStatus.existingShopProductName || reviewDraft.duplicateStatus.existingShopProductId})`
+                      : 'Will Create 1 Inactive Draft (Price: 0, Stock: 0)'}
+                  </div>
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <h4 className="font-bold text-slate-300 uppercase text-[11px] tracking-wider">Display &amp; Hardware</h4>
+              {/* Photo Verification & Super Admin Upload */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="aspect-[16/10] w-full rounded-xl overflow-hidden bg-[#040711] border border-slate-800">
+                  {reviewDraft.imageStatus === 'verified' && reviewDraft.imageUrl ? (
+                    <img
+                      src={reviewDraft.imageUrl}
+                      alt={`${reviewDraft.brand} ${reviewDraft.model}`}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex flex-col items-center justify-center gap-1.5 p-3 text-center">
+                      <ImageOff className="w-7 h-7 text-amber-400" />
+                      <span className="text-[11px] font-bold text-amber-300">Original Photo Not Available</span>
+                      <span className="text-[10px] text-slate-500">
+                        Upload official OEM / box photo below if available.
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="p-3 rounded-xl bg-[#040711] border border-slate-800 space-y-2 flex flex-col justify-between">
+                  <div className="space-y-1 text-[11px]">
+                    <div className="font-bold text-slate-200">Photo License &amp; Attribution</div>
+                    <div className="text-slate-400">
+                      License: <span className="text-white">{reviewDraft.imageAttribution.licenseName}</span>
+                    </div>
+                    <div className="text-slate-400">
+                      Match: <span className="text-white">{reviewDraft.imageAttribution.modelMatchStatus}</span>
+                    </div>
+                    <div className="text-slate-400 truncate">
+                      Domain: <span className="text-white">{reviewDraft.imageAttribution.sourceDomain || 'None'}</span>
+                    </div>
+                    {reviewDraft.imageAttribution.sourcePageUrl && (
+                      <a
+                        href={reviewDraft.imageAttribution.sourcePageUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-blue-400 hover:text-blue-300 inline-flex items-center gap-1 font-bold"
+                      >
+                        <span>View Image Source Page</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </div>
+
+                  <label className="w-full px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition">
+                    {isUploadingPhoto ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>{uploadProgressText || 'Uploading...'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Upload Official Photo (Cloudinary)</span>
+                      </>
+                    )}
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={isUploadingPhoto || isApproving}
+                      onChange={handleUploadOfficialPhoto}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {/* Editable Core Identifiers & Variants */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-xl bg-[#040711] border border-slate-800">
+                <div>
+                  <label className="text-[10px] text-slate-400 block mb-1">Brand</label>
+                  <input
+                    type="text"
+                    value={reviewDraft.brand}
+                    onChange={(e) => setReviewDraft({ ...reviewDraft, brand: e.target.value })}
+                    className="w-full bg-[#080d1a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-400 block mb-1">Exact Model Name</label>
+                  <input
+                    type="text"
+                    value={reviewDraft.model}
+                    onChange={(e) => setReviewDraft({ ...reviewDraft, model: e.target.value })}
+                    className="w-full bg-[#080d1a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-400 block mb-1">Model Number</label>
+                  <input
+                    type="text"
+                    value={reviewDraft.modelNumber}
+                    onChange={(e) => setReviewDraft({ ...reviewDraft, modelNumber: e.target.value })}
+                    className="w-full bg-[#080d1a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-400 block mb-1">Aliases (comma separated)</label>
+                  <input
+                    type="text"
+                    value={aliasesInputText}
+                    onChange={(e) => setAliasesInputText(e.target.value)}
+                    placeholder="e.g. S25 Ultra, SM-S938"
+                    className="w-full bg-[#080d1a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-400 block mb-1">RAM Variants (comma separated)</label>
+                  <input
+                    type="text"
+                    value={ramInputText}
+                    onChange={(e) => setRamInputText(e.target.value)}
+                    className="w-full bg-[#080d1a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] text-slate-400 block mb-1">Storage Variants (comma separated)</label>
+                  <input
+                    type="text"
+                    value={storageInputText}
+                    onChange={(e) => setStorageInputText(e.target.value)}
+                    className="w-full bg-[#080d1a] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Specifications with Field Verification Badges */}
+              <div className="p-3 rounded-xl bg-[#040711] border border-slate-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-300 uppercase text-[10px] tracking-wider">
+                    Verified Hardware Specifications
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    {reviewDraft.dataProvider} • Retrieved {reviewDraft.retrievalDate.slice(0, 10)}
+                  </span>
+                </div>
+
+                {[
+                  {
+                    key: 'display',
+                    label: 'Display',
+                    value: `${reviewDraft.display.size} (${reviewDraft.display.type}) — ${reviewDraft.display.resolution}`,
+                  },
+                  { key: 'processor', label: 'Processor', value: `${reviewDraft.processor} (GPU: ${reviewDraft.gpu})` },
+                  { key: 'rearCamera', label: 'Rear Camera', value: reviewDraft.rearCamera },
+                  { key: 'frontCamera', label: 'Front Camera', value: reviewDraft.frontCamera },
+                  { key: 'battery', label: 'Battery & Charging', value: `${reviewDraft.battery} (${reviewDraft.charging})` },
+                  { key: 'os', label: 'Operating System', value: reviewDraft.os },
+                  { key: 'network', label: 'Network', value: reviewDraft.network },
+                ].map((spec) => {
+                  const status = reviewDraft.specsVerification?.[spec.key];
+                  return (
+                    <div
+                      key={spec.key}
+                      className="flex items-center justify-between gap-2 py-1 border-b border-slate-800/60 last:border-b-0"
+                    >
+                      <div className="text-slate-300 min-w-0">
+                        <strong className="text-slate-400">{spec.label}:</strong>{' '}
+                        <span className="break-words">{spec.value}</span>
+                      </div>
+                      <span
+                        className={`text-[9px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${getSpecStatusBadgeClass(
+                          status
+                        )}`}
+                      >
+                        {formatSpecStatusLabel(status)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Grounded Source Links */}
+              {reviewDraft.sources && reviewDraft.sources.length > 0 && (
                 <div className="p-3 rounded-xl bg-[#040711] border border-slate-800 space-y-1.5">
-                  <div><strong className="text-slate-400">Display:</strong> {selectedModelForModal.display.size} ({selectedModelForModal.display.type}) — {selectedModelForModal.display.resolution}</div>
-                  <div><strong className="text-slate-400">Processor:</strong> {selectedModelForModal.processor} (GPU: {selectedModelForModal.gpu})</div>
-                  <div><strong className="text-slate-400">Memory:</strong> RAM: {selectedModelForModal.ramVariants.join(', ')} | Storage: {selectedModelForModal.storageVariants.join(', ')}</div>
+                  <div className="font-bold text-slate-300 text-[10px] uppercase tracking-wider">
+                    Grounded Web Sources ({reviewDraft.sources.length})
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {reviewDraft.sources.map((src, idx) => (
+                      <a
+                        key={`${src.uri}-${idx}`}
+                        href={src.uri}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11px] text-blue-400 hover:text-blue-300 inline-flex items-center gap-1 bg-slate-900 px-2.5 py-1 rounded-lg border border-slate-800"
+                      >
+                        <span className="truncate max-w-[200px]">{src.title || src.domain || 'Source'}</span>
+                        <ExternalLink className="w-3 h-3 shrink-0" />
+                      </a>
+                    ))}
+                  </div>
                 </div>
+              )}
+
+              {/* Approval Safeguard Note */}
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200">
+                Approving saves this verified model permanently to the Master Catalog and creates at most ONE unpublished KING SHOP draft (originalPrice: 0, stock: 0, PTA: Needs Verification).
               </div>
 
-              <div className="space-y-2">
-                <h4 className="font-bold text-slate-300 uppercase text-[11px] tracking-wider">Cameras, Battery &amp; OS</h4>
-                <div className="p-3 rounded-xl bg-[#040711] border border-slate-800 space-y-1.5">
-                  <div><strong className="text-slate-400">Rear Camera:</strong> {selectedModelForModal.rearCamera}</div>
-                  <div><strong className="text-slate-400">Front Camera:</strong> {selectedModelForModal.frontCamera}</div>
-                  <div><strong className="text-slate-400">Battery &amp; Charging:</strong> {selectedModelForModal.battery} ({selectedModelForModal.charging})</div>
-                  <div><strong className="text-slate-400">Operating System:</strong> {selectedModelForModal.os}</div>
-                  <div><strong className="text-slate-400">Network Bands:</strong> {selectedModelForModal.network}</div>
-                  <div><strong className="text-slate-400">Dimensions &amp; Weight:</strong> {selectedModelForModal.dimensions}, {selectedModelForModal.weight}</div>
-                  <div><strong className="text-slate-400">Colors:</strong> {selectedModelForModal.colors.join(', ')}</div>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-between pt-2">
-                <a
-                  href={selectedModelForModal.sourceUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-blue-400 hover:text-blue-300 flex items-center gap-1 font-bold transition"
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyPayload(reviewDraft)}
+                  className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center gap-1.5 cursor-pointer"
                 >
-                  <span>Verified Source Specs</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy JSON Payload</span>
+                </button>
 
                 <button
                   type="button"
-                  onClick={() => {
-                    void handleCopyPayload(selectedModelForModal);
-                  }}
-                  className={`px-4 py-2 rounded-xl text-slate-950 font-black text-xs flex items-center gap-1.5 transition cursor-pointer shadow-md ${
-                    copiedModelId === `${selectedModelForModal.brand}-${selectedModelForModal.modelNumber}`
-                      ? 'bg-emerald-400 text-slate-950 shadow-emerald-500/20'
-                      : 'bg-amber-500 hover:bg-amber-400 text-slate-950 shadow-amber-500/20'
-                  }`}
+                  disabled={isApproving || isUploadingPhoto}
+                  onClick={() => void handleApproveToMasterAndShop()}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs flex items-center gap-1.5 transition shadow-lg shadow-emerald-500/20 disabled:opacity-50 cursor-pointer"
                 >
-                  {copiedModelId === `${selectedModelForModal.brand}-${selectedModelForModal.modelNumber}` ? (
+                  {isApproving ? (
                     <>
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
-                      <span>Copied to Clipboard!</span>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Saving &amp; Syncing...</span>
                     </>
                   ) : (
                     <>
-                      <Copy className="w-3.5 h-3.5 stroke-[2.5]" />
-                      <span>Copy Complete Product Details</span>
+                      <ShieldCheck className="w-4 h-4 stroke-[2.5]" />
+                      <span>Verify &amp; Approve + Sync Draft</span>
                     </>
                   )}
                 </button>
@@ -700,14 +1428,14 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
         </div>
       )}
 
-      {/* PREVIEW & IMPORT MODAL */}
+      {/* PREVIEW & BULK SEED IMPORT MODAL */}
       {showPreviewModal && previewResult && (
         <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md p-4 flex items-center justify-center overflow-y-auto">
           <div className="bg-[#080d1a] border border-amber-500/40 rounded-3xl p-6 max-w-lg w-full space-y-4 shadow-2xl my-8 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <h3 className="text-sm font-black text-white flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-amber-400" />
-                Master Catalog Import Preview
+                Seed Catalog Bulk Import Preview
               </h3>
               <button
                 type="button"
@@ -722,7 +1450,7 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
             <div className="space-y-3 text-xs">
               <div className="grid grid-cols-3 gap-2 text-center">
                 <div className="p-3 rounded-xl bg-[#040711] border border-slate-800">
-                  <div className="text-slate-400 text-[10px]">Total Discovered</div>
+                  <div className="text-slate-400 text-[10px]">Total Seed</div>
                   <div className="text-lg font-black text-white">{previewResult.totalDiscovered}</div>
                 </div>
                 <div className="p-3 rounded-xl bg-[#040711] border border-slate-800">
@@ -736,7 +1464,7 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
               </div>
 
               <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-200 space-y-1">
-                <span className="font-bold block">🔒 Reference Data Safeguards Active:</span>
+                <span className="font-bold block">Reference Data Safeguards Active:</span>
                 <p className="text-[10px] text-amber-200/80 leading-relaxed">
                   Imported models are created as inactive drafts with zero price and zero stock. They will not appear as purchasable customer products until Super Admin reviews and publishes them.
                 </p>

@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build && node scripts/build-vercel-api.mjs",
-    "start": "node server.ts",
+    "start": "node --import tsx server.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
@@ -43,6 +43,7 @@
     "react-dom": "^19.0.1",
     "tesseract.js": "^7.0.0",
     "three": "^0.187.0",
+    "tsx": "^4.21.0",
     "vite": "^8.3.0"
   },
   "devDependencies": {
@@ -56,7 +57,6 @@
     "esbuild": "^0.25.0",
     "jsdom": "^31.0.1",
     "tailwindcss": "^4.3.3",
-    "tsx": "^4.21.0",
     "typescript": "^7.0.2"
   }
 }

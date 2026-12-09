@@ -31,4 +31,4 @@ ENV PORT=8080
 ENV AI_VAULT_DIR=/mnt/ai-vault
 EXPOSE 8080
 
-CMD ["node", "server.ts"]
+CMD ["node", "--import", "tsx", "server.ts"]

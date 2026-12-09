@@ -23,6 +23,11 @@ import {
 } from '../src/utils/aiProductScanner.ts';
 import { executeUpstashCommand, getUpstashConfig, scrubUpstashErrorText } from './upstashRedis.ts';
 import { sendWhatsAppCloudOrderNotification } from './whatsappCloudApi.ts';
+import {
+  registerMobileDiscoveryRoutes,
+  type MobileDiscoveryAdapter,
+  type PhotoDiscoveryAdapter,
+} from './mobileDiscoveryBackend.ts';
 
 const FIRESTORE_DB_ID = 'ai-studio-king-4e115b8f-6ca5-4501-8ff0-73c2c7c21a47';
 
@@ -1316,6 +1321,8 @@ export interface KingShopRouteOptions {
   }) => Promise<ScannedProductData>;
   upstashCommandExecutor?: (command: Array<string | number>) => Promise<unknown>;
   allowLocalDevRateLimitFallback?: boolean;
+  mobileDiscoveryAdapter?: MobileDiscoveryAdapter;
+  photoDiscoveryAdapter?: PhotoDiscoveryAdapter;
 }
 
 export function registerKingShopRoutes(
@@ -6344,6 +6351,17 @@ Merchant category hint: "${categoryHint || 'None'}".`;
       }
     }
   );
+
+  registerMobileDiscoveryRoutes({
+    app,
+    getDb,
+    getNow,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    generalApiRateLimiter,
+    mobileDiscoveryAdapter: options.mobileDiscoveryAdapter,
+    photoDiscoveryAdapter: options.photoDiscoveryAdapter,
+  });
 
   return {
     resetRateLimiter: mutationRateLimiter.reset,
