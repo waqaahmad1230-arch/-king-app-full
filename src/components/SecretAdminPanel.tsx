@@ -58,6 +58,8 @@ import {
 } from './KingShopAdminSection';
 import { AdminAiModelManagerSection } from './AdminAiModelManagerSection';
 import { KingPlayAdminSection } from './KingPlayAdminSection';
+import { BrandShowcaseAdminSection } from './BrandShowcaseAdminSection';
+import { getStoredShowcaseEntries, saveStoredShowcaseEntries } from '../utils/brandShowcaseStorage';
 import { discoverAndQueueTrendingGames } from '../services/dailyGameSync';
 import { subscribeCatalogProducts } from '../services/catalogService';
 import {
@@ -94,7 +96,7 @@ export type AdminSectionId =
   | 'settings';
 
 type GamesHubSubTab = 'catalog' | 'add' | 'submissions';
-type ShopSectionSubTab = 'products' | 'special_offers' | Exclude<KingShopAdminTab, 'settings'>;
+type ShopSectionSubTab = 'products' | 'special_offers' | 'brand_showcases' | Exclude<KingShopAdminTab, 'settings'>;
 
 interface AdminNavItem {
   id: AdminSectionId;
@@ -1365,12 +1367,16 @@ export default function SecretAdminPanel({
                               className="p-3 bg-[#040711] border border-slate-800 rounded-xl flex items-center justify-between gap-3"
                             >
                               <div className="flex items-center gap-3 min-w-0">
-                                <img
-                                  src={post.mediaUrl}
-                                  alt={post.caption || 'Photo post'}
-                                  referrerPolicy="no-referrer"
-                                  className="w-12 h-12 rounded-lg object-cover bg-slate-900 shrink-0"
-                                />
+                                {post.mediaUrl ? (
+                                  <img
+                                    src={post.mediaUrl}
+                                    alt={post.caption || 'Photo post'}
+                                    referrerPolicy="no-referrer"
+                                    className="w-12 h-12 rounded-lg object-cover bg-slate-900 shrink-0"
+                                  />
+                                ) : (
+                                  <div className="w-12 h-12 rounded-lg bg-slate-900 shrink-0" />
+                                )}
                                 <div className="min-w-0">
                                   <div className="text-xs font-bold text-white truncate">
                                     {post.caption || 'Photo Post'}
@@ -1849,6 +1855,7 @@ export default function SecretAdminPanel({
                         { id: 'wallet', label: 'Wallet Adjustments' },
                         { id: 'coupons', label: `Coupons (${shopOverview?.coupons.length || 0})` },
                         { id: 'audit', label: 'Shop Audit Logs' },
+                        { id: 'brand_showcases', label: 'Brand Showcases' },
                       ] as const
                     ).map((tab) => (
                       <button
@@ -1877,6 +1884,13 @@ export default function SecretAdminPanel({
                     <SpecialOffersAdminSection
                       isSuperAdminAuthed={isSuperAdminAuthed}
                       showToast={showToast}
+                    />
+                  ) : shopSubTab === 'brand_showcases' ? (
+                    <BrandShowcaseAdminSection
+                      entries={getStoredShowcaseEntries()}
+                      catalogProducts={[]}
+                      onSaveEntries={(updated) => saveStoredShowcaseEntries(updated)}
+                      isSuperAdminAuthed={isSuperAdminAuthed}
                     />
                   ) : (
                     <div className="p-4 bg-[#080d1a] border border-blue-500/25 rounded-2xl">
@@ -2144,12 +2158,14 @@ export default function SecretAdminPanel({
             </div>
 
             <div className="flex-1 w-full bg-black relative min-h-[380px]">
-              <iframe
-                src={previewModalGame.url || previewModalGame.link}
-                title={previewModalGame.title}
-                className="w-full h-full min-h-[380px] border-none"
-                allow="autoplay; fullscreen; gamepad"
-              />
+              {(previewModalGame.url || previewModalGame.link) ? (
+                <iframe
+                  src={previewModalGame.url || previewModalGame.link}
+                  title={previewModalGame.title}
+                  className="w-full h-full min-h-[380px] border-none"
+                  allow="autoplay; fullscreen; gamepad"
+                />
+              ) : null}
             </div>
 
             <div className="p-3 bg-black border-t border-zinc-800 flex items-center justify-between gap-2">

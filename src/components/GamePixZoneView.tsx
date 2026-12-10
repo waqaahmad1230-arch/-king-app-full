@@ -449,7 +449,7 @@ export default function GamePixZoneView({ onBack }: GamePixZoneViewProps) {
                 {/* Thumbnail Container */}
                 <div className="w-full aspect-[4/3] relative bg-black overflow-hidden flex-shrink-0">
                   <img
-                    src={game.thumbnail}
+                    src={game.thumbnail || 'https://img.gamepix.com/games/moto-x3m/cover/moto-x3m.png'}
                     alt={game.title}
                     loading="lazy"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"

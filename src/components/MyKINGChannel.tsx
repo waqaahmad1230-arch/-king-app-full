@@ -2459,11 +2459,15 @@ export default function MyKINGChannel({ isOpen, onClose, currentUser, profileUse
                       }}
                       className="p-2.5 bg-[#060a14] hover:bg-[#111a33] border border-gray-800 hover:border-red-500 rounded-2xl flex items-center gap-3 cursor-pointer transition active:scale-95"
                     >
-                      <img
-                        src={clip.img}
-                        alt={clip.title}
-                        className="w-16 h-12 rounded-lg object-cover flex-shrink-0"
-                      />
+                      {clip.img ? (
+                        <img
+                          src={clip.img}
+                          alt={clip.title}
+                          className="w-16 h-12 rounded-lg object-cover flex-shrink-0"
+                        />
+                      ) : (
+                        <div className="w-16 h-12 rounded-lg bg-slate-900 flex-shrink-0" />
+                      )}
                       <div className="flex-1 min-w-0">
                         <h4 className="text-xs font-bold text-white truncate">{clip.title}</h4>
                         <p className="text-[10px] text-slate-400 mt-0.5">{clip.views}</p>
@@ -2503,12 +2507,14 @@ export default function MyKINGChannel({ isOpen, onClose, currentUser, profileUse
                         muted
                         playsInline
                       />
-                    ) : (
+                    ) : selectedVideo.img ? (
                       <img
                         src={selectedVideo.img}
                         alt={selectedVideo.title}
                         className="w-20 h-16 rounded-xl object-cover bg-black border border-slate-800 shrink-0"
                       />
+                    ) : (
+                      <div className="w-20 h-16 rounded-xl bg-black border border-slate-800 shrink-0" />
                     )}
 
                     <div className="flex-1 min-w-0 space-y-1">

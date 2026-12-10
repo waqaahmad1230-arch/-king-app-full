@@ -538,17 +538,19 @@ export default function GamesView({
             >
               {/* Card Thumbnail Area */}
               <div className="w-full h-[125px] relative bg-black overflow-hidden flex-shrink-0">
-                <img
-                  src={game.thumbnail}
-                  alt={game.title}
-                  loading="lazy"
-                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  onError={(e) => {
-                    // Hide invalid image instead of showing random unsplash placeholder
-                    const target = e.target as HTMLImageElement;
-                    target.style.display = 'none';
-                  }}
-                />
+                {game.thumbnail ? (
+                  <img
+                    src={game.thumbnail}
+                    alt={game.title}
+                    loading="lazy"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    onError={(e) => {
+                      // Hide invalid image instead of showing random unsplash placeholder
+                      const target = e.target as HTMLImageElement;
+                      target.style.display = 'none';
+                    }}
+                  />
+                ) : null}
 
                 {/* Status Badge */}
                 <div className="absolute top-2 left-2 z-10 flex items-center gap-1 bg-black/80 backdrop-blur-md px-2 py-0.5 rounded-full border border-green-500/40 text-[9px] font-black text-green-400 shadow">

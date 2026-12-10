@@ -1316,15 +1316,17 @@ export default function VideosFeed({
         >
           {/* Mini Player Video & Top Bar */}
           <div className="relative w-full aspect-video bg-black flex items-center justify-center">
-            <video
-              ref={miniVideoRef}
-              src={activeVideo.videoUrl || activeVideo.url}
-              poster={getThumbnail(activeVideo)}
-              autoPlay
-              playsInline
-              loop={isLooping}
-              className="w-full h-full object-cover pointer-events-none"
-            />
+            {(activeVideo.videoUrl || activeVideo.url) ? (
+              <video
+                ref={miniVideoRef}
+                src={activeVideo.videoUrl || activeVideo.url}
+                poster={getThumbnail(activeVideo) || undefined}
+                autoPlay
+                playsInline
+                loop={isLooping}
+                className="w-full h-full object-cover pointer-events-none"
+              />
+            ) : null}
 
             {/* Close Mini Player Button */}
             <button

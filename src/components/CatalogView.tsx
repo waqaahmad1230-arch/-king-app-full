@@ -838,7 +838,7 @@ export default function CatalogView({
                       <span className="text-xs font-bold">No Image</span>
                     </div>
                   )
-                ) : (
+                ) : selectedProduct.videoUrls[activeMediaIndex] ? (
                   <video
                     src={selectedProduct.videoUrls[activeMediaIndex]}
                     controls
@@ -852,7 +852,7 @@ export default function CatalogView({
                     }}
                     className="w-full h-full object-contain bg-slate-900"
                   />
-                )}
+                ) : null}
 
                 <div className="absolute top-3 left-3">
                   <span className="text-[10px] font-extrabold px-2.5 py-1 rounded-lg bg-white/95 border border-slate-200 text-slate-700 backdrop-blur-sm shadow-sm flex items-center gap-1">
@@ -905,12 +905,14 @@ export default function CatalogView({
                             : "border-slate-200 opacity-75 hover:opacity-100"
                         }`}
                       >
-                        <img
-                          src={url}
-                          alt=""
-                          loading="lazy"
-                          className="w-full h-full object-contain p-0.5"
-                        />
+                        {url ? (
+                          <img
+                            src={url}
+                            alt=""
+                            loading="lazy"
+                            className="w-full h-full object-contain p-0.5"
+                          />
+                        ) : null}
                       </button>
                     );
                   })}

@@ -70,6 +70,19 @@ var import_node_crypto = __toESM(require("node:crypto"), 1);
 var import_node_fs = __toESM(require("node:fs"), 1);
 var import_node_os = __toESM(require("node:os"), 1);
 var import_node_path = __toESM(require("node:path"), 1);
+
+// server/upstashRedis.ts
+function getUpstashConfig() {
+  const url = (process.env.UPSTASH_REDIS_REST_URL || "").trim().replace(/\/+$/, "");
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || "").trim();
+  return {
+    url,
+    token,
+    configured: Boolean(url && token)
+  };
+}
+
+// server/aiVault.ts
 var VERIFIED_GEMINI_MODELS = [
   {
     id: "gemini-3.1-flash-lite-image",
@@ -297,15 +310,6 @@ var DEFAULT_FAL_CONFIG = {
 };
 var UPSTASH_VAULT_REDIS_KEY = "king:ai_vault:v1";
 var REMOTE_SYNC_TTL_MS = 2e3;
-function getUpstashConfig() {
-  const url = (process.env.UPSTASH_REDIS_REST_URL || "").trim().replace(/\/+$/, "");
-  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || "").trim();
-  return {
-    url,
-    token,
-    configured: Boolean(url && token)
-  };
-}
 function getVaultPersistenceInfo() {
   const hasEnvSecret = Boolean((process.env.AI_VAULT_SECRET || process.env.SESSION_SECRET || "").trim());
   const hasCustomVolume = Boolean(process.env.AI_VAULT_DIR?.trim());

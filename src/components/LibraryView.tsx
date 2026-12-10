@@ -1415,7 +1415,7 @@ export default function LibraryView({
               <div className="mt-3 pt-3 border-t border-slate-800 bg-[#070c17] -mx-4 -mb-4 p-4 rounded-b-3xl flex flex-col gap-2">
                 <audio
                   ref={audioElementRef}
-                  src={activeAudio.videoUrl}
+                  src={activeAudio.videoUrl || undefined}
                   autoPlay
                   onPlay={() => setAudioIsPlaying(true)}
                   onPause={() => setAudioIsPlaying(false)}
@@ -1765,8 +1765,8 @@ export default function LibraryView({
             <video
               ref={videoPlayerRef}
               key={activePlayingVideo.url}
-              src={activePlayingVideo.url}
-              poster={getThumbnail(activePlayingVideo)}
+              src={activePlayingVideo.url || undefined}
+              poster={getThumbnail(activePlayingVideo) || undefined}
               controls={false}
               autoPlay
               playsInline

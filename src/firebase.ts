@@ -19,7 +19,6 @@ export const db = (() => {
         app,
         {
           experimentalAutoDetectLongPolling: true,
-          experimentalLongPollingOptions: { timeoutSeconds: 5 },
           localCache: memoryLocalCache(),
         },
         firebaseConfig.firestoreDatabaseId

@@ -202,7 +202,7 @@ export const GamePlayer: React.FC<GamePlayerProps> = ({
           <iframe
             ref={iframeRef}
             id="king-game-frame"
-            src={gameUrl}
+            src={gameUrl || undefined}
             srcDoc={srcDoc}
             title={gameTitle}
             className="w-full h-full border-none flex-1 bg-black"

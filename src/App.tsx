@@ -12,6 +12,10 @@ import VideosView from './components/VideosView';
 import LibraryView from './components/LibraryView';
 import CatalogView from './components/CatalogView';
 import WatchPage from './components/WatchPage';
+import { BrandMobileShowcaseView } from './components/BrandMobileShowcaseView';
+import { BrandShowcaseEntry } from './types/brandShowcase';
+import { getStoredShowcaseEntries } from './utils/brandShowcaseStorage';
+import { loadCachedProducts } from './utils/catalogCache';
 
 import QRScannerModal from './components/QRScannerModal';
 import SearchModal from './components/SearchModal';
@@ -39,6 +43,8 @@ export default function App() {
     const videoParam = new URLSearchParams(search).get('video');
     return videoParam ? videoParam.trim() : null;
   };
+
+  const [activeBrandShowcaseEntry, setActiveBrandShowcaseEntry] = useState<BrandShowcaseEntry | null>(null);
 
   const [watchVideoId, setWatchVideoId] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -189,6 +195,23 @@ export default function App() {
   };
 
   const renderContent = () => {
+    if (activeBrandShowcaseEntry) {
+      const cached = loadCachedProducts();
+      return (
+        <BrandMobileShowcaseView
+          entry={activeBrandShowcaseEntry}
+          catalogProducts={cached.items}
+          allShowcaseEntries={getStoredShowcaseEntries()}
+          onBack={() => setActiveBrandShowcaseEntry(null)}
+          onSelectOtherShowcase={(entry) => setActiveBrandShowcaseEntry(entry)}
+          onOrderNow={(product) => {
+            setActiveBrandShowcaseEntry(null);
+            setActiveTab('CATALOG');
+          }}
+        />
+      );
+    }
+
     switch (activeTab.toUpperCase()) {
       case 'HOME':
         return (
@@ -197,6 +220,7 @@ export default function App() {
             onOpenWatchVideo={handleOpenWatchFromHome}
             onFullScreenOverlayChange={setIsChildOverlayOpen}
             onOpenCreatorProfile={handleOpenCreatorProfile}
+            onSelectBrandShowcase={(entry) => setActiveBrandShowcaseEntry(entry)}
             onOpenTab={(tab) => {
               setActiveTab(tab);
               if (tab.toUpperCase() === 'CATALOG' && window.location.pathname.toLowerCase() !== '/catalog') {
@@ -311,6 +335,7 @@ export default function App() {
             onOpenWatchVideo={handleOpenWatchFromHome}
             onFullScreenOverlayChange={setIsChildOverlayOpen}
             onOpenCreatorProfile={handleOpenCreatorProfile}
+            onSelectBrandShowcase={(entry) => setActiveBrandShowcaseEntry(entry)}
             onOpenTab={(tab) => {
               setActiveTab(tab);
               if (tab.toUpperCase() === 'CATALOG' && window.location.pathname.toLowerCase() !== '/catalog') {

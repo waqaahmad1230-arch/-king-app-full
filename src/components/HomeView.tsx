@@ -49,6 +49,9 @@ import {
   toggleFeedItemLike,
 } from '../services/centralContentService';
 import { CentralFeedItem, ContentComment, UnifiedLatestItem, UserPost } from '../types/content';
+import { BrandShowcaseEntry } from '../types/brandShowcase';
+import { getStoredShowcaseEntries } from '../utils/brandShowcaseStorage';
+import { BrandShowcaseCarousel } from './BrandShowcaseCarousel';
 
 interface HomeViewProps {
   onOpenQR: () => void;
@@ -56,6 +59,7 @@ interface HomeViewProps {
   onOpenTab: (tab: 'home' | 'games' | 'videos' | 'library' | 'CATALOG') => void;
   onFullScreenOverlayChange?: (isOpen: boolean) => void;
   onOpenCreatorProfile?: (uid: string) => void;
+  onSelectBrandShowcase?: (entry: BrandShowcaseEntry) => void;
 }
 
 interface ShareTarget {
@@ -645,14 +649,16 @@ export default function HomeView({
             )}
 
             <div className="relative aspect-video rounded-xl overflow-hidden bg-black">
-              <video
-                src={item.mediaUrl}
-                poster={item.thumbnailUrl}
-                controls
-                autoPlay
-                playsInline
-                className="w-full h-full object-contain"
-              />
+              {item.mediaUrl ? (
+                <video
+                  src={item.mediaUrl}
+                  poster={item.thumbnailUrl || undefined}
+                  controls
+                  autoPlay
+                  playsInline
+                  className="w-full h-full object-contain"
+                />
+              ) : null}
             </div>
           </div>
         ) : (
@@ -1163,6 +1169,18 @@ export default function HomeView({
         onOpenCreatorProfile={onOpenCreatorProfile}
       />
 
+      {/* Brand-Themed Mobile Showcase Carousel */}
+      <section className="px-3.5">
+        <BrandShowcaseCarousel
+          entries={getStoredShowcaseEntries()}
+          onSelectShowcase={(entry) => {
+            if (onSelectBrandShowcase) {
+              onSelectBrandShowcase(entry);
+            }
+          }}
+        />
+      </section>
+
       {/* 2. Unified "Latest on KING" Feed (Directly Below StatusBar) */}
       <section id="latest-on-king-section" className="px-3.5 pt-1 space-y-3">
         <div className="flex items-center justify-between px-0.5">
@@ -1541,12 +1559,14 @@ export default function HomeView({
 
             <div className="p-3.5 space-y-3">
               <div className="rounded-2xl overflow-hidden bg-slate-100 border border-slate-200 flex items-center justify-center max-h-[55vh]">
-                <img
-                  src={liveActivePhotoModal.mediaUrl}
-                  alt={liveActivePhotoModal.caption || 'KING Photo'}
-                  referrerPolicy="no-referrer"
-                  className="w-full max-h-[55vh] object-contain"
-                />
+                {liveActivePhotoModal.mediaUrl ? (
+                  <img
+                    src={liveActivePhotoModal.mediaUrl}
+                    alt={liveActivePhotoModal.caption || 'KING Photo'}
+                    referrerPolicy="no-referrer"
+                    className="w-full max-h-[55vh] object-contain"
+                  />
+                ) : null}
               </div>
 
               <div className="border-t border-slate-100 pt-2 flex items-center gap-1">

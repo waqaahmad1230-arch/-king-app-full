@@ -1237,7 +1237,7 @@ export function CatalogAdminSection({
                     {/* Existing Uploaded Photos */}
                     {existingImageUrls.map((url, idx) => (
                       <div key={`exist-img-${idx}`} className="relative aspect-square rounded-xl overflow-hidden border border-amber-500/50 bg-slate-950">
-                        <img src={url} alt="" className="w-full h-full object-cover" />
+                        {url ? <img src={url} alt="" className="w-full h-full object-cover" /> : null}
                         <button
                           type="button"
                           onClick={() => handleRemoveExistingImage(idx)}
@@ -1298,7 +1298,7 @@ export function CatalogAdminSection({
                     {/* Existing Uploaded Videos */}
                     {existingVideoUrls.map((url, idx) => (
                       <div key={`exist-vid-${idx}`} className="relative aspect-square rounded-xl overflow-hidden border border-cyan-500/50 bg-slate-950 flex items-center justify-center p-1">
-                        <video src={url} className="w-full h-full object-cover rounded-lg" />
+                        {url ? <video src={url} className="w-full h-full object-cover rounded-lg" /> : null}
                         <button
                           type="button"
                           onClick={() => handleRemoveExistingVideo(idx)}
@@ -1483,11 +1483,13 @@ export function CatalogAdminSection({
               {/* Product Header & Image */}
               <div className="flex gap-3 p-3 rounded-2xl bg-[#040711] border border-slate-800">
                 <div className="w-20 h-20 rounded-xl bg-slate-900 overflow-hidden shrink-0 border border-slate-800">
-                  <img
-                    src={pendingPastedPayload.imageUrl}
-                    alt={pendingPastedPayload.model}
-                    className="w-full h-full object-cover"
-                  />
+                  {pendingPastedPayload.imageUrl ? (
+                    <img
+                      src={pendingPastedPayload.imageUrl}
+                      alt={pendingPastedPayload.model}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : null}
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex items-center gap-1.5">
