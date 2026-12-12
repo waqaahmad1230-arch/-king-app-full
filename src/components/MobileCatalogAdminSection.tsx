@@ -17,6 +17,9 @@ import {
   ImageOff,
   CheckCircle2,
   RefreshCw,
+  Trash2,
+  Plus,
+  Layers,
 } from 'lucide-react';
 import {
   PAKISTAN_MOBILE_MASTER_SEED,
@@ -31,6 +34,19 @@ import { subscribeCatalogProducts, createCatalogProduct } from '../services/cata
 import { useAuth } from '../context/AuthContext';
 import { CatalogProduct } from '../types/catalog';
 import { uploadFileToCloudinary } from '../utils/cloudinaryUpload';
+import { BrandShowcaseAdminSection } from './BrandShowcaseAdminSection';
+import { BrandShowcaseEntry } from '../types/brandShowcase';
+import { getStoredShowcaseEntries, saveStoredShowcaseEntries } from '../utils/brandShowcaseStorage';
+import {
+  AI_SCANNER_ALLOWED_MIMES,
+  AI_SCANNER_MAX_FILE_BYTES,
+  NOT_VERIFIED_LABEL,
+  computeMultiModelVerificationFields,
+  extractAiScanApiErrorMessage,
+  parseMultiModelScanHttpResponse,
+  resolveImageMimeFromFile,
+  type ScannedCatalogModelRecord,
+} from '../utils/aiProductScanner';
 import type {
   ApproveDiscoveredModelResponse,
   LiveDiscoveryProviderStatus,
@@ -181,6 +197,25 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
   const [manualCopyText, setManualCopyText] = useState('');
   const [showManualCopyModal, setShowManualCopyModal] = useState(false);
 
+  // Sub-navigation inside Mobile Master Catalog (Catalog + Multi-Model AI Scanner + Brand Showcases)
+  const [activeCatalogTab, setActiveCatalogTab] = useState<'catalog' | 'multi_scan' | 'brand_showcases'>('catalog');
+
+  // Relocated Brand Showcases state (using shared localStorage key)
+  const [showcaseEntries, setShowcaseEntries] = useState<BrandShowcaseEntry[]>(() =>
+    getStoredShowcaseEntries()
+  );
+
+  // Multi-Model AI Photo Scanner state
+  const [scanNotes, setScanNotes] = useState('');
+  const [scanPreviewUrl, setScanPreviewUrl] = useState<string | null>(null);
+  const [isMultiScanning, setIsMultiScanning] = useState(false);
+  const [multiScanError, setMultiScanError] = useState<string | null>(null);
+  const [multiScanStatusMessage, setMultiScanStatusMessage] = useState<string | null>(null);
+  const [scannedReviewList, setScannedReviewList] = useState<ScannedCatalogModelRecord[]>([]);
+  const [isSavingScanned, setIsSavingScanned] = useState(false);
+  const [savedScannedModels, setSavedScannedModels] = useState<ScannedCatalogModelRecord[]>([]);
+  const [isLoadingSavedScanned, setIsLoadingSavedScanned] = useState(false);
+
   // Live Catalog Products for Bulk Seed Import & duplicate visibility
   const [existingCatalog, setExistingCatalog] = useState<CatalogProduct[]>([]);
   const [isImporting, setIsImporting] = useState(false);
@@ -193,6 +228,18 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
     });
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    return () => {
+      if (scanPreviewUrl) {
+        try {
+          URL.revokeObjectURL(scanPreviewUrl);
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, [scanPreviewUrl]);
 
   const loadMasterCatalog = useCallback(async () => {
     if (!user || !isSuperAdminAuthed) return;
@@ -220,6 +267,301 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
   useEffect(() => {
     void loadMasterCatalog();
   }, [loadMasterCatalog]);
+
+  const loadSavedScannedModels = useCallback(async () => {
+    if (!user || !isSuperAdminAuthed) return;
+    setIsLoadingSavedScanned(true);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/shop/admin/scanned-catalog-models', {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      });
+      if (!res.ok) return;
+      const json = await res.json().catch(() => ({}));
+      if (json?.success && Array.isArray(json.models)) {
+        setSavedScannedModels(json.models);
+      }
+    } catch {
+      // ignore offline background load
+    } finally {
+      setIsLoadingSavedScanned(false);
+    }
+  }, [user, isSuperAdminAuthed]);
+
+  useEffect(() => {
+    void loadSavedScannedModels();
+  }, [loadSavedScannedModels]);
+
+  const handleSaveShowcaseEntries = (updated: BrandShowcaseEntry[]) => {
+    setShowcaseEntries(updated);
+    saveStoredShowcaseEntries(updated);
+  };
+
+  const handleMultiModelPhotoSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!isSuperAdminAuthed || !user) {
+      const msg = 'Verified Super Admin authentication required for Multi-Model AI Photo Scanner.';
+      setMultiScanError(msg);
+      showToast(msg);
+      return;
+    }
+
+    const resolvedMime = resolveImageMimeFromFile(file);
+    if (!(AI_SCANNER_ALLOWED_MIMES as readonly string[]).includes(resolvedMime)) {
+      const msg = 'Unsupported image format. Please choose a JPG, PNG, or WebP photo.';
+      setMultiScanError(msg);
+      showToast(msg);
+      return;
+    }
+
+    if (file.size <= 0) {
+      const msg = 'Selected photo is empty or unreadable.';
+      setMultiScanError(msg);
+      showToast(msg);
+      return;
+    }
+
+    setMultiScanError(null);
+    setMultiScanStatusMessage(null);
+    setIsMultiScanning(true);
+
+    if (scanPreviewUrl) {
+      try {
+        URL.revokeObjectURL(scanPreviewUrl);
+      } catch {
+        // ignore
+      }
+    }
+    try {
+      setScanPreviewUrl(URL.createObjectURL(file));
+    } catch {
+      setScanPreviewUrl(null);
+    }
+
+    try {
+      const rawDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Failed to read selected photo.'));
+        reader.readAsDataURL(file);
+      });
+
+      let base64Data = rawDataUrl.includes(',') ? rawDataUrl.split(',')[1] : rawDataUrl;
+      let sendMime = resolvedMime;
+
+      if (file.size > 3.2 * 1024 * 1024 || base64Data.length > 4.2 * 1024 * 1024) {
+        try {
+          const objectUrl = URL.createObjectURL(file);
+          try {
+            const imgEl = await new Promise<HTMLImageElement>((resolve, reject) => {
+              const img = new Image();
+              img.onload = () => resolve(img);
+              img.onerror = () => reject(new Error('Image decode failed'));
+              img.src = objectUrl;
+            });
+            const maxDim = 1800;
+            const scale = Math.min(1, maxDim / Math.max(imgEl.width || 1, imgEl.height || 1));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.max(1, Math.round((imgEl.width || 1) * scale));
+            canvas.height = Math.max(1, Math.round((imgEl.height || 1) * scale));
+            const ctx = canvas.getContext('2d');
+            if (ctx) {
+              ctx.drawImage(imgEl, 0, 0, canvas.width, canvas.height);
+              const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.86);
+              const compressedB64 = compressedDataUrl.split(',')[1] || '';
+              if (compressedB64 && compressedB64.length < base64Data.length) {
+                base64Data = compressedB64;
+                sendMime = 'image/jpeg';
+              }
+            }
+          } finally {
+            URL.revokeObjectURL(objectUrl);
+          }
+        } catch {
+          // Keep original encoding if canvas resize is unavailable
+        }
+      }
+
+      if (base64Data.length > AI_SCANNER_MAX_FILE_BYTES * 1.4) {
+        throw new Error('Selected photo still exceeds 4MB limit after compression. Try a smaller photo.');
+      }
+
+      const token = await user.getIdToken();
+      const requestBodyJson = JSON.stringify({
+        imageBase64: base64Data,
+        mimeType: sendMime,
+        notes: scanNotes.trim(),
+      });
+
+      const executeRequest = async () => {
+        const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const timeoutId = controller ? setTimeout(() => controller.abort(), 58_000) : null;
+        try {
+          const response = await fetch('/api/shop/admin/ai-scan-multi-models', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: requestBodyJson,
+            ...(controller ? { signal: controller.signal } : {}),
+          });
+          const contentType = response.headers.get('content-type');
+          const rawText = await response.text();
+          return parseMultiModelScanHttpResponse({
+            status: response.status,
+            contentType,
+            rawText,
+          });
+        } finally {
+          if (timeoutId) clearTimeout(timeoutId);
+        }
+      };
+
+      let parsed = await executeRequest();
+      if (parsed.ok === false && parsed.retryableWarmup) {
+        for (let probe = 0; probe < 3; probe++) {
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+          try {
+            const h = await fetch('/_healthz', { method: 'GET', cache: 'no-store' });
+            const ct = String(h.headers.get('content-type') || '').toLowerCase();
+            if (h.ok && !ct.includes('text/html')) break;
+          } catch {
+            // continue waiting
+          }
+        }
+        parsed = await executeRequest();
+      }
+
+      if (parsed.ok === false) {
+        throw new Error(parsed.error);
+      }
+
+      setScannedReviewList(parsed.models);
+      const statusMsg =
+        parsed.message ||
+        (parsed.models.length > 0
+          ? `Extracted ${parsed.models.length} mobile record(s) with ${parsed.model || 'gemini-4-hydrogen'}. Review carefully before saving.`
+          : 'No readable mobile models detected in this photo.');
+      setMultiScanStatusMessage(statusMsg);
+      showToast(statusMsg);
+    } catch (err: any) {
+      const safeErr = extractAiScanApiErrorMessage(
+        err,
+        0,
+        'Multi-Model AI scan failed. Please check the photo or try again.'
+      );
+      setMultiScanError(safeErr);
+      showToast(safeErr);
+    } finally {
+      setIsMultiScanning(false);
+    }
+  };
+
+  const handleUpdateScannedField = (
+    tempId: string,
+    field: keyof ScannedCatalogModelRecord,
+    value: any
+  ) => {
+    setScannedReviewList((prev) =>
+      prev.map((item) => {
+        if (item.tempId !== tempId) return item;
+        const next = { ...item, [field]: value };
+        if (field === 'ram') {
+          next.ramVariants = value && value !== NOT_VERIFIED_LABEL ? [String(value)] : [NOT_VERIFIED_LABEL];
+        }
+        if (field === 'storage') {
+          next.storageVariants =
+            value && value !== NOT_VERIFIED_LABEL ? [String(value)] : [NOT_VERIFIED_LABEL];
+        }
+        next.fieldsNeedingVerification = computeMultiModelVerificationFields(next);
+        return next;
+      })
+    );
+  };
+
+  const handleSplitScannedVariant = (source: ScannedCatalogModelRecord) => {
+    const clone: ScannedCatalogModelRecord = {
+      ...structuredClone(source),
+      tempId: `${source.tempId}-v-${Date.now().toString(36)}`,
+      ram: NOT_VERIFIED_LABEL,
+      storage: NOT_VERIFIED_LABEL,
+      variant: NOT_VERIFIED_LABEL,
+      ramVariants: [NOT_VERIFIED_LABEL],
+      storageVariants: [NOT_VERIFIED_LABEL],
+    };
+    clone.fieldsNeedingVerification = computeMultiModelVerificationFields(clone);
+    setScannedReviewList((prev) => {
+      const idx = prev.findIndex((r) => r.tempId === source.tempId);
+      if (idx === -1) return [...prev, clone];
+      const next = [...prev];
+      next.splice(idx + 1, 0, clone);
+      return next;
+    });
+    showToast(`Added editable variant row for ${source.brand} ${source.model}`);
+  };
+
+  const handleRemoveScannedDraft = (tempId: string) => {
+    setScannedReviewList((prev) => prev.filter((item) => item.tempId !== tempId));
+  };
+
+  const handleSaveAllScannedModels = async () => {
+    if (!isSuperAdminAuthed || !user || scannedReviewList.length === 0) return;
+    setIsSavingScanned(true);
+    setMultiScanError(null);
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch('/api/shop/admin/save-scanned-catalog-models', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ models: scannedReviewList }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.success) {
+        throw new Error(json?.error?.message || `Failed saving reviewed models (HTTP ${res.status}).`);
+      }
+      const msg =
+        json.message ||
+        `Saved ${json.savedCount || 0} scanned catalog draft(s) (${json.skippedDuplicateCount || 0} skipped as existing drafts).`;
+      setMultiScanStatusMessage(msg);
+      showToast(msg);
+      if ((json.savedCount || 0) > 0) {
+        setScannedReviewList([]);
+      }
+      await loadSavedScannedModels();
+    } catch (err: any) {
+      const safeErr = err?.message || 'Failed to save reviewed models.';
+      setMultiScanError(safeErr);
+      showToast(safeErr);
+    } finally {
+      setIsSavingScanned(false);
+    }
+  };
+
+  const handleDeleteSavedScannedDraft = async (savedId: string) => {
+    if (!isSuperAdminAuthed || !user || !savedId) return;
+    try {
+      const token = await user.getIdToken();
+      const res = await fetch(`/api/shop/admin/scanned-catalog-models/${encodeURIComponent(savedId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error('Delete failed');
+      setSavedScannedModels((prev) => prev.filter((item) => item.savedId !== savedId && item.tempId !== savedId));
+      showToast('Removed scanned review draft.');
+    } catch {
+      showToast('Could not delete scanned review draft.');
+    }
+  };
 
   const auditReport = useMemo(() => generateCatalogAuditReport(PAKISTAN_MOBILE_MASTER_SEED), []);
   const totalMasterModelsCount = masterCatalogModels.length;
@@ -653,6 +995,389 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
           </button>
         </div>
       </div>
+
+      {/* Internal Super Admin Mobile Master Catalog Sub-Tabs */}
+      <div className="flex items-center gap-1.5 overflow-x-auto bg-[#080d1a] p-1.5 rounded-xl border border-slate-800 scrollbar-none">
+        <button
+          type="button"
+          onClick={() => setActiveCatalogTab('catalog')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
+            activeCatalogTab === 'catalog'
+              ? 'bg-blue-600 text-white shadow-sm'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Smartphone className="w-3.5 h-3.5" />
+          <span>Catalog &amp; Live Discovery ({totalMasterModelsCount})</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveCatalogTab('multi_scan')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
+            activeCatalogTab === 'multi_scan'
+              ? 'bg-amber-500 text-slate-950 shadow-sm font-black'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Sparkles className="w-3.5 h-3.5" />
+          <span>AI Multi-Model Scanner</span>
+          {scannedReviewList.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded bg-black/30 text-[10px] font-mono">
+              {scannedReviewList.length}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveCatalogTab('brand_showcases')}
+          className={`px-3.5 py-2 rounded-lg text-xs font-bold transition whitespace-nowrap shrink-0 flex items-center gap-1.5 cursor-pointer ${
+            activeCatalogTab === 'brand_showcases'
+              ? 'bg-indigo-600 text-white shadow-sm'
+              : 'text-slate-400 hover:text-white'
+          }`}
+        >
+          <Layers className="w-3.5 h-3.5" />
+          <span>Brand Showcases &amp; Carousel ({showcaseEntries.length})</span>
+        </button>
+      </div>
+
+      {activeCatalogTab === 'brand_showcases' && (
+        <BrandShowcaseAdminSection
+          entries={showcaseEntries}
+          catalogProducts={existingCatalog}
+          masterModels={masterCatalogModels}
+          onSaveEntries={handleSaveShowcaseEntries}
+          isSuperAdminAuthed={isSuperAdminAuthed}
+          onNotify={showToast}
+        />
+      )}
+
+      {activeCatalogTab === 'multi_scan' && (
+        <div className="space-y-5">
+          {/* Multi-Model AI Scanner Upload & Controls */}
+          <div className="p-5 rounded-2xl bg-[#080d1a] border border-amber-500/30 space-y-4">
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-black text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-400" />
+                  <span>Super Admin Multi-Model Catalog Photo Scanner</span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-1 max-w-2xl">
+                  Scan a single photo of multiple phones, retail boxes, or distributor sheets using Gemini (gemini-4-hydrogen). Separate RAM/storage variants are split automatically, unprinted specs default to &quot;Not Verified&quot;, and prices/stock are never invented.
+                </p>
+              </div>
+
+              <label className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-yellow-500 hover:from-amber-400 hover:to-yellow-400 text-slate-950 font-black text-xs flex items-center gap-2 transition shadow-lg cursor-pointer shrink-0">
+                {isMultiScanning ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Scanning Photo...</span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4" />
+                    <span>Upload Photo from Gallery</span>
+                  </>
+                )}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/*"
+                  disabled={isMultiScanning || isSavingScanned}
+                  onChange={(e) => void handleMultiModelPhotoSelected(e)}
+                  className="hidden"
+                />
+              </label>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
+              <div className="md:col-span-2">
+                <label className="text-[11px] font-bold text-slate-400 block mb-1">
+                  Optional Scan Context (e.g., &quot;retail boxes&quot;, &quot;distributor sheet&quot;)
+                </label>
+                <input
+                  type="text"
+                  value={scanNotes}
+                  onChange={(e) => setScanNotes(e.target.value)}
+                  maxLength={180}
+                  placeholder="Optional hint for better variant grouping..."
+                  className="w-full px-3 py-2 rounded-xl bg-[#040711] border border-slate-800 text-white text-xs"
+                />
+              </div>
+              {scanPreviewUrl && (
+                <div className="aspect-[16/9] rounded-xl overflow-hidden bg-black border border-slate-800 max-h-24 ml-auto w-full">
+                  <img
+                    src={scanPreviewUrl}
+                    alt="Scanned catalog preview"
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              )}
+            </div>
+
+            {multiScanError && (
+              <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/40 text-rose-200 text-xs flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span>{multiScanError}</span>
+              </div>
+            )}
+
+            {multiScanStatusMessage && !multiScanError && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                <span>{multiScanStatusMessage}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Pending Review Cards */}
+          {scannedReviewList.length > 0 && (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#080d1a] p-4 rounded-2xl border border-slate-800">
+                <div>
+                  <h4 className="text-xs font-black text-white uppercase tracking-wider">
+                    Review Detected Models &amp; Variants ({scannedReviewList.length})
+                  </h4>
+                  <p className="text-[11px] text-slate-400">
+                    Edit any field, remove false entries, split extra RAM/storage variants, then save all reviewed records. Price &amp; stock stay unset until live publishing.
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isSavingScanned}
+                  onClick={() => void handleSaveAllScannedModels()}
+                  className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 font-black text-xs flex items-center gap-1.5 transition shadow-lg disabled:opacity-50 cursor-pointer shrink-0"
+                >
+                  {isSavingScanned ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Saving Review Queue...</span>
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Save All Reviewed Models ({scannedReviewList.length})</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {scannedReviewList.map((rec, idx) => (
+                  <div
+                    key={rec.tempId}
+                    className={`p-4 rounded-2xl border space-y-3 ${
+                      rec.duplicateStatus?.isDuplicate
+                        ? 'bg-amber-950/15 border-amber-500/40'
+                        : 'bg-[#070b16] border-slate-800'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-800/80">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-200 text-[10px] font-mono">
+                          #{idx + 1}
+                        </span>
+                        {rec.duplicateStatus?.isInLocal55 && (
+                          <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30 text-[10px] font-bold">
+                            In 55 Seed
+                          </span>
+                        )}
+                        {rec.duplicateStatus?.isInPermanentMaster && (
+                          <span className="px-2 py-0.5 rounded bg-blue-500/20 text-blue-300 border border-blue-500/30 text-[10px] font-bold">
+                            In Permanent Master
+                          </span>
+                        )}
+                        {rec.duplicateStatus?.isInKingShop && (
+                          <span className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[10px] font-bold">
+                            In KING SHOP
+                          </span>
+                        )}
+                        {rec.duplicateStatus?.isInPreviouslyScanned && (
+                          <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold">
+                            Previously Scanned
+                          </span>
+                        )}
+                        {!rec.duplicateStatus?.isDuplicate && (
+                          <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[10px] font-bold">
+                            New Detection
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => handleSplitScannedVariant(rec)}
+                          className="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Split Variant</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveScannedDraft(rec.tempId)}
+                          className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/20 cursor-pointer"
+                          aria-label="Remove scanned entry"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                      {(
+                        [
+                          ['brand', 'Brand'],
+                          ['model', 'Model'],
+                          ['modelNumber', 'Model #'],
+                          ['ram', 'RAM'],
+                          ['storage', 'Storage'],
+                          ['color', 'Color'],
+                          ['display', 'Display'],
+                          ['camera', 'Camera'],
+                          ['battery', 'Battery'],
+                          ['processor', 'Processor'],
+                          ['os', 'OS'],
+                          ['warranty', 'Warranty'],
+                        ] as const
+                      ).map(([fieldKey, label]) => {
+                        const val = String(rec[fieldKey] || '');
+                        const isUnverified = val === NOT_VERIFIED_LABEL;
+                        return (
+                          <div key={fieldKey}>
+                            <label className="text-[10px] font-bold text-slate-400 flex items-center justify-between mb-0.5">
+                              <span>{label}</span>
+                              {isUnverified && (
+                                <span className="text-[9px] text-amber-400 font-normal">
+                                  Not Verified
+                                </span>
+                              )}
+                            </label>
+                            <input
+                              type="text"
+                              value={val}
+                              onChange={(e) =>
+                                handleUpdateScannedField(rec.tempId, fieldKey, e.target.value)
+                              }
+                              className={`w-full px-2 py-1.5 rounded-lg bg-[#040711] border text-xs ${
+                                isUnverified
+                                  ? 'border-amber-500/40 text-amber-200'
+                                  : 'border-slate-800 text-white'
+                              }`}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-400 block mb-0.5">
+                          PTA Status
+                        </label>
+                        <select
+                          value={rec.ptaStatus}
+                          onChange={(e) =>
+                            handleUpdateScannedField(rec.tempId, 'ptaStatus', e.target.value)
+                          }
+                          className="w-full px-2 py-1.5 rounded-lg bg-[#040711] border border-slate-800 text-white text-xs"
+                        >
+                          <option value="needs_verification">Needs Verification</option>
+                          <option value="official_pta_approved">Official PTA Approved</option>
+                          <option value="non_pta">Non-PTA</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-400 block mb-0.5">
+                          Condition
+                        </label>
+                        <select
+                          value={rec.condition}
+                          onChange={(e) =>
+                            handleUpdateScannedField(rec.tempId, 'condition', e.target.value)
+                          }
+                          className="w-full px-2 py-1.5 rounded-lg bg-[#040711] border border-slate-800 text-white text-xs"
+                        >
+                          <option value="needs_verification">Needs Verification</option>
+                          <option value="new">New (Sealed)</option>
+                          <option value="used">Used (Pre-Owned)</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Saved Scanned Catalog Drafts */}
+          <div className="p-4 rounded-2xl bg-[#080d1a] border border-slate-800 space-y-3">
+            <div className="flex items-center justify-between">
+              <h4 className="text-xs font-black text-white uppercase tracking-wider">
+                Saved Scanned Catalog Drafts ({savedScannedModels.length})
+              </h4>
+              <button
+                type="button"
+                disabled={isLoadingSavedScanned}
+                onClick={() => void loadSavedScannedModels()}
+                className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <RefreshCw className={`w-3 h-3 ${isLoadingSavedScanned ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            {savedScannedModels.length === 0 ? (
+              <p className="text-xs text-slate-500 py-4 text-center">
+                No saved multi-model scan drafts yet. Upload a catalog/box photo above to scan models.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {savedScannedModels.map((item) => (
+                  <div
+                    key={item.savedId || item.tempId}
+                    className="p-3 rounded-xl bg-[#040711] border border-slate-800 flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-xs font-black text-white">
+                          {item.brand} {item.model}
+                        </span>
+                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-blue-300">
+                          {item.ram} / {item.storage}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-400 font-mono">
+                        Model #: {item.modelNumber} • Color: {item.color}
+                      </div>
+                      <div className="text-[10px] text-slate-500">
+                        Needs Verification: {item.fieldsNeedingVerification?.join(', ') || 'Price, Stock'}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleDeleteSavedScannedDraft(item.savedId || item.tempId)
+                      }
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer shrink-0"
+                      aria-label="Delete saved draft"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeCatalogTab === 'catalog' && (
+        <>
 
       {/* Category Breakdown Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -1100,6 +1825,8 @@ export function MobileCatalogAdminSection({ showToast }: MobileCatalogAdminSecti
             </button>
           )}
         </div>
+      )}
+        </>
       )}
 
       {/* VERIFICATION PREVIEW & APPROVAL MODAL */}

@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { BrandShowcaseEntry, ShowcaseMediaItem, getBrandThemeConfig } from '@/types/brandShowcase';
-import { CatalogProduct } from '@/types/catalog';
+import { BrandShowcaseEntry, ShowcaseMediaItem, getBrandThemeConfig } from '../types/brandShowcase';
+import { CatalogProduct } from '../types/catalog';
 import { ArrowLeft, ShoppingBag, Layers, Play, Pause, X, Download, Copy, Check, Sparkles } from 'lucide-react';
 
 interface BrandMobileShowcaseViewProps {
@@ -25,8 +25,8 @@ export const BrandMobileShowcaseView: React.FC<BrandMobileShowcaseViewProps> = (
   const matchingProduct = catalogProducts.find(
     (p) =>
       p.id === entry.productId ||
-      p.name.toLowerCase().includes(entry.modelName.toLowerCase()) ||
-      p.model.toLowerCase().includes(entry.modelName.toLowerCase())
+      (p.name && p.name.toLowerCase().includes(entry.modelName.toLowerCase())) ||
+      (p.model && p.model.toLowerCase().includes(entry.modelName.toLowerCase()))
   ) || catalogProducts[0];
 
   const [activeMiniVideo, setActiveMiniVideo] = useState<ShowcaseMediaItem | null>(null);

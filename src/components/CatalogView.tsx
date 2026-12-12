@@ -69,6 +69,14 @@ import KingShopCartView from "./KingShopCartView";
 import KingShopCheckoutView from "./KingShopCheckoutView";
 import KingShopProfileView from "./KingShopProfileView";
 import KingShopSupportModal from "./KingShopSupportModal";
+import WebCarouselsSection from "./WebCarouselsSection";
+import WebCarouselPageView from "./WebCarouselPageView";
+import type { WebCarouselPage, WebCarouselSystemState } from "../types/webCarousel";
+import {
+  WEB_CAROUSELS_UPDATED_EVENT,
+  fetchPublicWebCarousels,
+  getPublishedWebCarouselState,
+} from "../utils/webCarouselStorage";
 
 type ShopTab = "home" | "rewards" | "cart" | "profile";
 type SortOption = "newest" | "price_asc" | "price_desc" | "in_stock";
@@ -155,6 +163,13 @@ export default function CatalogView({
   const logoTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const logoLongPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const productsSectionRef = useRef<HTMLDivElement | null>(null);
+
+  // Web-Style Carousels & Dedicated Page State
+  const [webCarouselState, setWebCarouselState] = useState<WebCarouselSystemState>(() =>
+    getPublishedWebCarouselState()
+  );
+  const [activeWebCarouselPage, setActiveWebCarouselPage] = useState<WebCarouselPage | null>(null);
+  const savedScrollBeforeWebPageRef = useRef<number>(0);
 
   const showToast = useCallback((msg: string) => {
     setShopToast(msg);
@@ -249,6 +264,37 @@ export default function CatalogView({
     return () => unsubscribe();
   }, []);
 
+  // Load & live-sync Web-Style Carousels inside KING SHOP
+  useEffect(() => {
+    let cancelled = false;
+    void fetchPublicWebCarousels().then((data) => {
+      if (!cancelled) {
+        setWebCarouselState(data);
+        setActiveWebCarouselPage((curr) =>
+          curr ? data.pages.find((p) => p.id === curr.id) || null : null
+        );
+      }
+    });
+
+    const handleLocalUpdate = () => {
+      const next = getPublishedWebCarouselState();
+      setWebCarouselState(next);
+      setActiveWebCarouselPage((curr) =>
+        curr ? next.pages.find((p) => p.id === curr.id) || null : null
+      );
+    };
+
+    if (typeof window !== "undefined") {
+      window.addEventListener(WEB_CAROUSELS_UPDATED_EVENT, handleLocalUpdate);
+    }
+    return () => {
+      cancelled = true;
+      if (typeof window !== "undefined") {
+        window.removeEventListener(WEB_CAROUSELS_UPDATED_EVENT, handleLocalUpdate);
+      }
+    };
+  }, []);
+
   // Automatically mark catalog as seen 2 seconds after opening CatalogView
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -325,6 +371,12 @@ export default function CatalogView({
         setCheckoutState(null);
         return;
       }
+      if (activeWebCarouselPage) {
+        setActiveWebCarouselPage(null);
+        const targetY = savedScrollBeforeWebPageRef.current || 0;
+        requestAnimationFrame(() => window.scrollTo({ top: targetY, behavior: "auto" }));
+        return;
+      }
       if (selectedProduct) {
         setSelectedProduct(null);
         if (returnOfferAfterProduct) {
@@ -352,6 +404,7 @@ export default function CatalogView({
     isSearchModalOpen,
     isSupportModalOpen,
     checkoutState,
+    activeWebCarouselPage,
     selectedProduct,
     returnOfferAfterProduct,
     selectedOffer,
@@ -480,6 +533,26 @@ export default function CatalogView({
   const handleBackFromOffer = () => {
     setSelectedOffer(null);
     setReturnOfferAfterProduct(null);
+  };
+
+  const handleOpenWebCarouselPage = (page: WebCarouselPage) => {
+    savedScrollBeforeWebPageRef.current = typeof window !== "undefined" ? window.scrollY : 0;
+    setSelectedProduct(null);
+    setSelectedOffer(null);
+    setCheckoutState(null);
+    setActiveWebCarouselPage(page);
+    setActiveShopTab("home");
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const handleBackFromWebCarouselPage = () => {
+    setActiveWebCarouselPage(null);
+    const restoreY = savedScrollBeforeWebPageRef.current || 0;
+    if (typeof window !== "undefined") {
+      requestAnimationFrame(() => window.scrollTo({ top: restoreY, behavior: "auto" }));
+    }
   };
 
   const handleSelectProduct = (product: CatalogProduct) => {
@@ -630,8 +703,8 @@ export default function CatalogView({
 
   return (
     <div className="king-shop-theme min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col font-sans pb-[76px]">
-      {/* STICKY WHITE TOP HEADER (Hidden only inside full Order Now screen which has Royal Blue top bar) */}
-      {!checkoutState && (
+      {/* STICKY WHITE TOP HEADER (Hidden inside Order Now checkout or full Web-Style Carousel Page view) */}
+      {!checkoutState && !activeWebCarouselPage && (
         <header className="sticky top-0 left-0 right-0 z-[100] bg-white/95 backdrop-blur-md h-[58px] px-3 sm:px-5 border-b border-slate-200 shadow-[0_2px_10px_rgba(15,23,42,0.04)] flex items-center">
           <div className="max-w-5xl mx-auto w-full flex items-center justify-between gap-2">
             {selectedProduct ? (
@@ -766,6 +839,21 @@ export default function CatalogView({
       )}
 
       {/* MAIN CONTENT SHELL */}
+      {activeWebCarouselPage && !checkoutState && activeShopTab === "home" ? (
+        <main className="flex-1 w-full">
+          <WebCarouselPageView
+            page={activeWebCarouselPage}
+            onBack={handleBackFromWebCarouselPage}
+            onNavigateToCatalog={() => {
+              setActiveWebCarouselPage(null);
+              setActiveShopTab("home");
+              if (typeof window !== "undefined") {
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }
+            }}
+          />
+        </main>
+      ) : (
       <main className="flex-1 max-w-5xl mx-auto w-full px-3 sm:px-5 pt-3 space-y-4">
         {checkoutState ? (
           <KingShopCheckoutView
@@ -1409,6 +1497,17 @@ export default function CatalogView({
               );
             })()}
 
+            {/* Web-Style Interactive Brand & Campaign Carousels */}
+            {webCarouselState.carousels.length > 0 && (
+              <WebCarouselsSection
+                carousels={webCarouselState.carousels}
+                pages={webCarouselState.pages}
+                onSelectCarouselItem={(_carousel, _item, page) => {
+                  handleOpenWebCarouselPage(page);
+                }}
+              />
+            )}
+
             {/* Sticky Category Filters Row + Sort Controls */}
             <div className="sticky top-[58px] z-[85] -mx-3 sm:-mx-5 px-3 sm:px-5 py-2.5 bg-[#F8FAFC]/95 backdrop-blur-md border-y border-slate-200/80 space-y-2">
               <div className="flex items-center gap-2">
@@ -1739,6 +1838,7 @@ export default function CatalogView({
           </div>
         )}
       </main>
+      )}
 
       {/* QUICK SEARCH MODAL */}
       {isSearchModalOpen && (
@@ -1874,20 +1974,25 @@ export default function CatalogView({
             { id: "profile" as ShopTab, label: "Profile", icon: UserIcon },
           ].map((tab) => {
             const Icon = tab.icon;
-            const isActive =
-              activeShopTab === tab.id && !checkoutState && !selectedProduct && !selectedOffer;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  setCheckoutState(null);
-                  setSelectedProduct(null);
-                  setSelectedOffer(null);
-                  setReturnOfferAfterProduct(null);
-                  setActiveShopTab(tab.id);
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }}
+              const isActive =
+                activeShopTab === tab.id &&
+                !checkoutState &&
+                !selectedProduct &&
+                !selectedOffer &&
+                !activeWebCarouselPage;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => {
+                    setCheckoutState(null);
+                    setActiveWebCarouselPage(null);
+                    setSelectedProduct(null);
+                    setSelectedOffer(null);
+                    setReturnOfferAfterProduct(null);
+                    setActiveShopTab(tab.id);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
                 className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] rounded-xl transition cursor-pointer ${
                   isActive
                     ? "text-[#1D4ED8]"

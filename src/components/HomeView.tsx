@@ -50,13 +50,13 @@ import {
 } from '../services/centralContentService';
 import { CentralFeedItem, ContentComment, UnifiedLatestItem, UserPost } from '../types/content';
 import { BrandShowcaseEntry } from '../types/brandShowcase';
-import { getStoredShowcaseEntries } from '../utils/brandShowcaseStorage';
+import { BRAND_SHOWCASE_UPDATED_EVENT, getStoredShowcaseEntries } from '../utils/brandShowcaseStorage';
 import { BrandShowcaseCarousel } from './BrandShowcaseCarousel';
 
 interface HomeViewProps {
-  onOpenQR: () => void;
+  onOpenQR?: () => void;
   onOpenWatchVideo?: (videoId: string) => void;
-  onOpenTab: (tab: 'home' | 'games' | 'videos' | 'library' | 'CATALOG') => void;
+  onOpenTab: (tab: 'home' | 'games' | 'videos' | 'library' | 'CATALOG' | string) => void;
   onFullScreenOverlayChange?: (isOpen: boolean) => void;
   onOpenCreatorProfile?: (uid: string) => void;
   onSelectBrandShowcase?: (entry: BrandShowcaseEntry) => void;
@@ -291,10 +291,12 @@ function FeedLikeButton({
 }
 
 export default function HomeView({
+  onOpenQR,
   onOpenWatchVideo,
   onOpenTab,
   onFullScreenOverlayChange,
   onOpenCreatorProfile,
+  onSelectBrandShowcase,
 }: HomeViewProps) {
   const { user } = useAuth();
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -302,6 +304,21 @@ export default function HomeView({
   const [activeShareModal, setActiveShareModal] = useState<ShareTarget | null>(null);
   const [statusOverlayOpen, setStatusOverlayOpen] = useState(false);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const [showcaseEntries, setShowcaseEntries] = useState<BrandShowcaseEntry[]>(() =>
+    getStoredShowcaseEntries()
+  );
+
+  useEffect(() => {
+    const syncShowcases = () => {
+      setShowcaseEntries(getStoredShowcaseEntries());
+    };
+    window.addEventListener(BRAND_SHOWCASE_UPDATED_EVENT, syncShowcases);
+    window.addEventListener('storage', syncShowcases);
+    return () => {
+      window.removeEventListener(BRAND_SHOWCASE_UPDATED_EVENT, syncShowcases);
+      window.removeEventListener('storage', syncShowcases);
+    };
+  }, []);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -1172,7 +1189,7 @@ export default function HomeView({
       {/* Brand-Themed Mobile Showcase Carousel */}
       <section className="px-3.5">
         <BrandShowcaseCarousel
-          entries={getStoredShowcaseEntries()}
+          entries={showcaseEntries}
           onSelectShowcase={(entry) => {
             if (onSelectBrandShowcase) {
               onSelectBrandShowcase(entry);

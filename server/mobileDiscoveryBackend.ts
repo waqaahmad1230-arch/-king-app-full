@@ -127,14 +127,14 @@ export interface RegisterMobileDiscoveryOptions {
   photoDiscoveryAdapter?: PhotoDiscoveryAdapter;
 }
 
-function slugifyToken(raw: string): string {
+export function slugifyToken(raw: string): string {
   return String(raw || '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 }
 
-function normalizeMatchText(raw: string): string {
+export function normalizeMatchText(raw: string): string {
   return String(raw || '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
@@ -466,7 +466,7 @@ function buildEmptyDuplicateStatus(): MobileDuplicateStatus {
   };
 }
 
-function doesModelMatchIdentifiers(
+export function doesModelMatchIdentifiers(
   target: { brand: string; model: string; modelNumber: string; aliases?: string[] },
   candidate: { brand?: string; model?: string; modelNumber?: string; aliases?: string[] }
 ): boolean {

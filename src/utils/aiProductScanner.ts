@@ -539,3 +539,320 @@ export function normalizeScannedProductData(raw: any, categoryHint?: string): Sc
     ...(confidenceNote ? { confidenceNote } : {}),
   };
 }
+
+export const NOT_VERIFIED_LABEL = 'Not Verified';
+
+export interface ScannedCatalogDuplicateStatus {
+  isDuplicate: boolean;
+  isInLocal55: boolean;
+  isInPermanentMaster: boolean;
+  isInKingShop: boolean;
+  isInPreviouslyScanned: boolean;
+  matchedSeedId?: string;
+  matchedMasterId?: string;
+  matchedShopProductId?: string;
+  matchedScannedId?: string;
+  matchedLabel?: string;
+}
+
+export interface ScannedCatalogModelRecord {
+  tempId: string;
+  savedId?: string;
+  brand: string;
+  model: string;
+  modelNumber: string;
+  variant: string;
+  ram: string;
+  storage: string;
+  ramVariants: string[];
+  storageVariants: string[];
+  color: string;
+  display: string;
+  camera: string;
+  battery: string;
+  processor: string;
+  os: string;
+  network: string;
+  ptaStatus: 'official_pta_approved' | 'non_pta' | 'needs_verification';
+  condition: 'new' | 'used' | 'needs_verification';
+  warranty: string;
+  notes: string;
+  sourceConfidence: 'high' | 'medium' | 'low';
+  fieldsNeedingVerification: string[];
+  duplicateStatus: ScannedCatalogDuplicateStatus;
+  createdAt?: string;
+  createdByEmail?: string;
+}
+
+export function cleanMultiModelField(value: unknown, maxLen = 120): string {
+  const verified = cleanVerifiedString(value, maxLen);
+  return verified || NOT_VERIFIED_LABEL;
+}
+
+function splitVariantTokenList(value: unknown): string[] {
+  if (Array.isArray(value)) {
+    return Array.from(
+      new Set(
+        value
+          .map((v) => cleanVerifiedString(v, 40))
+          .filter((v): v is string => Boolean(v))
+      )
+    );
+  }
+  if (typeof value === 'string') {
+    const parts = value
+      .split(/[,/|]+/)
+      .map((p) => cleanVerifiedString(p, 40))
+      .filter((v): v is string => Boolean(v));
+    return Array.from(new Set(parts));
+  }
+  return [];
+}
+
+function normalizeMultiPtaStatus(raw: unknown): 'official_pta_approved' | 'non_pta' | 'needs_verification' {
+  const lower = String(raw || '').trim().toLowerCase();
+  if (lower === 'official_pta_approved' || lower === 'pta_approved') return 'official_pta_approved';
+  if (lower === 'non_pta' || lower === 'non-pta') return 'non_pta';
+  return 'needs_verification';
+}
+
+function normalizeMultiCondition(raw: unknown): 'new' | 'used' | 'needs_verification' {
+  const lower = String(raw || '').trim().toLowerCase();
+  if (lower === 'new' || lower === 'brand_new' || lower === 'sealed') return 'new';
+  if (lower === 'used' || lower === 'pre_owned' || lower === 'pre-owned') return 'used';
+  return 'needs_verification';
+}
+
+export function computeMultiModelVerificationFields(
+  record: Pick<
+    ScannedCatalogModelRecord,
+    'modelNumber' | 'ram' | 'storage' | 'color' | 'display' | 'camera' | 'battery' | 'processor' | 'os' | 'network' | 'ptaStatus' | 'condition' | 'warranty'
+  >
+): string[] {
+  const missing: string[] = [];
+  if (record.modelNumber === NOT_VERIFIED_LABEL) missing.push('Model Number');
+  if (record.ram === NOT_VERIFIED_LABEL) missing.push('RAM');
+  if (record.storage === NOT_VERIFIED_LABEL) missing.push('Storage');
+  if (record.color === NOT_VERIFIED_LABEL) missing.push('Color');
+  if (record.display === NOT_VERIFIED_LABEL) missing.push('Display');
+  if (record.camera === NOT_VERIFIED_LABEL) missing.push('Camera');
+  if (record.battery === NOT_VERIFIED_LABEL) missing.push('Battery');
+  if (record.processor === NOT_VERIFIED_LABEL) missing.push('Processor');
+  if (record.os === NOT_VERIFIED_LABEL) missing.push('OS');
+  if (record.network === NOT_VERIFIED_LABEL) missing.push('Network');
+  if (record.ptaStatus === 'needs_verification') missing.push('PTA Status');
+  if (record.condition === 'needs_verification') missing.push('Condition');
+  if (record.warranty === NOT_VERIFIED_LABEL) missing.push('Warranty');
+  missing.push('Price', 'Stock');
+  return Array.from(new Set(missing));
+}
+
+export function expandScannedModelsAndVariants(rawModels: any[]): ScannedCatalogModelRecord[] {
+  if (!Array.isArray(rawModels)) return [];
+  const results: ScannedCatalogModelRecord[] = [];
+  const seenKeys = new Set<string>();
+
+  for (let i = 0; i < rawModels.length; i++) {
+    const item = rawModels[i];
+    if (!item || typeof item !== 'object') continue;
+
+    const brand = cleanMultiModelField(item.brand, 80);
+    const model = cleanMultiModelField(item.model || item.name, 120);
+    if (brand === NOT_VERIFIED_LABEL && model === NOT_VERIFIED_LABEL) {
+      continue;
+    }
+
+    const baseModelNumber = cleanMultiModelField(item.modelNumber, 60);
+    const baseColor = cleanMultiModelField(item.color, 60);
+    const display = cleanMultiModelField(item.display, 140);
+    const camera = cleanMultiModelField(item.camera || item.rearCamera, 140);
+    const battery = cleanMultiModelField(item.battery, 100);
+    const processor = cleanMultiModelField(item.processor, 120);
+    const os = cleanMultiModelField(item.os, 80);
+    const network = cleanMultiModelField(item.network, 80);
+    const ptaStatus = normalizeMultiPtaStatus(item.ptaStatus);
+    const condition = normalizeMultiCondition(item.condition);
+    const warranty = cleanMultiModelField(item.warranty, 100);
+    const notes = cleanVerifiedString(item.notes || item.confidenceNote, 300) || '';
+    const confRaw = String(item.sourceConfidence || '').trim().toLowerCase();
+    const sourceConfidence: 'high' | 'medium' | 'low' =
+      confRaw === 'high' ? 'high' : confRaw === 'low' ? 'low' : 'medium';
+
+    const variantRows: Array<{ ram: string; storage: string; variant: string; color: string }> = [];
+
+    if (Array.isArray(item.variants) && item.variants.length > 0) {
+      for (const v of item.variants) {
+        if (!v || typeof v !== 'object') continue;
+        const vRam = cleanMultiModelField(v.ram ?? item.ram, 40);
+        const vStorage = cleanMultiModelField(v.storage ?? item.storage, 40);
+        const vColor = cleanMultiModelField(v.color ?? baseColor, 60);
+        const composedVariant =
+          cleanVerifiedString(v.variant || v.label, 80) ||
+          [vRam !== NOT_VERIFIED_LABEL ? vRam : '', vStorage !== NOT_VERIFIED_LABEL ? vStorage : '']
+            .filter(Boolean)
+            .join(' / ') ||
+          NOT_VERIFIED_LABEL;
+        variantRows.push({ ram: vRam, storage: vStorage, variant: composedVariant, color: vColor });
+      }
+    }
+
+    if (variantRows.length === 0) {
+      const rams = splitVariantTokenList(item.ramVariants ?? item.ram);
+      const storages = splitVariantTokenList(item.storageVariants ?? item.storage);
+      const effectiveRams = rams.length > 0 ? rams : [NOT_VERIFIED_LABEL];
+      const effectiveStorages = storages.length > 0 ? storages : [NOT_VERIFIED_LABEL];
+
+      if (effectiveRams.length > 1 && effectiveRams.length === effectiveStorages.length) {
+        for (let idx = 0; idx < effectiveRams.length; idx++) {
+          const r = effectiveRams[idx];
+          const s = effectiveStorages[idx];
+          const composed = [r !== NOT_VERIFIED_LABEL ? r : '', s !== NOT_VERIFIED_LABEL ? s : '']
+            .filter(Boolean)
+            .join(' / ') || NOT_VERIFIED_LABEL;
+          variantRows.push({ ram: r, storage: s, variant: composed, color: baseColor });
+        }
+      } else {
+        for (const r of effectiveRams) {
+          for (const s of effectiveStorages) {
+            const composed =
+              cleanVerifiedString(item.variant, 80) && effectiveRams.length === 1 && effectiveStorages.length === 1
+                ? String(cleanVerifiedString(item.variant, 80))
+                : [r !== NOT_VERIFIED_LABEL ? r : '', s !== NOT_VERIFIED_LABEL ? s : '']
+                    .filter(Boolean)
+                    .join(' / ') || NOT_VERIFIED_LABEL;
+            variantRows.push({ ram: r, storage: s, variant: composed, color: baseColor });
+          }
+        }
+      }
+    }
+
+    for (let vIdx = 0; vIdx < variantRows.length; vIdx++) {
+      const row = variantRows[vIdx];
+      const dedupeKey = `${brand.toLowerCase()}::${model.toLowerCase()}::${row.ram.toLowerCase()}::${row.storage.toLowerCase()}::${baseModelNumber.toLowerCase()}`;
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+
+      const recordBase = {
+        modelNumber: baseModelNumber,
+        ram: row.ram,
+        storage: row.storage,
+        color: row.color,
+        display,
+        camera,
+        battery,
+        processor,
+        os,
+        network,
+        ptaStatus,
+        condition,
+        warranty,
+      };
+
+      results.push({
+        tempId: `scan-${i}-${vIdx}-${brand.toLowerCase().replace(/[^a-z0-9]/g, '')}-${model.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 24)}`,
+        brand,
+        model,
+        modelNumber: baseModelNumber,
+        variant: row.variant,
+        ram: row.ram,
+        storage: row.storage,
+        ramVariants: row.ram !== NOT_VERIFIED_LABEL ? [row.ram] : [NOT_VERIFIED_LABEL],
+        storageVariants: row.storage !== NOT_VERIFIED_LABEL ? [row.storage] : [NOT_VERIFIED_LABEL],
+        color: row.color,
+        display,
+        camera,
+        battery,
+        processor,
+        os,
+        network,
+        ptaStatus,
+        condition,
+        warranty,
+        notes,
+        sourceConfidence,
+        fieldsNeedingVerification: computeMultiModelVerificationFields(recordBase),
+        duplicateStatus: {
+          isDuplicate: false,
+          isInLocal55: false,
+          isInPermanentMaster: false,
+          isInKingShop: false,
+          isInPreviouslyScanned: false,
+        },
+      });
+    }
+  }
+
+  return results;
+}
+
+export function parseMultiModelScanHttpResponse(params: {
+  status: number;
+  contentType?: string | null;
+  rawText: string;
+}):
+  | { ok: true; models: ScannedCatalogModelRecord[]; detectedCount: number; message?: string; model?: string }
+  | { ok: false; status: number; error: string; retryableWarmup?: boolean } {
+  const status = Number(params.status) || 0;
+  const normalizedCt = String(params.contentType || '').split(';')[0].trim().toLowerCase();
+  const rawText = typeof params.rawText === 'string' ? params.rawText : '';
+  const trimmed = rawText.trim();
+
+  const isHtml = normalizedCt === 'text/html' || isHtmlResponseText(rawText);
+  if (isHtml) {
+    const isBuildFailure =
+      rawText.toLowerCase().includes('application failed to start') ||
+      rawText.toLowerCase().includes('build process');
+    const retryableWarmup =
+      !isBuildFailure &&
+      (isServerWarmupHtml(rawText) || status === 502 || status === 503 || status === 504);
+    return {
+      ok: false,
+      status,
+      error: scrubAiScannerSecrets(classifyHtmlErrorResponse(rawText, status)),
+      ...(retryableWarmup ? { retryableWarmup: true } : {}),
+    };
+  }
+
+  const isJsonContentType = normalizedCt === 'application/json' || normalizedCt.endsWith('+json');
+  const looksLikeJsonWithoutHeader =
+    !normalizedCt && (trimmed.startsWith('{') || trimmed.startsWith('['));
+
+  if (!isJsonContentType && !looksLikeJsonWithoutHeader) {
+    return {
+      ok: false,
+      status,
+      error: scrubAiScannerSecrets(classifyPlainTextErrorResponse(rawText, status)),
+    };
+  }
+
+  let payload: any = null;
+  if (trimmed) {
+    try {
+      payload = JSON.parse(trimmed);
+    } catch {
+      return {
+        ok: false,
+        status,
+        error: scrubAiScannerSecrets(buildStatusErrorMessage(status || 502)),
+      };
+    }
+  }
+
+  if (status < 200 || status >= 300 || !payload?.success || !Array.isArray(payload?.models)) {
+    const extracted = extractAiScanApiErrorMessage(payload ?? rawText, status, undefined, normalizedCt);
+    return {
+      ok: false,
+      status,
+      error: appendHttpStatusIfUseful(extracted, status),
+    };
+  }
+
+  return {
+    ok: true,
+    models: payload.models,
+    detectedCount: Number(payload.detectedCount ?? payload.models.length),
+    message: typeof payload.message === 'string' ? payload.message : undefined,
+    model: typeof payload.model === 'string' ? payload.model : undefined,
+  };
+}
+

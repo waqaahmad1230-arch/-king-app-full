@@ -51,6 +51,7 @@ import { UserGameUploadsComponent } from './UserGameUploadsComponent';
 import { CatalogAdminSection } from './CatalogAdminSection';
 import { MobileCatalogAdminSection } from './MobileCatalogAdminSection';
 import { SpecialOffersAdminSection } from './SpecialOffersAdminSection';
+import WebCarouselAdminSection from './WebCarouselAdminSection';
 import {
   KingShopAdminSection,
   type KingShopAdminTab,
@@ -58,8 +59,6 @@ import {
 } from './KingShopAdminSection';
 import { AdminAiModelManagerSection } from './AdminAiModelManagerSection';
 import { KingPlayAdminSection } from './KingPlayAdminSection';
-import { BrandShowcaseAdminSection } from './BrandShowcaseAdminSection';
-import { getStoredShowcaseEntries, saveStoredShowcaseEntries } from '../utils/brandShowcaseStorage';
 import { discoverAndQueueTrendingGames } from '../services/dailyGameSync';
 import { subscribeCatalogProducts } from '../services/catalogService';
 import {
@@ -96,7 +95,11 @@ export type AdminSectionId =
   | 'settings';
 
 type GamesHubSubTab = 'catalog' | 'add' | 'submissions';
-type ShopSectionSubTab = 'products' | 'special_offers' | 'brand_showcases' | Exclude<KingShopAdminTab, 'settings'>;
+type ShopSectionSubTab =
+  | 'products'
+  | 'special_offers'
+  | 'web_carousels'
+  | Exclude<KingShopAdminTab, 'settings'>;
 
 interface AdminNavItem {
   id: AdminSectionId;
@@ -139,7 +142,7 @@ const ADMIN_NAV_ITEMS: AdminNavItem[] = [
   {
     id: 'mobile_catalog',
     label: 'Mobile Master Catalog',
-    shortDesc: '55 verified models & bulk import',
+    shortDesc: '55+ models, AI scan & showcases',
     icon: Smartphone,
   },
   {
@@ -1850,12 +1853,12 @@ export default function SecretAdminPanel({
                       [
                         { id: 'products', label: 'Products & Catalog' },
                         { id: 'special_offers', label: 'Special Offers' },
+                        { id: 'web_carousels', label: 'Web Carousel Pages' },
                         { id: 'orders', label: `Orders (${shopOverview?.orders?.length || 0})` },
                         { id: 'vip', label: 'VIP Management' },
                         { id: 'wallet', label: 'Wallet Adjustments' },
                         { id: 'coupons', label: `Coupons (${shopOverview?.coupons.length || 0})` },
                         { id: 'audit', label: 'Shop Audit Logs' },
-                        { id: 'brand_showcases', label: 'Brand Showcases' },
                       ] as const
                     ).map((tab) => (
                       <button
@@ -1885,12 +1888,10 @@ export default function SecretAdminPanel({
                       isSuperAdminAuthed={isSuperAdminAuthed}
                       showToast={showToast}
                     />
-                  ) : shopSubTab === 'brand_showcases' ? (
-                    <BrandShowcaseAdminSection
-                      entries={getStoredShowcaseEntries()}
-                      catalogProducts={[]}
-                      onSaveEntries={(updated) => saveStoredShowcaseEntries(updated)}
+                  ) : shopSubTab === 'web_carousels' ? (
+                    <WebCarouselAdminSection
                       isSuperAdminAuthed={isSuperAdminAuthed}
+                      showToast={showToast}
                     />
                   ) : (
                     <div className="p-4 bg-[#080d1a] border border-blue-500/25 rounded-2xl">

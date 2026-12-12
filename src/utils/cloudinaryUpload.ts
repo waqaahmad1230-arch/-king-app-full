@@ -13,25 +13,127 @@ export interface UploadProgressCallback {
   (percent: number, statusText: string): void;
 }
 
-export function validateProductFile(file: File, type: 'image' | 'video'): { valid: boolean; error?: string } {
-  if (type === 'image') {
-    if (!file.type.startsWith('image/')) {
-      return { valid: false, error: `File "${file.name}" is not a valid image format.` };
-    }
-    // 10MB max for images
-    if (file.size > 10 * 1024 * 1024) {
-      return { valid: false, error: `Image "${file.name}" exceeds maximum allowed size of 10MB.` };
-    }
-  } else if (type === 'video') {
-    if (!file.type.startsWith('video/')) {
-      return { valid: false, error: `File "${file.name}" is not a valid video format.` };
-    }
-    // 50MB max for videos
-    if (file.size > 50 * 1024 * 1024) {
-      return { valid: false, error: `Video "${file.name}" exceeds maximum allowed size of 50MB.` };
-    }
+export const SHOWCASE_MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+export const SHOWCASE_MAX_VIDEO_BYTES = 50 * 1024 * 1024;
+
+const IMAGE_MIME_ALLOWLIST = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/webp',
+  'image/heic',
+  'image/heif',
+  'image/avif',
+  'image/gif',
+]);
+
+const VIDEO_MIME_ALLOWLIST = new Set([
+  'video/mp4',
+  'video/quicktime',
+  'video/webm',
+  'video/x-m4v',
+  'video/3gpp',
+  'video/mpeg',
+]);
+
+const IMAGE_EXT_REGEX = /\.(jpe?g|png|webp|heic|heif|avif|gif)$/i;
+const VIDEO_EXT_REGEX = /\.(mp4|mov|webm|m4v|3gp|mpeg|mpg)$/i;
+
+export function inferGalleryMediaType(file: Pick<File, 'type' | 'name'>): 'image' | 'video' | 'unsupported' {
+  const mime = String(file?.type || '').split(';')[0].trim().toLowerCase();
+  const name = String(file?.name || '').trim().toLowerCase();
+
+  if (mime === 'image/svg+xml' || name.endsWith('.svg')) {
+    return 'unsupported';
   }
-  return { valid: true };
+  if (mime.startsWith('image/') && IMAGE_MIME_ALLOWLIST.has(mime)) {
+    return 'image';
+  }
+  if (mime.startsWith('video/') && VIDEO_MIME_ALLOWLIST.has(mime)) {
+    return 'video';
+  }
+  if (mime.startsWith('image/')) {
+    return 'image';
+  }
+  if (mime.startsWith('video/')) {
+    return 'video';
+  }
+  if (!mime && IMAGE_EXT_REGEX.test(name)) {
+    return 'image';
+  }
+  if (!mime && VIDEO_EXT_REGEX.test(name)) {
+    return 'video';
+  }
+  return 'unsupported';
+}
+
+export function isTrustedPermanentMediaUrl(url: unknown): boolean {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith('blob:') ||
+    lower.startsWith('data:') ||
+    lower.startsWith('javascript:') ||
+    lower.startsWith('file:')
+  ) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
+export function validateShowcaseMediaFile(
+  file: Pick<File, 'type' | 'name' | 'size'>,
+  expectedType?: 'image' | 'video'
+): { valid: boolean; detectedType?: 'image' | 'video'; error?: string } {
+  if (!file || typeof file.size !== 'number' || file.size <= 0) {
+    return { valid: false, error: `Selected file "${file?.name || 'media'}" is empty or unreadable.` };
+  }
+
+  const detected = inferGalleryMediaType(file);
+  if (detected === 'unsupported') {
+    return {
+      valid: false,
+      error: `Unsupported file format for "${file.name}". Allowed: JPG, PNG, WebP, HEIC photos or MP4, MOV, WebM videos.`,
+    };
+  }
+
+  if (expectedType && detected !== expectedType) {
+    return {
+      valid: false,
+      error:
+        expectedType === 'image'
+          ? `File "${file.name}" is not a supported image format.`
+          : `File "${file.name}" is not a supported video format.`,
+    };
+  }
+
+  if (detected === 'image' && file.size > SHOWCASE_MAX_IMAGE_BYTES) {
+    return {
+      valid: false,
+      error: `Image "${file.name}" exceeds the 10MB upload limit (${(file.size / (1024 * 1024)).toFixed(1)}MB).`,
+    };
+  }
+
+  if (detected === 'video' && file.size > SHOWCASE_MAX_VIDEO_BYTES) {
+    return {
+      valid: false,
+      error: `Video "${file.name}" exceeds the 50MB upload limit (${(file.size / (1024 * 1024)).toFixed(1)}MB).`,
+    };
+  }
+
+  return { valid: true, detectedType: detected };
+}
+
+export function validateProductFile(file: File, type: 'image' | 'video'): { valid: boolean; error?: string } {
+  const result = validateShowcaseMediaFile(file, type);
+  return { valid: result.valid, ...(result.error ? { error: result.error } : {}) };
 }
 
 /**

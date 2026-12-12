@@ -16,15 +16,34 @@ import {
   AI_SCANNER_ALLOWED_MIMES,
   AI_SCANNER_MAX_BASE64_CHARS,
   AI_SCANNER_MAX_FILE_BYTES,
+  NOT_VERIFIED_LABEL,
+  cleanMultiModelField,
+  computeMultiModelVerificationFields,
+  expandScannedModelsAndVariants,
   extractAiScanApiErrorMessage,
   normalizeScannedProductData,
   scrubAiScannerSecrets,
+  type ScannedCatalogDuplicateStatus,
+  type ScannedCatalogModelRecord,
   type ScannedProductData,
 } from '../src/utils/aiProductScanner.ts';
+import {
+  createDefaultWebCarouselSystemState,
+  filterPublishedWebCarouselState,
+  sanitizeWebCarouselSystemState,
+} from '../src/utils/webCarousel.ts';
 import { executeUpstashCommand, getUpstashConfig, scrubUpstashErrorText } from './upstashRedis.ts';
 import { sendWhatsAppCloudOrderNotification } from './whatsappCloudApi.ts';
+import { PAKISTAN_MOBILE_MASTER_SEED } from './pakistanMobileSeed.ts';
 import {
+  ADMIN_AUDIT_COLLECTION,
+  CATALOG_PRODUCTS_COLLECTION,
+  MOBILE_MASTER_COLLECTION,
+  computeLocalSeedCatalogId,
+  doesModelMatchIdentifiers,
+  normalizeMatchText,
   registerMobileDiscoveryRoutes,
+  slugifyToken,
   type MobileDiscoveryAdapter,
   type PhotoDiscoveryAdapter,
 } from './mobileDiscoveryBackend.ts';
@@ -1319,6 +1338,11 @@ export interface KingShopRouteOptions {
     cleanMime: string;
     categoryHint?: string;
   }) => Promise<ScannedProductData>;
+  multiModelScannerAdapter?: (params: {
+    cleanBase64: string;
+    cleanMime: string;
+    notes?: string;
+  }) => Promise<{ models?: any[]; rawModels?: any[] } | any[]>;
   upstashCommandExecutor?: (command: Array<string | number>) => Promise<unknown>;
   allowLocalDevRateLimitFallback?: boolean;
   mobileDiscoveryAdapter?: MobileDiscoveryAdapter;
@@ -6352,6 +6376,795 @@ Merchant category hint: "${categoryHint || 'None'}".`;
     }
   );
 
+  const MOBILE_SCANNED_MODELS_COLLECTION = 'king_shop_scanned_catalog_models';
+
+  const getOptionalDb = (): Firestore | null => {
+    try {
+      if (options.dbOverride) return options.dbOverride;
+      if (!adminApp) return null;
+      return getFirestore(adminApp, FIRESTORE_DB_ID);
+    } catch {
+      return null;
+    }
+  };
+
+  async function enrichMultiModelDuplicates(
+    records: ScannedCatalogModelRecord[],
+    db: Firestore | null
+  ): Promise<ScannedCatalogModelRecord[]> {
+    let masterDocs: Array<{ id: string; data: Record<string, any> }> = [];
+    let shopDocs: Array<{ id: string; data: Record<string, any> }> = [];
+    let scannedDocs: Array<{ id: string; data: Record<string, any> }> = [];
+
+    if (db) {
+      try {
+        const [masterSnap, shopSnap, scannedSnap] = await Promise.all([
+          db.collection(MOBILE_MASTER_COLLECTION).get(),
+          db.collection(CATALOG_PRODUCTS_COLLECTION).get(),
+          db.collection(MOBILE_SCANNED_MODELS_COLLECTION).get(),
+        ]);
+        masterDocs = masterSnap.docs.map((d) => ({ id: d.id, data: d.data() || {} }));
+        shopDocs = shopSnap.docs.map((d) => ({ id: d.id, data: d.data() || {} }));
+        scannedDocs = scannedSnap.docs.map((d) => ({ id: d.id, data: d.data() || {} }));
+      } catch (err: any) {
+        console.warn('[Multi-Model Scanner] Optional duplicate collection read failed:', err?.message || err);
+      }
+    }
+
+    return records.map((rec) => {
+      const target = {
+        brand: rec.brand === NOT_VERIFIED_LABEL ? '' : rec.brand,
+        model: rec.model === NOT_VERIFIED_LABEL ? '' : rec.model,
+        modelNumber: rec.modelNumber === NOT_VERIFIED_LABEL ? '' : rec.modelNumber,
+      };
+
+      const seedMatch = PAKISTAN_MOBILE_MASTER_SEED.find((seed) =>
+        doesModelMatchIdentifiers(target, {
+          brand: seed.brand,
+          model: seed.model,
+          modelNumber: seed.modelNumber,
+        })
+      );
+
+      const masterMatch = masterDocs.find((d) =>
+        doesModelMatchIdentifiers(target, {
+          brand: String(d.data.brand || ''),
+          model: String(d.data.model || ''),
+          modelNumber: String(d.data.modelNumber || ''),
+          aliases: Array.isArray(d.data.aliases) ? d.data.aliases.map(String) : [],
+        })
+      );
+
+      const tBrand = normalizeMatchText(target.brand);
+      const tModel = normalizeMatchText(target.model);
+      const tRam = normalizeMatchText(rec.ram === NOT_VERIFIED_LABEL ? '' : rec.ram);
+      const tStorage = normalizeMatchText(rec.storage === NOT_VERIFIED_LABEL ? '' : rec.storage);
+
+      const shopMatch = shopDocs.find((d) => {
+        const pBrand = normalizeMatchText(String(d.data.brand || ''));
+        const pModel = normalizeMatchText(String(d.data.model || ''));
+        const pName = normalizeMatchText(String(d.data.name || ''));
+        const modelMatches =
+          (tBrand && tModel && pBrand === tBrand && pModel === tModel) ||
+          (tBrand && tModel && pName.includes(tBrand) && pName.includes(tModel));
+        if (!modelMatches) return false;
+        const pRam = normalizeMatchText(String(d.data.ram || ''));
+        const pStorage = normalizeMatchText(String(d.data.storage || ''));
+        if (tRam && tStorage && pRam && pStorage) {
+          return pRam === tRam && pStorage === tStorage;
+        }
+        return true;
+      });
+
+      const scannedMatch = scannedDocs.find((d) => {
+        const sBrand = normalizeMatchText(String(d.data.brand || ''));
+        const sModel = normalizeMatchText(String(d.data.model || ''));
+        const sRam = normalizeMatchText(String(d.data.ram || ''));
+        const sStorage = normalizeMatchText(String(d.data.storage || ''));
+        if (!tBrand || !tModel || sBrand !== tBrand || sModel !== tModel) return false;
+        return sRam === tRam && sStorage === tStorage;
+      });
+
+      const labels: string[] = [];
+      if (seedMatch) labels.push(`55 Seed (${seedMatch.brand} ${seedMatch.model})`);
+      if (masterMatch) labels.push(`Permanent Master (${masterMatch.id})`);
+      if (shopMatch) labels.push(`KING SHOP (${String(shopMatch.data.name || shopMatch.id)})`);
+      if (scannedMatch) labels.push(`Previously Scanned (${scannedMatch.id})`);
+
+      const duplicateStatus: ScannedCatalogDuplicateStatus = {
+        isDuplicate: Boolean(seedMatch || masterMatch || shopMatch || scannedMatch),
+        isInLocal55: Boolean(seedMatch),
+        isInPermanentMaster: Boolean(masterMatch),
+        isInKingShop: Boolean(shopMatch),
+        isInPreviouslyScanned: Boolean(scannedMatch),
+        ...(seedMatch ? { matchedSeedId: computeLocalSeedCatalogId(seedMatch) } : {}),
+        ...(masterMatch ? { matchedMasterId: masterMatch.id } : {}),
+        ...(shopMatch ? { matchedShopProductId: shopMatch.id } : {}),
+        ...(scannedMatch ? { matchedScannedId: scannedMatch.id } : {}),
+        ...(labels.length > 0 ? { matchedLabel: labels.join(' • ') } : {}),
+      };
+
+      return {
+        ...rec,
+        duplicateStatus,
+      };
+    });
+  }
+
+  // Super Admin Multi-Model AI Photo Scanner Endpoint
+  // Enforces generalApiRateLimiter, authenticateFirebaseToken, requireSuperAdmin,
+  // and aiScanDistributedRateLimiter using solely gemini-4-hydrogen and GEMINI_API_KEY.
+  app.post(
+    '/api/shop/admin/ai-scan-multi-models',
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    aiScanDistributedRateLimiter,
+    aiScanJsonParser,
+    async (req: Request, res: Response) => {
+      try {
+        const caller = (req as any).user as VerifiedUser | undefined;
+        if (!caller || caller.email !== 'waqaahmad1230@gmail.com' || caller.emailVerified !== true) {
+          return res.status(403).json({
+            error: { message: 'Access denied. Verified Super Admin privileges required.' },
+          });
+        }
+
+        const rawPayload =
+          typeof req.body?.imageBase64 === 'string' && req.body.imageBase64.trim()
+            ? req.body.imageBase64.trim()
+            : typeof req.body?.image === 'string'
+            ? req.body.image.trim()
+            : '';
+
+        const rawMimeInput =
+          typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().toLowerCase() : '';
+        const notes =
+          typeof req.body?.notes === 'string' ? req.body.notes.trim().slice(0, 200) : '';
+
+        if (!rawPayload) {
+          return res.status(400).json({
+            error: { message: 'Catalog photo payload (imageBase64) is required.' },
+          });
+        }
+
+        const dataUriMatch = rawPayload.match(/^data:([^;]+);base64,(.+)$/i);
+        const embeddedMime = dataUriMatch ? dataUriMatch[1].trim().toLowerCase() : '';
+        const cleanBase64 = (dataUriMatch ? dataUriMatch[2] : rawPayload).replace(/\s+/g, '');
+
+        const rawMime = rawMimeInput || embeddedMime;
+        const cleanMime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
+        if (!cleanMime || !(AI_SCANNER_ALLOWED_MIMES as readonly string[]).includes(cleanMime)) {
+          return res.status(400).json({
+            error: { message: 'Unsupported image format. Please upload a JPG, PNG, or WebP photo.' },
+          });
+        }
+
+        if (!cleanBase64 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+          return res.status(400).json({
+            error: { message: 'Invalid base64 image encoding.' },
+          });
+        }
+
+        if (cleanBase64.length > AI_SCANNER_MAX_BASE64_CHARS) {
+          return res.status(400).json({
+            error: { message: 'Image payload exceeds 4MB maximum allowed size.' },
+          });
+        }
+
+        const decodedBytes = Buffer.from(cleanBase64, 'base64');
+        if (decodedBytes.byteLength < 16) {
+          return res.status(400).json({
+            error: { message: 'Uploaded image data is empty or corrupted.' },
+          });
+        }
+        if (decodedBytes.byteLength > AI_SCANNER_MAX_FILE_BYTES) {
+          return res.status(400).json({
+            error: { message: 'Image exceeds 4MB maximum allowed size.' },
+          });
+        }
+
+        const ORIGINAL_SCANNER_MODEL = 'gemini-4-hydrogen';
+        const db = getOptionalDb();
+
+        if (options.multiModelScannerAdapter) {
+          const adapterRes = await options.multiModelScannerAdapter({
+            cleanBase64,
+            cleanMime,
+            notes,
+          });
+          const rawList = Array.isArray(adapterRes)
+            ? adapterRes
+            : Array.isArray(adapterRes?.models)
+            ? adapterRes.models
+            : Array.isArray(adapterRes?.rawModels)
+            ? adapterRes.rawModels
+            : [];
+          const expanded = expandScannedModelsAndVariants(rawList);
+          const enriched = await enrichMultiModelDuplicates(expanded, db);
+          return res.json({
+            success: true,
+            model: ORIGINAL_SCANNER_MODEL,
+            detectedCount: enriched.length,
+            models: enriched,
+            message:
+              enriched.length > 0
+                ? `Detected ${enriched.length} mobile catalog entry/entries for Super Admin review.`
+                : 'No readable mobile models were detected in this photo.',
+          });
+        }
+
+        const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
+        if (!geminiApiKey) {
+          return res.status(503).json({
+            error: {
+              message:
+                'Multi-Model AI Scanner is currently unavailable (server GEMINI_API_KEY is not configured).',
+            },
+          });
+        }
+
+        const ai = new GoogleGenAI({
+          apiKey: geminiApiKey,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+
+        const promptText = `Analyze this photograph for KING SHOP Mobile Master Catalog intake.
+Extract EVERY readable mobile phone model shown in this photo (devices, retail boxes, distributor sheets, price cards, display shelves).
+STRICT ACCURACY RULES:
+1. Never invent, guess, or estimate price, stock, PTA approval status, sealed/new condition, or warranty period.
+2. NEVER output prices or stock counts.
+3. If a single mobile model has multiple RAM/Storage variants visible (e.g. "8GB/128GB" and "8GB/256GB"), put each distinct combination as an object inside that model's "variants" array so each variant becomes a separate catalog draft record.
+4. For any specification NOT explicitly printed or visible in the image (modelNumber, ram, storage, color, display, camera, battery, processor, os, network, warranty), you MUST return the exact string "Not Verified".
+5. Set "ptaStatus" to "official_pta_approved" or "non_pta" ONLY if explicitly printed on an official label, otherwise return "needs_verification".
+6. Set "condition" to "new" ONLY if clearly sealed retail packaging is visible, "used" ONLY if visible wear/unboxed used condition is shown, otherwise return "needs_verification".
+${notes ? `Super Admin photo context: "${notes}"` : ''}`;
+
+        const requestStartedAt = Date.now();
+        const TOTAL_SCAN_BUDGET_MS = 50_000;
+
+        const callGeminiMultiWithRetry = async () => {
+          const retryDelaysMs = [600, 1400];
+          let lastErr: any;
+          for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+            const remainingBudgetMs = TOTAL_SCAN_BUDGET_MS - (Date.now() - requestStartedAt);
+            if (remainingBudgetMs < 3_000) {
+              throw (
+                lastErr ||
+                Object.assign(new Error('Multi-Model AI scanner request timed out.'), {
+                  status: 504,
+                  name: 'TimeoutError',
+                })
+              );
+            }
+            const attemptTimeoutMs = Math.min(28_000, remainingBudgetMs);
+            try {
+              return await ai.models.generateContent({
+                model: ORIGINAL_SCANNER_MODEL,
+                contents: [
+                  {
+                    role: 'user',
+                    parts: [
+                      {
+                        inlineData: {
+                          mimeType: cleanMime,
+                          data: cleanBase64,
+                        },
+                      },
+                      {
+                        text: promptText,
+                      },
+                    ],
+                  },
+                ],
+                config: {
+                  responseMimeType: 'application/json',
+                  thinkingConfig: { thinkingBudget: 0 },
+                  abortSignal: AbortSignal.timeout(attemptTimeoutMs),
+                  responseSchema: {
+                    type: Type.OBJECT,
+                    properties: {
+                      models: {
+                        type: Type.ARRAY,
+                        items: {
+                          type: Type.OBJECT,
+                          properties: {
+                            brand: { type: Type.STRING },
+                            model: { type: Type.STRING },
+                            modelNumber: { type: Type.STRING },
+                            ram: { type: Type.STRING },
+                            storage: { type: Type.STRING },
+                            color: { type: Type.STRING },
+                            display: { type: Type.STRING },
+                            camera: { type: Type.STRING },
+                            battery: { type: Type.STRING },
+                            processor: { type: Type.STRING },
+                            os: { type: Type.STRING },
+                            network: { type: Type.STRING },
+                            ptaStatus: {
+                              type: Type.STRING,
+                              enum: ['official_pta_approved', 'non_pta', 'needs_verification'],
+                            },
+                            condition: {
+                              type: Type.STRING,
+                              enum: ['new', 'used', 'needs_verification'],
+                            },
+                            warranty: { type: Type.STRING },
+                            sourceConfidence: {
+                              type: Type.STRING,
+                              enum: ['high', 'medium', 'low'],
+                            },
+                            notes: { type: Type.STRING },
+                            variants: {
+                              type: Type.ARRAY,
+                              items: {
+                                type: Type.OBJECT,
+                                properties: {
+                                  ram: { type: Type.STRING },
+                                  storage: { type: Type.STRING },
+                                  variant: { type: Type.STRING },
+                                  color: { type: Type.STRING },
+                                },
+                              },
+                            },
+                          },
+                          required: ['brand', 'model'],
+                        },
+                      },
+                    },
+                    required: ['models'],
+                  },
+                },
+              });
+            } catch (err: any) {
+              lastErr = err;
+              const status = Number(err?.status || err?.code || 0);
+              const isTransient = status === 503 || status === 429;
+              if (!isTransient || attempt >= retryDelaysMs.length) {
+                throw err;
+              }
+              const delayMs = retryDelaysMs[attempt];
+              if (TOTAL_SCAN_BUDGET_MS - (Date.now() - requestStartedAt) <= delayMs + 3_000) {
+                throw err;
+              }
+              await new Promise((resolve) => setTimeout(resolve, delayMs));
+            }
+          }
+          throw lastErr;
+        };
+
+        const aiResponse = await callGeminiMultiWithRetry();
+        const rawText = aiResponse?.text || '';
+        if (!rawText.trim()) {
+          return res.status(502).json({
+            error: {
+              message: 'Multi-Model AI scanner returned an empty response. Please try another photo.',
+            },
+          });
+        }
+
+        let parsed: any;
+        try {
+          parsed = JSON.parse(rawText);
+        } catch {
+          return res.status(502).json({
+            error: {
+              message: 'Multi-Model AI scanner returned invalid structured output. Please try again.',
+            },
+          });
+        }
+
+        const rawModels = Array.isArray(parsed?.models) ? parsed.models : [];
+        const expanded = expandScannedModelsAndVariants(rawModels);
+        const enriched = await enrichMultiModelDuplicates(expanded, db);
+
+        return res.json({
+          success: true,
+          model: ORIGINAL_SCANNER_MODEL,
+          detectedCount: enriched.length,
+          models: enriched,
+          message:
+            enriched.length > 0
+              ? `Detected ${enriched.length} mobile catalog entry/entries for Super Admin review.`
+              : 'No readable mobile models were detected in this photo.',
+        });
+      } catch (err: any) {
+        const providerStatus = Number(err?.status || err?.code || 0);
+        const rawErrMsg = String(err?.message || err || '');
+        const safeRawMessage = extractAiScanApiErrorMessage(err, providerStatus || 500);
+        console.error('[Multi-Model AI Scanner Error]:', scrubAiScannerSecrets(safeRawMessage));
+
+        if (
+          /unexpected token .* is not valid json/i.test(rawErrMsg) ||
+          /an error occurred with your application/i.test(rawErrMsg)
+        ) {
+          return res.status(502).json({
+            error: {
+              message:
+                'Multi-Model AI scanner upstream service returned an invalid response. Please try again shortly.',
+            },
+          });
+        }
+
+        if (providerStatus === 400 || safeRawMessage.includes('API_KEY_INVALID')) {
+          return res.status(400).json({
+            error: {
+              providerStatus: 400,
+              message:
+                'Multi-Model AI scanner request rejected (HTTP 400). Verify photo format and GEMINI_API_KEY configuration.',
+            },
+          });
+        }
+        if (providerStatus === 403 || safeRawMessage.includes('PERMISSION_DENIED')) {
+          return res.status(403).json({
+            error: {
+              providerStatus: 403,
+              message:
+                'AI provider permission denied (HTTP 403). Verify server GEMINI_API_KEY permissions.',
+            },
+          });
+        }
+        if (providerStatus === 404) {
+          return res.status(502).json({
+            error: {
+              providerStatus: 404,
+              message: 'Configured Gemini scanner model is currently unavailable on the AI provider.',
+            },
+          });
+        }
+        if (providerStatus === 429) {
+          return res.status(429).json({
+            error: {
+              providerStatus: 429,
+              message:
+                'Multi-Model AI scanner quota / rate limit reached (HTTP 429). Please wait and try again.',
+            },
+          });
+        }
+        if (err?.name === 'AbortError' || err?.name === 'TimeoutError' || providerStatus === 504) {
+          return res.status(504).json({
+            error: {
+              providerStatus: 504,
+              message:
+                'Multi-Model AI scanner request timed out (HTTP 504). Please try again with a clearer or smaller photo.',
+            },
+          });
+        }
+        if (providerStatus === 503) {
+          return res.status(503).json({
+            error: {
+              providerStatus: 503,
+              message:
+                'Multi-Model AI scanner is temporarily busy due to high demand (HTTP 503). Please retry shortly.',
+            },
+          });
+        }
+
+        return res.status(502).json({
+          error: {
+            message:
+              scrubAiScannerSecrets(safeRawMessage) ||
+              'Multi-Model AI scanner processing failed. Please try again.',
+          },
+        });
+      }
+    }
+  );
+
+  // GET /api/shop/admin/scanned-catalog-models
+  app.get(
+    '/api/shop/admin/scanned-catalog-models',
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    async (req: Request, res: Response) => {
+      try {
+        const caller = (req as any).user as VerifiedUser | undefined;
+        if (!caller || caller.email !== 'waqaahmad1230@gmail.com' || caller.emailVerified !== true) {
+          return res.status(403).json({
+            error: { message: 'Access denied. Verified Super Admin privileges required.' },
+          });
+        }
+
+        const db = getDb();
+        const snap = await db.collection(MOBILE_SCANNED_MODELS_COLLECTION).get();
+        const rawRecords: ScannedCatalogModelRecord[] = snap.docs
+          .map((d) => {
+            const data = d.data() || {};
+            return {
+              tempId: d.id,
+              savedId: d.id,
+              brand: cleanMultiModelField(data.brand, 80),
+              model: cleanMultiModelField(data.model, 120),
+              modelNumber: cleanMultiModelField(data.modelNumber, 60),
+              variant: cleanMultiModelField(data.variant, 80),
+              ram: cleanMultiModelField(data.ram, 40),
+              storage: cleanMultiModelField(data.storage, 40),
+              ramVariants: Array.isArray(data.ramVariants) ? data.ramVariants.map(String) : [cleanMultiModelField(data.ram, 40)],
+              storageVariants: Array.isArray(data.storageVariants)
+                ? data.storageVariants.map(String)
+                : [cleanMultiModelField(data.storage, 40)],
+              color: cleanMultiModelField(data.color, 60),
+              display: cleanMultiModelField(data.display, 140),
+              camera: cleanMultiModelField(data.camera, 140),
+              battery: cleanMultiModelField(data.battery, 100),
+              processor: cleanMultiModelField(data.processor, 120),
+              os: cleanMultiModelField(data.os, 80),
+              network: cleanMultiModelField(data.network, 80),
+              ptaStatus:
+                data.ptaStatus === 'official_pta_approved' || data.ptaStatus === 'non_pta'
+                  ? data.ptaStatus
+                  : 'needs_verification',
+              condition:
+                data.condition === 'new' || data.condition === 'used'
+                  ? data.condition
+                  : 'needs_verification',
+              warranty: cleanMultiModelField(data.warranty, 100),
+              notes: typeof data.notes === 'string' ? data.notes : '',
+              sourceConfidence:
+                data.sourceConfidence === 'high' || data.sourceConfidence === 'low'
+                  ? data.sourceConfidence
+                  : 'medium',
+              fieldsNeedingVerification: Array.isArray(data.fieldsNeedingVerification)
+                ? data.fieldsNeedingVerification.map(String)
+                : [],
+              duplicateStatus: data.duplicateStatus || {
+                isDuplicate: false,
+                isInLocal55: false,
+                isInPermanentMaster: false,
+                isInKingShop: false,
+                isInPreviouslyScanned: false,
+              },
+              createdAt: typeof data.createdAt === 'string' ? data.createdAt : '',
+              createdByEmail: typeof data.createdByEmail === 'string' ? data.createdByEmail : '',
+            } satisfies ScannedCatalogModelRecord;
+          })
+          .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+
+        return res.json({
+          success: true,
+          count: rawRecords.length,
+          models: rawRecords,
+        });
+      } catch (err: any) {
+        return res.status(500).json({
+          error: {
+            message: scrubAiScannerSecrets(err?.message || 'Failed to load scanned catalog models.'),
+          },
+        });
+      }
+    }
+  );
+
+  // POST /api/shop/admin/save-scanned-catalog-models
+  app.post(
+    '/api/shop/admin/save-scanned-catalog-models',
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    aiScanJsonParser,
+    async (req: Request, res: Response) => {
+      try {
+        const caller = (req as any).user as VerifiedUser | undefined;
+        if (!caller || caller.email !== 'waqaahmad1230@gmail.com' || caller.emailVerified !== true) {
+          return res.status(403).json({
+            error: { message: 'Access denied. Verified Super Admin privileges required.' },
+          });
+        }
+
+        const incomingList = Array.isArray(req.body?.models) ? req.body.models : [];
+        if (incomingList.length === 0 || incomingList.length > 50) {
+          return res.status(400).json({
+            error: { message: 'Provide between 1 and 50 reviewed catalog model records to save.' },
+          });
+        }
+
+        const sanitizedRecords: ScannedCatalogModelRecord[] = [];
+        for (let i = 0; i < incomingList.length; i++) {
+          const raw = incomingList[i];
+          if (!raw || typeof raw !== 'object') continue;
+          const brand = cleanMultiModelField(raw.brand, 80);
+          const model = cleanMultiModelField(raw.model, 120);
+          if (brand === NOT_VERIFIED_LABEL && model === NOT_VERIFIED_LABEL) {
+            return res.status(400).json({
+              error: { message: `Row #${i + 1} requires at least a readable Brand or Model name.` },
+            });
+          }
+
+          const ram = cleanMultiModelField(raw.ram, 40);
+          const storage = cleanMultiModelField(raw.storage, 40);
+          const variant =
+            raw.variant && cleanMultiModelField(raw.variant, 80) !== NOT_VERIFIED_LABEL
+              ? cleanMultiModelField(raw.variant, 80)
+              : [ram !== NOT_VERIFIED_LABEL ? ram : '', storage !== NOT_VERIFIED_LABEL ? storage : '']
+                  .filter(Boolean)
+                  .join(' / ') || NOT_VERIFIED_LABEL;
+
+          const baseFields = {
+            modelNumber: cleanMultiModelField(raw.modelNumber, 60),
+            ram,
+            storage,
+            color: cleanMultiModelField(raw.color, 60),
+            display: cleanMultiModelField(raw.display, 140),
+            camera: cleanMultiModelField(raw.camera, 140),
+            battery: cleanMultiModelField(raw.battery, 100),
+            processor: cleanMultiModelField(raw.processor, 120),
+            os: cleanMultiModelField(raw.os, 80),
+            network: cleanMultiModelField(raw.network, 80),
+            ptaStatus:
+              raw.ptaStatus === 'official_pta_approved' || raw.ptaStatus === 'non_pta'
+                ? raw.ptaStatus
+                : ('needs_verification' as const),
+            condition:
+              raw.condition === 'new' || raw.condition === 'used'
+                ? raw.condition
+                : ('needs_verification' as const),
+            warranty: cleanMultiModelField(raw.warranty, 100),
+          };
+
+          sanitizedRecords.push({
+            tempId: String(raw.tempId || `scan-${i}`),
+            brand,
+            model,
+            variant,
+            ramVariants: ram !== NOT_VERIFIED_LABEL ? [ram] : [NOT_VERIFIED_LABEL],
+            storageVariants: storage !== NOT_VERIFIED_LABEL ? [storage] : [NOT_VERIFIED_LABEL],
+            ...baseFields,
+            notes: typeof raw.notes === 'string' ? raw.notes.trim().slice(0, 300) : '',
+            sourceConfidence:
+              raw.sourceConfidence === 'high' || raw.sourceConfidence === 'low'
+                ? raw.sourceConfidence
+                : 'medium',
+            fieldsNeedingVerification: computeMultiModelVerificationFields(baseFields),
+            duplicateStatus: {
+              isDuplicate: false,
+              isInLocal55: false,
+              isInPermanentMaster: false,
+              isInKingShop: false,
+              isInPreviouslyScanned: false,
+            },
+          });
+        }
+
+        if (sanitizedRecords.length === 0) {
+          return res.status(400).json({
+            error: { message: 'No valid scanned catalog records found in request.' },
+          });
+        }
+
+        const db = getDb();
+        const nowIso = getNow().toISOString();
+        const enriched = await enrichMultiModelDuplicates(sanitizedRecords, db);
+
+        const savedIds: string[] = [];
+        const savedModels: ScannedCatalogModelRecord[] = [];
+        const skippedDuplicates: Array<{ tempId: string; label: string; reason: string }> = [];
+
+        for (const item of enriched) {
+          const docKey = slugifyToken(
+            `${item.brand}-${item.model}-${item.ram !== NOT_VERIFIED_LABEL ? item.ram : 'noram'}-${
+              item.storage !== NOT_VERIFIED_LABEL ? item.storage : 'nostorage'
+            }`
+          ).slice(0, 72);
+          const docId = `scan_${docKey || Date.now()}`;
+          const ref = db.collection(MOBILE_SCANNED_MODELS_COLLECTION).doc(docId);
+
+          const existingSnap = await ref.get();
+          if (existingSnap.exists) {
+            skippedDuplicates.push({
+              tempId: item.tempId,
+              label: `${item.brand} ${item.model} (${item.variant})`,
+              reason: 'Already exists in scanned catalog drafts.',
+            });
+            continue;
+          }
+
+          const payloadToSave = {
+            brand: item.brand,
+            model: item.model,
+            modelNumber: item.modelNumber,
+            variant: item.variant,
+            ram: item.ram,
+            storage: item.storage,
+            ramVariants: item.ramVariants,
+            storageVariants: item.storageVariants,
+            color: item.color,
+            display: item.display,
+            camera: item.camera,
+            battery: item.battery,
+            processor: item.processor,
+            os: item.os,
+            network: item.network,
+            ptaStatus: item.ptaStatus,
+            condition: item.condition,
+            warranty: item.warranty,
+            notes: item.notes,
+            sourceConfidence: item.sourceConfidence,
+            fieldsNeedingVerification: item.fieldsNeedingVerification,
+            duplicateStatus: item.duplicateStatus,
+            status: 'scanned_draft_review',
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            createdByEmail: caller.email || '',
+            createdByUid: caller.uid || '',
+          };
+
+          await ref.set(payloadToSave);
+          savedIds.push(docId);
+          savedModels.push({
+            ...item,
+            savedId: docId,
+            tempId: docId,
+            createdAt: nowIso,
+            createdByEmail: caller.email || '',
+          });
+        }
+
+        const auditRef = db
+          .collection(ADMIN_AUDIT_COLLECTION)
+          .doc(`multi_scan_save_${Date.now()}_${randomBytes(3).toString('hex')}`);
+        await auditRef.set({
+          action: 'multi_model_scan_saved',
+          savedCount: savedIds.length,
+          skippedDuplicateCount: skippedDuplicates.length,
+          savedIds,
+          adminEmail: caller.email || '',
+          adminUid: caller.uid || '',
+          createdAt: nowIso,
+        });
+
+        return res.json({
+          success: true,
+          savedCount: savedModels.length,
+          skippedDuplicateCount: skippedDuplicates.length,
+          skippedDuplicates,
+          savedModels,
+          message:
+            savedModels.length > 0
+              ? `Saved ${savedModels.length} scanned catalog draft(s) for review.`
+              : 'All submitted entries already existed in scanned catalog drafts.',
+        });
+      } catch (err: any) {
+        return res.status(500).json({
+          error: {
+            message: scrubAiScannerSecrets(err?.message || 'Failed to save scanned catalog models.'),
+          },
+        });
+      }
+    }
+  );
+
+  // DELETE /api/shop/admin/scanned-catalog-models/:id
+  app.delete(
+    '/api/shop/admin/scanned-catalog-models/:id',
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    async (req: Request, res: Response) => {
+      try {
+        const caller = (req as any).user as VerifiedUser | undefined;
+        if (!caller || caller.email !== 'waqaahmad1230@gmail.com' || caller.emailVerified !== true) {
+          return res.status(403).json({
+            error: { message: 'Access denied. Verified Super Admin privileges required.' },
+          });
+        }
+        const id = String(req.params?.id || '').trim();
+        if (!id) {
+          return res.status(400).json({ error: { message: 'Scanned model ID is required.' } });
+        }
+        const db = getDb();
+        await db.collection(MOBILE_SCANNED_MODELS_COLLECTION).doc(id).delete();
+        return res.json({ success: true, deletedId: id });
+      } catch (err: any) {
+        return res.status(500).json({
+          error: {
+            message: scrubAiScannerSecrets(err?.message || 'Failed to delete scanned model draft.'),
+          },
+        });
+      }
+    }
+  );
+
   registerMobileDiscoveryRoutes({
     app,
     getDb,
@@ -6362,6 +7175,164 @@ Merchant category hint: "${categoryHint || 'None'}".`;
     mobileDiscoveryAdapter: options.mobileDiscoveryAdapter,
     photoDiscoveryAdapter: options.photoDiscoveryAdapter,
   });
+
+  // =========================================================================
+  // KING SHOP WEB-STYLE CAROUSEL & DEDICATED LANDING PAGES ROUTES
+  // =========================================================================
+  const WEB_CAROUSELS_COLLECTION = 'king_shop_web_carousels';
+  const WEB_CAROUSELS_CONFIG_DOC_ID = 'config';
+  const webCarouselsJsonParser = express.json({ limit: '512kb' });
+
+  // Public GET: returns published, visible carousels, items, and linked pages only
+  app.get('/api/shop/web-carousels', generalApiRateLimiter, async (_req: Request, res: Response) => {
+    try {
+      const db = getDb();
+      const snap = await db
+        .collection(WEB_CAROUSELS_COLLECTION)
+        .doc(WEB_CAROUSELS_CONFIG_DOC_ID)
+        .get();
+      if (snap.exists && snap.data()) {
+        const sanitized = sanitizeWebCarouselSystemState(snap.data());
+        const published = filterPublishedWebCarouselState(sanitized);
+        res.setHeader('Cache-Control', 'no-store');
+        return res.json({
+          success: true,
+          source: 'firestore',
+          data: published,
+        });
+      }
+      const fallback = filterPublishedWebCarouselState(createDefaultWebCarouselSystemState());
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({
+        success: true,
+        source: 'default',
+        data: fallback,
+      });
+    } catch {
+      const fallback = filterPublishedWebCarouselState(createDefaultWebCarouselSystemState());
+      return res.json({
+        success: true,
+        source: 'default',
+        data: fallback,
+      });
+    }
+  });
+
+  // Super Admin GET: returns full draft + published configuration
+  app.get(
+    '/api/shop/admin/web-carousels',
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    async (req: Request, res: Response) => {
+      try {
+        const caller = (req as any).user as VerifiedUser | undefined;
+        if (!caller || caller.email !== 'waqaahmad1230@gmail.com' || caller.emailVerified !== true) {
+          return res.status(403).json({
+            error: { message: 'Access denied. Verified Super Admin privileges required.' },
+          });
+        }
+        const db = getDb();
+        const snap = await db
+          .collection(WEB_CAROUSELS_COLLECTION)
+          .doc(WEB_CAROUSELS_CONFIG_DOC_ID)
+          .get();
+        if (snap.exists && snap.data()) {
+          return res.json({
+            success: true,
+            source: 'firestore',
+            data: sanitizeWebCarouselSystemState(snap.data()),
+          });
+        }
+        return res.json({
+          success: true,
+          source: 'default',
+          data: createDefaultWebCarouselSystemState(),
+        });
+      } catch (err: any) {
+        return res.status(500).json({
+          error: {
+            message: scrubAiScannerSecrets(err?.message || 'Failed to load Web-Style Carousel configuration.'),
+          },
+        });
+      }
+    }
+  );
+
+  // Super Admin PUT: validates, strips temporary/blob URLs, persists atomically & logs audit
+  app.put(
+    '/api/shop/admin/web-carousels',
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    webCarouselsJsonParser,
+    async (req: Request, res: Response) => {
+      try {
+        const caller = (req as any).user as VerifiedUser | undefined;
+        if (!caller || caller.email !== 'waqaahmad1230@gmail.com' || caller.emailVerified !== true) {
+          return res.status(403).json({
+            error: { message: 'Access denied. Verified Super Admin privileges required.' },
+          });
+        }
+
+        const rawPayload = req.body;
+        if (!rawPayload || typeof rawPayload !== 'object' || !Array.isArray(rawPayload.carousels) || !Array.isArray(rawPayload.pages)) {
+          return res.status(400).json({
+            error: { message: 'Invalid Web Carousel payload. Expected carousels and pages arrays.' },
+          });
+        }
+
+        // Reject explicit blob: URL attempts early so admin sees immediate error
+        const serializedCheck = JSON.stringify(rawPayload).toLowerCase();
+        if (serializedCheck.includes('"blob:')) {
+          return res.status(400).json({
+            error: {
+              message: 'Temporary blob: URLs cannot be saved permanently. Wait for Cloudinary upload completion.',
+            },
+          });
+        }
+
+        const nowIso = getNow().toISOString();
+        const sanitized = sanitizeWebCarouselSystemState({
+          ...rawPayload,
+          updatedAt: nowIso,
+        });
+
+        const db = getDb();
+        await db
+          .collection(WEB_CAROUSELS_COLLECTION)
+          .doc(WEB_CAROUSELS_CONFIG_DOC_ID)
+          .set({
+            ...sanitized,
+            updatedByEmail: caller.email || '',
+            updatedByUid: caller.uid || '',
+          });
+
+        const auditRef = db
+          .collection(ADMIN_AUDIT_COLLECTION)
+          .doc(`web_carousels_${Date.now()}_${randomBytes(3).toString('hex')}`);
+        await auditRef.set({
+          action: 'web_carousels_updated',
+          carouselCount: sanitized.carousels.length,
+          pageCount: sanitized.pages.length,
+          adminEmail: caller.email || '',
+          adminUid: caller.uid || '',
+          createdAt: nowIso,
+        });
+
+        return res.json({
+          success: true,
+          data: sanitized,
+        });
+      } catch (err: any) {
+        return res.status(500).json({
+          error: {
+            message: scrubAiScannerSecrets(err?.message || 'Failed to save Web-Style Carousel configuration.'),
+          },
+        });
+      }
+    }
+  );
 
   return {
     resetRateLimiter: mutationRateLimiter.reset,

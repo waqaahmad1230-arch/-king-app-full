@@ -462,6 +462,1005 @@ function normalizeScannedProductData(raw, categoryHint) {
     ...confidenceNote ? { confidenceNote } : {}
   };
 }
+var NOT_VERIFIED_LABEL = "Not Verified";
+function cleanMultiModelField(value, maxLen = 120) {
+  const verified = cleanVerifiedString(value, maxLen);
+  return verified || NOT_VERIFIED_LABEL;
+}
+function splitVariantTokenList(value) {
+  if (Array.isArray(value)) {
+    return Array.from(
+      new Set(
+        value.map((v) => cleanVerifiedString(v, 40)).filter((v) => Boolean(v))
+      )
+    );
+  }
+  if (typeof value === "string") {
+    const parts = value.split(/[,/|]+/).map((p) => cleanVerifiedString(p, 40)).filter((v) => Boolean(v));
+    return Array.from(new Set(parts));
+  }
+  return [];
+}
+function normalizeMultiPtaStatus(raw) {
+  const lower = String(raw || "").trim().toLowerCase();
+  if (lower === "official_pta_approved" || lower === "pta_approved") return "official_pta_approved";
+  if (lower === "non_pta" || lower === "non-pta") return "non_pta";
+  return "needs_verification";
+}
+function normalizeMultiCondition(raw) {
+  const lower = String(raw || "").trim().toLowerCase();
+  if (lower === "new" || lower === "brand_new" || lower === "sealed") return "new";
+  if (lower === "used" || lower === "pre_owned" || lower === "pre-owned") return "used";
+  return "needs_verification";
+}
+function computeMultiModelVerificationFields(record) {
+  const missing = [];
+  if (record.modelNumber === NOT_VERIFIED_LABEL) missing.push("Model Number");
+  if (record.ram === NOT_VERIFIED_LABEL) missing.push("RAM");
+  if (record.storage === NOT_VERIFIED_LABEL) missing.push("Storage");
+  if (record.color === NOT_VERIFIED_LABEL) missing.push("Color");
+  if (record.display === NOT_VERIFIED_LABEL) missing.push("Display");
+  if (record.camera === NOT_VERIFIED_LABEL) missing.push("Camera");
+  if (record.battery === NOT_VERIFIED_LABEL) missing.push("Battery");
+  if (record.processor === NOT_VERIFIED_LABEL) missing.push("Processor");
+  if (record.os === NOT_VERIFIED_LABEL) missing.push("OS");
+  if (record.network === NOT_VERIFIED_LABEL) missing.push("Network");
+  if (record.ptaStatus === "needs_verification") missing.push("PTA Status");
+  if (record.condition === "needs_verification") missing.push("Condition");
+  if (record.warranty === NOT_VERIFIED_LABEL) missing.push("Warranty");
+  missing.push("Price", "Stock");
+  return Array.from(new Set(missing));
+}
+function expandScannedModelsAndVariants(rawModels) {
+  if (!Array.isArray(rawModels)) return [];
+  const results = [];
+  const seenKeys = /* @__PURE__ */ new Set();
+  for (let i = 0; i < rawModels.length; i++) {
+    const item = rawModels[i];
+    if (!item || typeof item !== "object") continue;
+    const brand = cleanMultiModelField(item.brand, 80);
+    const model = cleanMultiModelField(item.model || item.name, 120);
+    if (brand === NOT_VERIFIED_LABEL && model === NOT_VERIFIED_LABEL) {
+      continue;
+    }
+    const baseModelNumber = cleanMultiModelField(item.modelNumber, 60);
+    const baseColor = cleanMultiModelField(item.color, 60);
+    const display = cleanMultiModelField(item.display, 140);
+    const camera = cleanMultiModelField(item.camera || item.rearCamera, 140);
+    const battery = cleanMultiModelField(item.battery, 100);
+    const processor = cleanMultiModelField(item.processor, 120);
+    const os2 = cleanMultiModelField(item.os, 80);
+    const network = cleanMultiModelField(item.network, 80);
+    const ptaStatus = normalizeMultiPtaStatus(item.ptaStatus);
+    const condition = normalizeMultiCondition(item.condition);
+    const warranty = cleanMultiModelField(item.warranty, 100);
+    const notes = cleanVerifiedString(item.notes || item.confidenceNote, 300) || "";
+    const confRaw = String(item.sourceConfidence || "").trim().toLowerCase();
+    const sourceConfidence = confRaw === "high" ? "high" : confRaw === "low" ? "low" : "medium";
+    const variantRows = [];
+    if (Array.isArray(item.variants) && item.variants.length > 0) {
+      for (const v of item.variants) {
+        if (!v || typeof v !== "object") continue;
+        const vRam = cleanMultiModelField(v.ram ?? item.ram, 40);
+        const vStorage = cleanMultiModelField(v.storage ?? item.storage, 40);
+        const vColor = cleanMultiModelField(v.color ?? baseColor, 60);
+        const composedVariant = cleanVerifiedString(v.variant || v.label, 80) || [vRam !== NOT_VERIFIED_LABEL ? vRam : "", vStorage !== NOT_VERIFIED_LABEL ? vStorage : ""].filter(Boolean).join(" / ") || NOT_VERIFIED_LABEL;
+        variantRows.push({ ram: vRam, storage: vStorage, variant: composedVariant, color: vColor });
+      }
+    }
+    if (variantRows.length === 0) {
+      const rams = splitVariantTokenList(item.ramVariants ?? item.ram);
+      const storages = splitVariantTokenList(item.storageVariants ?? item.storage);
+      const effectiveRams = rams.length > 0 ? rams : [NOT_VERIFIED_LABEL];
+      const effectiveStorages = storages.length > 0 ? storages : [NOT_VERIFIED_LABEL];
+      if (effectiveRams.length > 1 && effectiveRams.length === effectiveStorages.length) {
+        for (let idx = 0; idx < effectiveRams.length; idx++) {
+          const r = effectiveRams[idx];
+          const s = effectiveStorages[idx];
+          const composed = [r !== NOT_VERIFIED_LABEL ? r : "", s !== NOT_VERIFIED_LABEL ? s : ""].filter(Boolean).join(" / ") || NOT_VERIFIED_LABEL;
+          variantRows.push({ ram: r, storage: s, variant: composed, color: baseColor });
+        }
+      } else {
+        for (const r of effectiveRams) {
+          for (const s of effectiveStorages) {
+            const composed = cleanVerifiedString(item.variant, 80) && effectiveRams.length === 1 && effectiveStorages.length === 1 ? String(cleanVerifiedString(item.variant, 80)) : [r !== NOT_VERIFIED_LABEL ? r : "", s !== NOT_VERIFIED_LABEL ? s : ""].filter(Boolean).join(" / ") || NOT_VERIFIED_LABEL;
+            variantRows.push({ ram: r, storage: s, variant: composed, color: baseColor });
+          }
+        }
+      }
+    }
+    for (let vIdx = 0; vIdx < variantRows.length; vIdx++) {
+      const row = variantRows[vIdx];
+      const dedupeKey = `${brand.toLowerCase()}::${model.toLowerCase()}::${row.ram.toLowerCase()}::${row.storage.toLowerCase()}::${baseModelNumber.toLowerCase()}`;
+      if (seenKeys.has(dedupeKey)) continue;
+      seenKeys.add(dedupeKey);
+      const recordBase = {
+        modelNumber: baseModelNumber,
+        ram: row.ram,
+        storage: row.storage,
+        color: row.color,
+        display,
+        camera,
+        battery,
+        processor,
+        os: os2,
+        network,
+        ptaStatus,
+        condition,
+        warranty
+      };
+      results.push({
+        tempId: `scan-${i}-${vIdx}-${brand.toLowerCase().replace(/[^a-z0-9]/g, "")}-${model.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 24)}`,
+        brand,
+        model,
+        modelNumber: baseModelNumber,
+        variant: row.variant,
+        ram: row.ram,
+        storage: row.storage,
+        ramVariants: row.ram !== NOT_VERIFIED_LABEL ? [row.ram] : [NOT_VERIFIED_LABEL],
+        storageVariants: row.storage !== NOT_VERIFIED_LABEL ? [row.storage] : [NOT_VERIFIED_LABEL],
+        color: row.color,
+        display,
+        camera,
+        battery,
+        processor,
+        os: os2,
+        network,
+        ptaStatus,
+        condition,
+        warranty,
+        notes,
+        sourceConfidence,
+        fieldsNeedingVerification: computeMultiModelVerificationFields(recordBase),
+        duplicateStatus: {
+          isDuplicate: false,
+          isInLocal55: false,
+          isInPermanentMaster: false,
+          isInKingShop: false,
+          isInPreviouslyScanned: false
+        }
+      });
+    }
+  }
+  return results;
+}
+
+// src/utils/webCarousel.ts
+var MAX_COMPANY_BRAND_BANNER_PHOTOS = 5;
+var MAX_FULL_IMAGE_SCREEN_ITEMS = 4;
+var VALID_BANNER_HEIGHTS = /* @__PURE__ */ new Set(["compact", "medium", "tall", "hero"]);
+var VALID_IMAGE_POSITIONS = /* @__PURE__ */ new Set([
+  "center",
+  "top",
+  "bottom",
+  "left",
+  "right"
+]);
+var VALID_IMAGE_FITS = /* @__PURE__ */ new Set(["cover", "contain"]);
+var VALID_TEXT_ALIGNS = /* @__PURE__ */ new Set(["left", "center", "right"]);
+var VALID_TEXT_PLACEMENTS = /* @__PURE__ */ new Set(["top", "center", "bottom"]);
+var VALID_CTA_ACTIONS = /* @__PURE__ */ new Set([
+  "none",
+  "scroll_to_sections",
+  "open_catalog",
+  "external_url",
+  "whatsapp",
+  "scroll_to_section"
+]);
+var VALID_SECTION_TYPES = /* @__PURE__ */ new Set([
+  "image",
+  "full_image_screen",
+  "video",
+  "image_text",
+  "video_text",
+  "heading_description",
+  "promo_banner",
+  "horizontal_carousel",
+  "photo_gallery",
+  "custom_content"
+]);
+var VALID_MINI_PLAYER_SIZES = /* @__PURE__ */ new Set(["compact", "medium", "large"]);
+var VALID_VIDEO_ASPECT_MODES = /* @__PURE__ */ new Set(["compact", "standard", "immersive"]);
+function sanitizeWebMediaUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return "";
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return "";
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("blob:") || lower.startsWith("data:") || lower.startsWith("javascript:") || lower.startsWith("vbscript:") || lower.startsWith("file:")) {
+    return "";
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return "";
+    }
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+}
+function sanitizeWebLinkUrl(rawUrl) {
+  if (typeof rawUrl !== "string") return "";
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return "";
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith("javascript:") || lower.startsWith("data:") || lower.startsWith("vbscript:") || lower.startsWith("blob:") || lower.startsWith("file:")) {
+    return "";
+  }
+  if (trimmed.startsWith("#") || trimmed.startsWith("/")) {
+    return trimmed.slice(0, 500);
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:" || parsed.protocol === "mailto:") {
+      return parsed.toString().slice(0, 1e3);
+    }
+    return "";
+  } catch {
+    return "";
+  }
+}
+function cleanText(raw, maxLen, fallback = "") {
+  if (typeof raw !== "string") return fallback;
+  return raw.trim().slice(0, maxLen);
+}
+function cleanColor(raw, fallback) {
+  if (typeof raw !== "string") return fallback;
+  const trimmed = raw.trim();
+  if (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}(\s*,\s*(0|1|0?\.\d+))?\s*\)$/.test(trimmed)) {
+    return trimmed;
+  }
+  return fallback;
+}
+function sanitizeCompanyBrandBannerPhoto(raw, idx) {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw;
+  const imageUrl = sanitizeWebMediaUrl(item.imageUrl);
+  if (!imageUrl) return null;
+  return {
+    id: cleanText(item.id, 80, `cb_banner_${idx + 1}`),
+    imageUrl,
+    order: Number.isFinite(Number(item.order)) ? Number(item.order) : idx + 1,
+    enabled: item.enabled !== false,
+    alt: cleanText(item.alt, 140, ""),
+    ...VALID_IMAGE_POSITIONS.has(item.objectPosition) ? { objectPosition: item.objectPosition } : {}
+  };
+}
+function createDefaultBrandCover(overrides) {
+  return {
+    companyName: "KING FEATURED BRAND",
+    heading: "Designed to Stand Out",
+    subtitle: "Discover curated collections, motion stories, and special showcases inside KING SHOP.",
+    imageUrl: "",
+    bannerPhotos: [],
+    ctaText: "Explore Story",
+    ctaActionType: "scroll_to_sections",
+    ctaDestination: "",
+    bannerHeight: "medium",
+    imagePosition: "center",
+    imageFit: "cover",
+    textAlign: "left",
+    textPlacement: "bottom",
+    showCompanyName: true,
+    showHeading: true,
+    showSubtitle: true,
+    overlayColor: "#0F172A",
+    overlayOpacity: 0.45,
+    backgroundColor: "#0F172A",
+    textColor: "#FFFFFF",
+    ...overrides
+  };
+}
+function sanitizeBrandCover(raw) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  const defaults = createDefaultBrandCover();
+  const opacity = Number(input.overlayOpacity);
+  const rawBannerPhotos = Array.isArray(input.bannerPhotos) ? input.bannerPhotos : [];
+  const bannerPhotos = rawBannerPhotos.map((item, idx) => sanitizeCompanyBrandBannerPhoto(item, idx)).filter((item) => item !== null).sort((a, b) => a.order - b.order).slice(0, MAX_COMPANY_BRAND_BANNER_PHOTOS).map((item, idx) => ({ ...item, order: idx + 1 }));
+  return {
+    companyName: cleanText(input.companyName, 80, defaults.companyName),
+    heading: cleanText(input.heading, 140, defaults.heading),
+    subtitle: cleanText(input.subtitle, 280, defaults.subtitle),
+    imageUrl: sanitizeWebMediaUrl(input.imageUrl),
+    bannerPhotos,
+    ctaText: cleanText(input.ctaText, 48, ""),
+    ctaActionType: VALID_CTA_ACTIONS.has(input.ctaActionType) ? input.ctaActionType : defaults.ctaActionType,
+    ctaDestination: sanitizeWebLinkUrl(input.ctaDestination),
+    bannerHeight: VALID_BANNER_HEIGHTS.has(input.bannerHeight) ? input.bannerHeight : defaults.bannerHeight,
+    imagePosition: VALID_IMAGE_POSITIONS.has(input.imagePosition) ? input.imagePosition : defaults.imagePosition,
+    imageFit: VALID_IMAGE_FITS.has(input.imageFit) ? input.imageFit : defaults.imageFit,
+    textAlign: VALID_TEXT_ALIGNS.has(input.textAlign) ? input.textAlign : defaults.textAlign,
+    textPlacement: VALID_TEXT_PLACEMENTS.has(input.textPlacement) ? input.textPlacement : defaults.textPlacement,
+    showCompanyName: input.showCompanyName !== false,
+    showHeading: input.showHeading !== false,
+    showSubtitle: input.showSubtitle !== false,
+    overlayColor: cleanColor(input.overlayColor, defaults.overlayColor),
+    overlayOpacity: Number.isFinite(opacity) ? Math.min(0.9, Math.max(0, opacity)) : defaults.overlayOpacity,
+    backgroundColor: cleanColor(input.backgroundColor, defaults.backgroundColor),
+    textColor: cleanColor(input.textColor, defaults.textColor)
+  };
+}
+function sanitizeGalleryPhotoItem(raw, idx) {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw;
+  const url = sanitizeWebMediaUrl(item.url);
+  if (!url) return null;
+  return {
+    id: cleanText(item.id, 80, `gal_${idx + 1}`),
+    url,
+    title: cleanText(item.title, 100, ""),
+    description: cleanText(item.description, 260, "")
+  };
+}
+function sanitizeHorizontalCardItem(raw, idx) {
+  if (!raw || typeof raw !== "object") return null;
+  const item = raw;
+  const imageUrl = sanitizeWebMediaUrl(item.imageUrl);
+  const title = cleanText(item.title, 100, "");
+  if (!title && !imageUrl) return null;
+  return {
+    id: cleanText(item.id, 80, `hcard_${idx + 1}`),
+    title: title || `Highlight ${idx + 1}`,
+    subtitle: cleanText(item.subtitle, 180, ""),
+    badge: cleanText(item.badge, 36, ""),
+    imageUrl,
+    ctaText: cleanText(item.ctaText, 40, ""),
+    ctaUrl: sanitizeWebLinkUrl(item.ctaUrl)
+  };
+}
+function sanitizePageSection(raw, idx) {
+  if (!raw || typeof raw !== "object") return null;
+  const input = raw;
+  const type = input.type;
+  if (!VALID_SECTION_TYPES.has(type)) return null;
+  const base = {
+    id: cleanText(input.id, 80, `sec_${idx + 1}`),
+    order: idx + 1,
+    isVisible: input.isVisible !== false,
+    isPublished: input.isPublished !== false,
+    backgroundColor: cleanColor(input.backgroundColor, type === "promo_banner" ? "#1D4ED8" : "#FFFFFF"),
+    textColor: cleanColor(input.textColor, type === "promo_banner" ? "#FFFFFF" : "#0F172A")
+  };
+  switch (type) {
+    case "image":
+      return {
+        ...base,
+        type: "image",
+        imageUrl: sanitizeWebMediaUrl(input.imageUrl),
+        caption: cleanText(input.caption, 280, ""),
+        alt: cleanText(input.alt, 140, ""),
+        aspectRatio: input.aspectRatio === "square" || input.aspectRatio === "portrait" || input.aspectRatio === "auto" ? input.aspectRatio : "wide",
+        fullWidth: Boolean(input.fullWidth)
+      };
+    case "full_image_screen":
+      return {
+        ...base,
+        type: "full_image_screen",
+        imageUrl: sanitizeWebMediaUrl(input.imageUrl),
+        alt: cleanText(input.alt, 140, ""),
+        objectFit: input.objectFit === "contain" ? "contain" : "cover",
+        objectPosition: VALID_IMAGE_POSITIONS.has(input.objectPosition) ? input.objectPosition : "center"
+      };
+    case "video":
+      return {
+        ...base,
+        type: "video",
+        videoUrl: sanitizeWebMediaUrl(input.videoUrl),
+        posterUrl: sanitizeWebMediaUrl(input.posterUrl),
+        title: cleanText(input.title, 120, ""),
+        caption: cleanText(input.caption, 280, ""),
+        autoplayMuted: input.autoplayMuted !== false,
+        aspectMode: VALID_VIDEO_ASPECT_MODES.has(input.aspectMode) ? input.aspectMode : "standard"
+      };
+    case "image_text":
+      return {
+        ...base,
+        type: "image_text",
+        heading: cleanText(input.heading, 140, ""),
+        body: cleanText(input.body, 1500, ""),
+        imageUrl: sanitizeWebMediaUrl(input.imageUrl),
+        layout: input.layout === "image_right" ? "image_right" : "image_left",
+        ctaText: cleanText(input.ctaText, 48, ""),
+        ctaUrl: sanitizeWebLinkUrl(input.ctaUrl)
+      };
+    case "video_text":
+      return {
+        ...base,
+        type: "video_text",
+        heading: cleanText(input.heading, 140, ""),
+        body: cleanText(input.body, 1500, ""),
+        videoUrl: sanitizeWebMediaUrl(input.videoUrl),
+        posterUrl: sanitizeWebMediaUrl(input.posterUrl),
+        layout: input.layout === "video_right" ? "video_right" : "video_left",
+        autoplayMuted: input.autoplayMuted !== false,
+        aspectMode: VALID_VIDEO_ASPECT_MODES.has(input.aspectMode) ? input.aspectMode : "standard"
+      };
+    case "heading_description":
+      return {
+        ...base,
+        type: "heading_description",
+        eyebrow: cleanText(input.eyebrow, 60, ""),
+        heading: cleanText(input.heading, 160, ""),
+        description: cleanText(input.description, 1500, ""),
+        align: VALID_TEXT_ALIGNS.has(input.align) ? input.align : "center"
+      };
+    case "promo_banner":
+      return {
+        ...base,
+        type: "promo_banner",
+        eyebrow: cleanText(input.eyebrow, 60, ""),
+        heading: cleanText(input.heading, 140, ""),
+        body: cleanText(input.body, 400, ""),
+        imageUrl: sanitizeWebMediaUrl(input.imageUrl),
+        ctaText: cleanText(input.ctaText, 48, ""),
+        ctaActionType: input.ctaActionType === "open_catalog" || input.ctaActionType === "external_url" || input.ctaActionType === "whatsapp" ? input.ctaActionType : "none",
+        ctaDestination: sanitizeWebLinkUrl(input.ctaDestination),
+        accentColor: cleanColor(input.accentColor, "#FACC15")
+      };
+    case "horizontal_carousel":
+      return {
+        ...base,
+        type: "horizontal_carousel",
+        title: cleanText(input.title, 120, ""),
+        subtitle: cleanText(input.subtitle, 200, ""),
+        items: (Array.isArray(input.items) ? input.items : []).map((item, i) => sanitizeHorizontalCardItem(item, i)).filter((item) => item !== null).slice(0, 20)
+      };
+    case "photo_gallery":
+      return {
+        ...base,
+        type: "photo_gallery",
+        title: cleanText(input.title, 120, ""),
+        description: cleanText(input.description, 300, ""),
+        images: (Array.isArray(input.images) ? input.images : []).map((img, i) => sanitizeGalleryPhotoItem(img, i)).filter((img) => img !== null).slice(0, 24)
+      };
+    case "custom_content":
+      return {
+        ...base,
+        type: "custom_content",
+        eyebrow: cleanText(input.eyebrow, 60, ""),
+        heading: cleanText(input.heading, 140, ""),
+        body: cleanText(input.body, 2e3, ""),
+        backgroundImageUrl: sanitizeWebMediaUrl(input.backgroundImageUrl),
+        accentColor: cleanColor(input.accentColor, "#1D4ED8"),
+        padding: input.padding === "compact" || input.padding === "spacious" ? input.padding : "comfortable",
+        ctaText: cleanText(input.ctaText, 48, ""),
+        ctaUrl: sanitizeWebLinkUrl(input.ctaUrl)
+      };
+  }
+}
+function sanitizeMiniPlayerConfig(raw) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  return {
+    enabled: input.enabled !== false,
+    defaultSize: VALID_MINI_PLAYER_SIZES.has(input.defaultSize) ? input.defaultSize : "medium",
+    autoplayMutedWhenVisible: input.autoplayMutedWhenVisible !== false
+  };
+}
+function sanitizePageMiniGalleryConfig(raw) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  const images = (Array.isArray(input.images) ? input.images : []).map((img, i) => sanitizeGalleryPhotoItem(img, i)).filter((img) => img !== null).slice(0, 24);
+  return {
+    enabled: input.enabled !== false && images.length > 0,
+    title: cleanText(input.title, 120, "Quick Look Mini Gallery"),
+    description: cleanText(input.description, 260, "Tap any thumbnail to switch preview or save."),
+    images
+  };
+}
+function sanitizeWebCarouselPage(raw, idx = 0) {
+  if (!raw || typeof raw !== "object") return null;
+  const input = raw;
+  const id = cleanText(input.id, 80, "");
+  if (!id) return null;
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const title = cleanText(input.title, 120, `Web Page ${idx + 1}`);
+  const sectionsRaw = Array.isArray(input.sections) ? input.sections : [];
+  const sortedRaw = [...sectionsRaw].sort(
+    (a, b) => Number(a?.order || 0) - Number(b?.order || 0)
+  );
+  let fullImageScreenCount = 0;
+  const sections = sortedRaw.map((sec, i) => sanitizePageSection(sec, i)).filter((sec) => {
+    if (!sec) return false;
+    if (sec.type === "full_image_screen") {
+      fullImageScreenCount += 1;
+      return fullImageScreenCount <= MAX_FULL_IMAGE_SCREEN_ITEMS;
+    }
+    return true;
+  }).map((sec, i) => ({ ...sec, order: i + 1 })).slice(0, 40);
+  return {
+    id,
+    slug: cleanText(input.slug, 100, id.toLowerCase().replace(/[^a-z0-9-]+/g, "-")),
+    title,
+    brandCover: sanitizeBrandCover(input.brandCover),
+    sections,
+    miniPlayer: sanitizeMiniPlayerConfig(input.miniPlayer),
+    miniGallery: sanitizePageMiniGalleryConfig(input.miniGallery),
+    pageBackgroundColor: cleanColor(input.pageBackgroundColor, "#F8FAFC"),
+    isPublished: input.isPublished !== false,
+    createdAt: cleanText(input.createdAt, 64, nowIso),
+    updatedAt: cleanText(input.updatedAt, 64, nowIso)
+  };
+}
+function sanitizeWebCarouselItem(raw, carouselId, idx) {
+  if (!raw || typeof raw !== "object") return null;
+  const input = raw;
+  const id = cleanText(input.id, 80, "");
+  if (!id) return null;
+  return {
+    id,
+    carouselId,
+    title: cleanText(input.title, 100, `Item ${idx + 1}`),
+    subtitle: cleanText(input.subtitle, 160, ""),
+    badgeText: cleanText(input.badgeText, 36, ""),
+    thumbnailUrl: sanitizeWebMediaUrl(input.thumbnailUrl),
+    order: Number.isFinite(Number(input.order)) ? Number(input.order) : idx + 1,
+    isVisible: input.isVisible !== false,
+    isPublished: input.isPublished !== false,
+    pageId: cleanText(input.pageId, 80, "")
+  };
+}
+function sanitizeWebCarousel(raw, idx = 0) {
+  if (!raw || typeof raw !== "object") return null;
+  const input = raw;
+  const id = cleanText(input.id, 80, "");
+  if (!id) return null;
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const itemsRaw = Array.isArray(input.items) ? input.items : [];
+  const items = itemsRaw.map((item, i) => sanitizeWebCarouselItem(item, id, i)).filter((item) => item !== null).sort((a, b) => a.order - b.order).map((item, i) => ({ ...item, order: i + 1 })).slice(0, 30);
+  return {
+    id,
+    title: cleanText(input.title, 100, `Carousel ${idx + 1}`),
+    subtitle: cleanText(input.subtitle, 200, ""),
+    displayOrder: Number.isFinite(Number(input.displayOrder)) ? Number(input.displayOrder) : idx + 1,
+    isVisible: input.isVisible !== false,
+    isPublished: input.isPublished !== false,
+    autoSlide: Boolean(input.autoSlide),
+    items,
+    createdAt: cleanText(input.createdAt, 64, nowIso),
+    updatedAt: cleanText(input.updatedAt, 64, nowIso)
+  };
+}
+function sanitizeWebCarouselSystemState(raw) {
+  const input = raw && typeof raw === "object" ? raw : {};
+  const pages = (Array.isArray(input.pages) ? input.pages : []).map((page, i) => sanitizeWebCarouselPage(page, i)).filter((page) => page !== null).slice(0, 80);
+  const carousels = (Array.isArray(input.carousels) ? input.carousels : []).map((c, i) => sanitizeWebCarousel(c, i)).filter((c) => c !== null).sort((a, b) => a.displayOrder - b.displayOrder).map((c, i) => ({ ...c, displayOrder: i + 1 })).slice(0, 25);
+  return {
+    carousels,
+    pages,
+    updatedAt: cleanText(input.updatedAt, 64, (/* @__PURE__ */ new Date()).toISOString())
+  };
+}
+function filterPublishedWebCarouselState(state) {
+  const publishedPages = state.pages.filter((page) => page.isPublished).map((page) => ({
+    ...page,
+    brandCover: {
+      ...page.brandCover,
+      bannerPhotos: (page.brandCover.bannerPhotos || []).filter((photo) => photo.enabled !== false && Boolean(sanitizeWebMediaUrl(photo.imageUrl))).slice().sort((a, b) => a.order - b.order).slice(0, MAX_COMPANY_BRAND_BANNER_PHOTOS)
+    },
+    sections: page.sections.filter((section) => section.isVisible && section.isPublished).sort((a, b) => a.order - b.order)
+  }));
+  const publishedPageIds = new Set(publishedPages.map((p) => p.id));
+  const visibleCarousels = state.carousels.filter((c) => c.isVisible && c.isPublished).sort((a, b) => a.displayOrder - b.displayOrder).map((carousel) => ({
+    ...carousel,
+    items: carousel.items.filter((item) => item.isVisible && item.isPublished && publishedPageIds.has(item.pageId)).sort((a, b) => a.order - b.order)
+  })).filter((carousel) => carousel.items.length > 0);
+  const referencedPageIds = /* @__PURE__ */ new Set();
+  for (const carousel of visibleCarousels) {
+    for (const item of carousel.items) {
+      referencedPageIds.add(item.pageId);
+    }
+  }
+  return {
+    carousels: visibleCarousels,
+    pages: publishedPages.filter((page) => referencedPageIds.has(page.id)),
+    updatedAt: state.updatedAt
+  };
+}
+function createDefaultWebCarouselSystemState() {
+  const now = "2026-06-01T12:00:00.000Z";
+  const pages = [
+    {
+      id: "page_flagship_editorial",
+      slug: "aura-flagship-collection",
+      title: "Aura Tech & Audio Studio",
+      pageBackgroundColor: "#F8FAFC",
+      isPublished: true,
+      createdAt: now,
+      updatedAt: now,
+      brandCover: {
+        companyName: "AURA STUDIO BY KING SHOP",
+        heading: "Precision Sound & Everyday Tech",
+        subtitle: "Explore studio-grade headphones, clean minimalism, and real motion previews built directly into KING SHOP.",
+        imageUrl: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=1600&q=85",
+        ctaText: "Explore Collection",
+        ctaActionType: "scroll_to_sections",
+        ctaDestination: "",
+        bannerHeight: "tall",
+        imagePosition: "center",
+        imageFit: "cover",
+        textAlign: "left",
+        textPlacement: "bottom",
+        showCompanyName: true,
+        showHeading: true,
+        showSubtitle: true,
+        overlayColor: "#0F172A",
+        overlayOpacity: 0.52,
+        backgroundColor: "#0F172A",
+        textColor: "#FFFFFF"
+      },
+      miniPlayer: {
+        enabled: true,
+        defaultSize: "medium",
+        autoplayMutedWhenVisible: true
+      },
+      miniGallery: {
+        enabled: true,
+        title: "Studio Lookbook Gallery",
+        description: "Tap any thumbnail below to switch the main studio photo or save the high-res image.",
+        images: [
+          {
+            id: "mg_aura_1",
+            url: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=1200&q=85",
+            title: "Acoustic Gold Edition",
+            description: "Brushed aluminum acoustic chambers engineered for clean spatial sound."
+          },
+          {
+            id: "mg_aura_2",
+            url: "https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=1200&q=85",
+            title: "Studio Matte Black",
+            description: "Memory-foam ear cushions built for all-day focus and travel comfort."
+          },
+          {
+            id: "mg_aura_3",
+            url: "https://images.unsplash.com/photo-1583394838336-acd977736f90?auto=format&fit=crop&w=1200&q=85",
+            title: "Wireless Carry Setup",
+            description: "48-hour rapid USB-C endurance paired with multi-device low-latency pairing."
+          }
+        ]
+      },
+      sections: [
+        {
+          id: "sec_aura_intro",
+          type: "heading_description",
+          order: 1,
+          isVisible: true,
+          isPublished: true,
+          backgroundColor: "#FFFFFF",
+          textColor: "#0F172A",
+          eyebrow: "DESIGN PHILOSOPHY",
+          heading: "Engineered for Clarity Across Every Setting",
+          description: "From bustling commutes to late-night deep work, every piece in this curated showcase pairs tactile durability with clean wireless performance.",
+          align: "center"
+        },
+        {
+          id: "sec_aura_video",
+          type: "video",
+          order: 2,
+          isVisible: true,
+          isPublished: true,
+          backgroundColor: "#FFFFFF",
+          textColor: "#0F172A",
+          videoUrl: "https://assets.mixkit.co/videos/preview/mixkit-woman-using-a-smartphone-in-a-neon-lit-room-41584-large.mp4",
+          posterUrl: "https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4?auto=format&fit=crop&w=1200&q=80",
+          title: "Inside the Studio Film",
+          caption: "Scroll past while playing to continue watching in the draggable floating mini-player.",
+          autoplayMuted: true,
+          aspectMode: "standard"
+        },
+        {
+          id: "sec_aura_split",
+          type: "image_text",
+          order: 3,
+          isVisible: true,
+          isPublished: true,
+          backgroundColor: "#F1F5F9",
+          textColor: "#0F172A",
+          heading: "Adaptive Noise Control Meets Effortless Comfort",
+          body: "Dual-microphone beamforming isolates your voice during calls while active acoustic sealing lowers ambient city noise up to 42dB\u2014delivered fast across Pakistan via KING SHOP Cash on Delivery.",
+          imageUrl: "https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=1200&q=85",
+          layout: "image_left",
+          ctaText: "Shop Audio in KING SHOP",
+          ctaUrl: ""
+        },
+        {
+          id: "sec_aura_highlights",
+          type: "horizontal_carousel",
+          order: 4,
+          isVisible: true,
+          isPublished: true,
+          backgroundColor: "#FFFFFF",
+          textColor: "#0F172A",
+          title: "Featured Editions",
+          subtitle: "Swipe through flagship finishes & kits",
+          items: [
+            {
+              id: "hc_1",
+              title: "Studio Monitor Pro",
+              subtitle: "Lossless wired + Bluetooth 5.4 wireless",
+              badge: "Flagship",
+              imageUrl: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=900&q=80",
+              ctaText: "",
+              ctaUrl: ""
+            },
+            {
+              id: "hc_2",
+              title: "Everyday Travel Case",
+              subtitle: "Crushproof shell with woven cable pocket",
+              badge: "Accessory",
+              imageUrl: "https://images.unsplash.com/photo-1583394838336-acd977736f90?auto=format&fit=crop&w=900&q=80",
+              ctaText: "",
+              ctaUrl: ""
+            },
+            {
+              id: "hc_3",
+              title: "Minimalist Desk Dock",
+              subtitle: "Weighted aluminum stand for headsets",
+              badge: "New Drop",
+              imageUrl: "https://images.unsplash.com/photo-1524678606370-a47ad25cb82a?auto=format&fit=crop&w=900&q=80",
+              ctaText: "",
+              ctaUrl: ""
+            }
+          ]
+        },
+        {
+          id: "sec_aura_promo",
+          type: "promo_banner",
+          order: 5,
+          isVisible: true,
+          isPublished: true,
+          backgroundColor: "#1D4ED8",
+          textColor: "#FFFFFF",
+          eyebrow: "OFFICIAL KING SHOP GUARANTEE",
+          heading: "Cash on Delivery & Verified Warranty Across Pakistan",
+          body: "Return smoothly to the KING SHOP storefront anytime to add accessories, smartphones, or gadgets directly to your cart.",
+          imageUrl: "",
+          ctaText: "Return to Storefront",
+          ctaActionType: "open_catalog",
+          ctaDestination: "",
+          accentColor: "#FACC15"
+        }
+      ]
+    },
+    {
+      id: "page_smart_workspace",
+      slug: "modern-workspace-essentials",
+      title: "Modern Workspace Drop",
+      pageBackgroundColor: "#F8FAFC",
+      isPublished: true,
+      createdAt: now,
+      updatedAt: now,
+      brandCover: {
+        companyName: "KING WORKSPACE SERIES",
+        heading: "Clean Desk. Clear Mind.",
+        subtitle: "Precision keyboards, high-wattage GaN chargers, and minimalist desk setups curated for creators.",
+        imageUrl: "https://images.unsplash.com/photo-1498049794561-7780e7231661?auto=format&fit=crop&w=1600&q=85",
+        ctaText: "View Setup Guide",
+        ctaActionType: "scroll_to_sections",
+        ctaDestination: "",
+        bannerHeight: "medium",
+        imagePosition: "center",
+        imageFit: "cover",
+        textAlign: "left",
+        textPlacement: "bottom",
+        showCompanyName: true,
+        showHeading: true,
+        showSubtitle: true,
+        overlayColor: "#0F172A",
+        overlayOpacity: 0.48,
+        backgroundColor: "#0F172A",
+        textColor: "#FFFFFF"
+      },
+      miniPlayer: {
+        enabled: true,
+        defaultSize: "medium",
+        autoplayMutedWhenVisible: true
+      },
+      miniGallery: {
+        enabled: true,
+        title: "Workspace Lookbook",
+        description: "Inspect close-up details by selecting a thumbnail below.",
+        images: [
+          {
+            id: "mg_ws_1",
+            url: "https://images.unsplash.com/photo-1498049794561-7780e7231661?auto=format&fit=crop&w=1200&q=85",
+            title: "Full Desk Perspective",
+            description: "Balanced warm-cool workspace layout with zero cable clutter."
+          },
+          {
+            id: "mg_ws_2",
+            url: "https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?auto=format&fit=crop&w=1200&q=85",
+            title: "Creator Monitor Clarity",
+            description: "Crisp display calibration and compact keyboard footprint."
+          }
+        ]
+      },
+      sections: [
+        {
+          id: "sec_ws_video_text",
+          type: "video_text",
+          order: 1,
+          isVisible: true,
+          isPublished: true,
+          backgroundColor: "#FFFFFF",
+          textColor: "#0F172A",
+          heading: "Built for Everyday Productivity",
+          body: "Every charger, hub, and peripheral in the Workspace Drop is tested for reliable thermal performance and fast charging across phones, tablets, and laptops.",
+          videoUrl: "https://assets.mixkit.co/videos/preview/mixkit-close-up-of-hands-typing-on-a-smartphone-42998-large.mp4",
+          posterUrl: "https://images.unsplash.com/photo-1498049794561-7780e7231661?auto=format&fit=crop&w=1200&q=80",
+          layout: "video_left",
+          autoplayMuted: true,
+          aspectMode: "standard"
+        },
+        {
+          id: "sec_ws_custom",
+          type: "custom_content",
+          order: 2,
+          isVisible: true,
+          isPublished: true,
+          backgroundColor: "#EFF6FF",
+          textColor: "#0F172A",
+          eyebrow: "CURATED BY KING SHOP",
+          heading: "Flexible Power & Connectivity",
+          body: "Upgrade your mobile and workstation gear in one place with verified stock availability and responsive customer support.",
+          backgroundImageUrl: "",
+          accentColor: "#1D4ED8",
+          padding: "comfortable",
+          ctaText: "Explore Electronics",
+          ctaUrl: ""
+        }
+      ]
+    },
+    {
+      id: "page_seasonal_showcase",
+      slug: "weekend-featured-showcase",
+      title: "Weekend Brand Spotlight",
+      pageBackgroundColor: "#F8FAFC",
+      isPublished: true,
+      createdAt: now,
+      updatedAt: now,
+      brandCover: {
+        companyName: "KING SHOP SPOTLIGHT",
+        heading: "Weekend Curated Essentials",
+        subtitle: "Limited seasonal picks, visual previews, and fast doorstep delivery across Pakistan.",
+        imageUrl: "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=1600&q=85",
+        ctaText: "View Highlights",
+        ctaActionType: "scroll_to_sections",
+        ctaDestination: "",
+        bannerHeight: "medium",
+        imagePosition: "center",
+        imageFit: "cover",
+        textAlign: "center",
+        textPlacement: "center",
+        showCompanyName: true,
+        showHeading: true,
+        showSubtitle: true,
+        overlayColor: "#1E293B",
+        overlayOpacity: 0.48,
+        backgroundColor: "#0F172A",
+        textColor: "#FFFFFF"
+      },
+      miniPlayer: {
+        enabled: true,
+        defaultSize: "compact",
+        autoplayMutedWhenVisible: true
+      },
+      miniGallery: {
+        enabled: false,
+        title: "Mini Photo Gallery",
+        description: "Tap a thumbnail to preview.",
+        images: []
+      },
+      sections: [
+        {
+          id: "sec_wk_gallery",
+          type: "photo_gallery",
+          order: 1,
+          isVisible: true,
+          isPublished: true,
+          backgroundColor: "#FFFFFF",
+          textColor: "#0F172A",
+          title: "Signature Watch & Gear Gallery",
+          description: "Select any thumbnail to inspect finish details right here on the page.",
+          images: [
+            {
+              id: "wk_img_1",
+              url: "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=1200&q=85",
+              title: "Minimalist White Dial",
+              description: "Satin brushed bezel paired with soft silicone sport strap."
+            },
+            {
+              id: "wk_img_2",
+              url: "https://images.unsplash.com/photo-1546868871-7041f2a55e12?auto=format&fit=crop&w=1200&q=85",
+              title: "AMOLED Smart Companion",
+              description: "All-day fitness tracking and crisp sunlight visibility."
+            },
+            {
+              id: "wk_img_3",
+              url: "https://images.unsplash.com/photo-1579586337278-3befd40fd17a?auto=format&fit=crop&w=1200&q=85",
+              title: "Midnight Edition",
+              description: "Sapphire-grade cover glass designed for active lifestyles."
+            }
+          ]
+        },
+        {
+          id: "sec_wk_banner",
+          type: "promo_banner",
+          order: 2,
+          isVisible: true,
+          isPublished: true,
+          backgroundColor: "#0F172A",
+          textColor: "#FFFFFF",
+          eyebrow: "READY TO ORDER?",
+          heading: "Back to KING SHOP Anytime",
+          body: "Explore full pricing, stock counts, and KING Coins rewards back in the storefront.",
+          imageUrl: "",
+          ctaText: "Back to Storefront",
+          ctaActionType: "open_catalog",
+          ctaDestination: "",
+          accentColor: "#38BDF8"
+        }
+      ]
+    }
+  ];
+  const carousels = [
+    {
+      id: "wc_brand_experiences",
+      title: "Featured Brand Pages",
+      subtitle: "Tap any story card to open an immersive web showcase page",
+      displayOrder: 1,
+      isVisible: true,
+      isPublished: true,
+      autoSlide: false,
+      createdAt: now,
+      updatedAt: now,
+      items: [
+        {
+          id: "wci_aura_studio",
+          carouselId: "wc_brand_experiences",
+          title: "Aura Tech & Audio Studio",
+          subtitle: "Immersive sound lookbook, film & gallery",
+          badgeText: "Featured",
+          thumbnailUrl: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=900&q=80",
+          order: 1,
+          isVisible: true,
+          isPublished: true,
+          pageId: "page_flagship_editorial"
+        },
+        {
+          id: "wci_workspace_drop",
+          carouselId: "wc_brand_experiences",
+          title: "Modern Workspace Drop",
+          subtitle: "GaN power, clean desk & productivity",
+          badgeText: "Collection",
+          thumbnailUrl: "https://images.unsplash.com/photo-1498049794561-7780e7231661?auto=format&fit=crop&w=900&q=80",
+          order: 2,
+          isVisible: true,
+          isPublished: true,
+          pageId: "page_smart_workspace"
+        },
+        {
+          id: "wci_weekend_spotlight",
+          carouselId: "wc_brand_experiences",
+          title: "Weekend Brand Spotlight",
+          subtitle: "Wearables & interactive mini gallery",
+          badgeText: "Spotlight",
+          thumbnailUrl: "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=900&q=80",
+          order: 3,
+          isVisible: true,
+          isPublished: true,
+          pageId: "page_seasonal_showcase"
+        }
+      ]
+    }
+  ];
+  return {
+    carousels,
+    pages,
+    updatedAt: now
+  };
+}
 
 // server/upstashRedis.ts
 var DEFAULT_UPSTASH_TIMEOUT_MS = 4e3;
@@ -566,12 +1565,6 @@ _Automated notification via KING SHOP Cloud API_`;
     };
   }
 }
-
-// server/mobileDiscoveryBackend.ts
-var import_node_net = require("node:net");
-var import_promises = __toESM(require("node:dns/promises"), 1);
-var import_express = __toESM(require("express"), 1);
-var import_genai = require("@google/genai");
 
 // server/pakistanMobileSeed.ts
 var PAKISTAN_MOBILE_MASTER_SEED = [
@@ -3052,6 +4045,12 @@ var PAKISTAN_MOBILE_MASTER_SEED = [
     "verificationDate": "2026-12-08"
   }
 ];
+
+// server/mobileDiscoveryBackend.ts
+var import_node_net = require("node:net");
+var import_promises = __toESM(require("node:dns/promises"), 1);
+var import_express = __toESM(require("express"), 1);
+var import_genai = require("@google/genai");
 
 // server/aiVault.ts
 var import_node_crypto = __toESM(require("node:crypto"), 1);
@@ -10698,6 +11697,659 @@ Merchant category hint: "${categoryHint || "None"}".`;
       }
     }
   );
+  const MOBILE_SCANNED_MODELS_COLLECTION = "king_shop_scanned_catalog_models";
+  const getOptionalDb = () => {
+    try {
+      if (options.dbOverride) return options.dbOverride;
+      if (!adminApp) return null;
+      return (0, import_firestore.getFirestore)(adminApp, FIRESTORE_DB_ID);
+    } catch {
+      return null;
+    }
+  };
+  async function enrichMultiModelDuplicates(records, db) {
+    let masterDocs = [];
+    let shopDocs = [];
+    let scannedDocs = [];
+    if (db) {
+      try {
+        const [masterSnap, shopSnap, scannedSnap] = await Promise.all([
+          db.collection(MOBILE_MASTER_COLLECTION).get(),
+          db.collection(CATALOG_PRODUCTS_COLLECTION).get(),
+          db.collection(MOBILE_SCANNED_MODELS_COLLECTION).get()
+        ]);
+        masterDocs = masterSnap.docs.map((d) => ({ id: d.id, data: d.data() || {} }));
+        shopDocs = shopSnap.docs.map((d) => ({ id: d.id, data: d.data() || {} }));
+        scannedDocs = scannedSnap.docs.map((d) => ({ id: d.id, data: d.data() || {} }));
+      } catch (err) {
+        console.warn("[Multi-Model Scanner] Optional duplicate collection read failed:", err?.message || err);
+      }
+    }
+    return records.map((rec) => {
+      const target = {
+        brand: rec.brand === NOT_VERIFIED_LABEL ? "" : rec.brand,
+        model: rec.model === NOT_VERIFIED_LABEL ? "" : rec.model,
+        modelNumber: rec.modelNumber === NOT_VERIFIED_LABEL ? "" : rec.modelNumber
+      };
+      const seedMatch = PAKISTAN_MOBILE_MASTER_SEED.find(
+        (seed) => doesModelMatchIdentifiers(target, {
+          brand: seed.brand,
+          model: seed.model,
+          modelNumber: seed.modelNumber
+        })
+      );
+      const masterMatch = masterDocs.find(
+        (d) => doesModelMatchIdentifiers(target, {
+          brand: String(d.data.brand || ""),
+          model: String(d.data.model || ""),
+          modelNumber: String(d.data.modelNumber || ""),
+          aliases: Array.isArray(d.data.aliases) ? d.data.aliases.map(String) : []
+        })
+      );
+      const tBrand = normalizeMatchText(target.brand);
+      const tModel = normalizeMatchText(target.model);
+      const tRam = normalizeMatchText(rec.ram === NOT_VERIFIED_LABEL ? "" : rec.ram);
+      const tStorage = normalizeMatchText(rec.storage === NOT_VERIFIED_LABEL ? "" : rec.storage);
+      const shopMatch = shopDocs.find((d) => {
+        const pBrand = normalizeMatchText(String(d.data.brand || ""));
+        const pModel = normalizeMatchText(String(d.data.model || ""));
+        const pName = normalizeMatchText(String(d.data.name || ""));
+        const modelMatches = tBrand && tModel && pBrand === tBrand && pModel === tModel || tBrand && tModel && pName.includes(tBrand) && pName.includes(tModel);
+        if (!modelMatches) return false;
+        const pRam = normalizeMatchText(String(d.data.ram || ""));
+        const pStorage = normalizeMatchText(String(d.data.storage || ""));
+        if (tRam && tStorage && pRam && pStorage) {
+          return pRam === tRam && pStorage === tStorage;
+        }
+        return true;
+      });
+      const scannedMatch = scannedDocs.find((d) => {
+        const sBrand = normalizeMatchText(String(d.data.brand || ""));
+        const sModel = normalizeMatchText(String(d.data.model || ""));
+        const sRam = normalizeMatchText(String(d.data.ram || ""));
+        const sStorage = normalizeMatchText(String(d.data.storage || ""));
+        if (!tBrand || !tModel || sBrand !== tBrand || sModel !== tModel) return false;
+        return sRam === tRam && sStorage === tStorage;
+      });
+      const labels = [];
+      if (seedMatch) labels.push(`55 Seed (${seedMatch.brand} ${seedMatch.model})`);
+      if (masterMatch) labels.push(`Permanent Master (${masterMatch.id})`);
+      if (shopMatch) labels.push(`KING SHOP (${String(shopMatch.data.name || shopMatch.id)})`);
+      if (scannedMatch) labels.push(`Previously Scanned (${scannedMatch.id})`);
+      const duplicateStatus = {
+        isDuplicate: Boolean(seedMatch || masterMatch || shopMatch || scannedMatch),
+        isInLocal55: Boolean(seedMatch),
+        isInPermanentMaster: Boolean(masterMatch),
+        isInKingShop: Boolean(shopMatch),
+        isInPreviouslyScanned: Boolean(scannedMatch),
+        ...seedMatch ? { matchedSeedId: computeLocalSeedCatalogId(seedMatch) } : {},
+        ...masterMatch ? { matchedMasterId: masterMatch.id } : {},
+        ...shopMatch ? { matchedShopProductId: shopMatch.id } : {},
+        ...scannedMatch ? { matchedScannedId: scannedMatch.id } : {},
+        ...labels.length > 0 ? { matchedLabel: labels.join(" \u2022 ") } : {}
+      };
+      return {
+        ...rec,
+        duplicateStatus
+      };
+    });
+  }
+  app.post(
+    "/api/shop/admin/ai-scan-multi-models",
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    aiScanDistributedRateLimiter,
+    aiScanJsonParser,
+    async (req, res) => {
+      try {
+        const caller = req.user;
+        if (!caller || caller.email !== "waqaahmad1230@gmail.com" || caller.emailVerified !== true) {
+          return res.status(403).json({
+            error: { message: "Access denied. Verified Super Admin privileges required." }
+          });
+        }
+        const rawPayload = typeof req.body?.imageBase64 === "string" && req.body.imageBase64.trim() ? req.body.imageBase64.trim() : typeof req.body?.image === "string" ? req.body.image.trim() : "";
+        const rawMimeInput = typeof req.body?.mimeType === "string" ? req.body.mimeType.trim().toLowerCase() : "";
+        const notes = typeof req.body?.notes === "string" ? req.body.notes.trim().slice(0, 200) : "";
+        if (!rawPayload) {
+          return res.status(400).json({
+            error: { message: "Catalog photo payload (imageBase64) is required." }
+          });
+        }
+        const dataUriMatch = rawPayload.match(/^data:([^;]+);base64,(.+)$/i);
+        const embeddedMime = dataUriMatch ? dataUriMatch[1].trim().toLowerCase() : "";
+        const cleanBase64 = (dataUriMatch ? dataUriMatch[2] : rawPayload).replace(/\s+/g, "");
+        const rawMime = rawMimeInput || embeddedMime;
+        const cleanMime = rawMime === "image/jpg" ? "image/jpeg" : rawMime;
+        if (!cleanMime || !AI_SCANNER_ALLOWED_MIMES.includes(cleanMime)) {
+          return res.status(400).json({
+            error: { message: "Unsupported image format. Please upload a JPG, PNG, or WebP photo." }
+          });
+        }
+        if (!cleanBase64 || !/^[A-Za-z0-9+/=]+$/.test(cleanBase64)) {
+          return res.status(400).json({
+            error: { message: "Invalid base64 image encoding." }
+          });
+        }
+        if (cleanBase64.length > AI_SCANNER_MAX_BASE64_CHARS) {
+          return res.status(400).json({
+            error: { message: "Image payload exceeds 4MB maximum allowed size." }
+          });
+        }
+        const decodedBytes = Buffer.from(cleanBase64, "base64");
+        if (decodedBytes.byteLength < 16) {
+          return res.status(400).json({
+            error: { message: "Uploaded image data is empty or corrupted." }
+          });
+        }
+        if (decodedBytes.byteLength > AI_SCANNER_MAX_FILE_BYTES) {
+          return res.status(400).json({
+            error: { message: "Image exceeds 4MB maximum allowed size." }
+          });
+        }
+        const ORIGINAL_SCANNER_MODEL = "gemini-4-hydrogen";
+        const db = getOptionalDb();
+        if (options.multiModelScannerAdapter) {
+          const adapterRes = await options.multiModelScannerAdapter({
+            cleanBase64,
+            cleanMime,
+            notes
+          });
+          const rawList = Array.isArray(adapterRes) ? adapterRes : Array.isArray(adapterRes?.models) ? adapterRes.models : Array.isArray(adapterRes?.rawModels) ? adapterRes.rawModels : [];
+          const expanded2 = expandScannedModelsAndVariants(rawList);
+          const enriched2 = await enrichMultiModelDuplicates(expanded2, db);
+          return res.json({
+            success: true,
+            model: ORIGINAL_SCANNER_MODEL,
+            detectedCount: enriched2.length,
+            models: enriched2,
+            message: enriched2.length > 0 ? `Detected ${enriched2.length} mobile catalog entry/entries for Super Admin review.` : "No readable mobile models were detected in this photo."
+          });
+        }
+        const geminiApiKey = process.env.GEMINI_API_KEY?.trim();
+        if (!geminiApiKey) {
+          return res.status(503).json({
+            error: {
+              message: "Multi-Model AI Scanner is currently unavailable (server GEMINI_API_KEY is not configured)."
+            }
+          });
+        }
+        const ai = new import_genai2.GoogleGenAI({
+          apiKey: geminiApiKey,
+          httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+        });
+        const promptText = `Analyze this photograph for KING SHOP Mobile Master Catalog intake.
+Extract EVERY readable mobile phone model shown in this photo (devices, retail boxes, distributor sheets, price cards, display shelves).
+STRICT ACCURACY RULES:
+1. Never invent, guess, or estimate price, stock, PTA approval status, sealed/new condition, or warranty period.
+2. NEVER output prices or stock counts.
+3. If a single mobile model has multiple RAM/Storage variants visible (e.g. "8GB/128GB" and "8GB/256GB"), put each distinct combination as an object inside that model's "variants" array so each variant becomes a separate catalog draft record.
+4. For any specification NOT explicitly printed or visible in the image (modelNumber, ram, storage, color, display, camera, battery, processor, os, network, warranty), you MUST return the exact string "Not Verified".
+5. Set "ptaStatus" to "official_pta_approved" or "non_pta" ONLY if explicitly printed on an official label, otherwise return "needs_verification".
+6. Set "condition" to "new" ONLY if clearly sealed retail packaging is visible, "used" ONLY if visible wear/unboxed used condition is shown, otherwise return "needs_verification".
+${notes ? `Super Admin photo context: "${notes}"` : ""}`;
+        const requestStartedAt = Date.now();
+        const TOTAL_SCAN_BUDGET_MS = 5e4;
+        const callGeminiMultiWithRetry = async () => {
+          const retryDelaysMs = [600, 1400];
+          let lastErr;
+          for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+            const remainingBudgetMs = TOTAL_SCAN_BUDGET_MS - (Date.now() - requestStartedAt);
+            if (remainingBudgetMs < 3e3) {
+              throw lastErr || Object.assign(new Error("Multi-Model AI scanner request timed out."), {
+                status: 504,
+                name: "TimeoutError"
+              });
+            }
+            const attemptTimeoutMs = Math.min(28e3, remainingBudgetMs);
+            try {
+              return await ai.models.generateContent({
+                model: ORIGINAL_SCANNER_MODEL,
+                contents: [
+                  {
+                    role: "user",
+                    parts: [
+                      {
+                        inlineData: {
+                          mimeType: cleanMime,
+                          data: cleanBase64
+                        }
+                      },
+                      {
+                        text: promptText
+                      }
+                    ]
+                  }
+                ],
+                config: {
+                  responseMimeType: "application/json",
+                  thinkingConfig: { thinkingBudget: 0 },
+                  abortSignal: AbortSignal.timeout(attemptTimeoutMs),
+                  responseSchema: {
+                    type: import_genai2.Type.OBJECT,
+                    properties: {
+                      models: {
+                        type: import_genai2.Type.ARRAY,
+                        items: {
+                          type: import_genai2.Type.OBJECT,
+                          properties: {
+                            brand: { type: import_genai2.Type.STRING },
+                            model: { type: import_genai2.Type.STRING },
+                            modelNumber: { type: import_genai2.Type.STRING },
+                            ram: { type: import_genai2.Type.STRING },
+                            storage: { type: import_genai2.Type.STRING },
+                            color: { type: import_genai2.Type.STRING },
+                            display: { type: import_genai2.Type.STRING },
+                            camera: { type: import_genai2.Type.STRING },
+                            battery: { type: import_genai2.Type.STRING },
+                            processor: { type: import_genai2.Type.STRING },
+                            os: { type: import_genai2.Type.STRING },
+                            network: { type: import_genai2.Type.STRING },
+                            ptaStatus: {
+                              type: import_genai2.Type.STRING,
+                              enum: ["official_pta_approved", "non_pta", "needs_verification"]
+                            },
+                            condition: {
+                              type: import_genai2.Type.STRING,
+                              enum: ["new", "used", "needs_verification"]
+                            },
+                            warranty: { type: import_genai2.Type.STRING },
+                            sourceConfidence: {
+                              type: import_genai2.Type.STRING,
+                              enum: ["high", "medium", "low"]
+                            },
+                            notes: { type: import_genai2.Type.STRING },
+                            variants: {
+                              type: import_genai2.Type.ARRAY,
+                              items: {
+                                type: import_genai2.Type.OBJECT,
+                                properties: {
+                                  ram: { type: import_genai2.Type.STRING },
+                                  storage: { type: import_genai2.Type.STRING },
+                                  variant: { type: import_genai2.Type.STRING },
+                                  color: { type: import_genai2.Type.STRING }
+                                }
+                              }
+                            }
+                          },
+                          required: ["brand", "model"]
+                        }
+                      }
+                    },
+                    required: ["models"]
+                  }
+                }
+              });
+            } catch (err) {
+              lastErr = err;
+              const status = Number(err?.status || err?.code || 0);
+              const isTransient = status === 503 || status === 429;
+              if (!isTransient || attempt >= retryDelaysMs.length) {
+                throw err;
+              }
+              const delayMs = retryDelaysMs[attempt];
+              if (TOTAL_SCAN_BUDGET_MS - (Date.now() - requestStartedAt) <= delayMs + 3e3) {
+                throw err;
+              }
+              await new Promise((resolve) => setTimeout(resolve, delayMs));
+            }
+          }
+          throw lastErr;
+        };
+        const aiResponse = await callGeminiMultiWithRetry();
+        const rawText = aiResponse?.text || "";
+        if (!rawText.trim()) {
+          return res.status(502).json({
+            error: {
+              message: "Multi-Model AI scanner returned an empty response. Please try another photo."
+            }
+          });
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(rawText);
+        } catch {
+          return res.status(502).json({
+            error: {
+              message: "Multi-Model AI scanner returned invalid structured output. Please try again."
+            }
+          });
+        }
+        const rawModels = Array.isArray(parsed?.models) ? parsed.models : [];
+        const expanded = expandScannedModelsAndVariants(rawModels);
+        const enriched = await enrichMultiModelDuplicates(expanded, db);
+        return res.json({
+          success: true,
+          model: ORIGINAL_SCANNER_MODEL,
+          detectedCount: enriched.length,
+          models: enriched,
+          message: enriched.length > 0 ? `Detected ${enriched.length} mobile catalog entry/entries for Super Admin review.` : "No readable mobile models were detected in this photo."
+        });
+      } catch (err) {
+        const providerStatus = Number(err?.status || err?.code || 0);
+        const rawErrMsg = String(err?.message || err || "");
+        const safeRawMessage = extractAiScanApiErrorMessage(err, providerStatus || 500);
+        console.error("[Multi-Model AI Scanner Error]:", scrubAiScannerSecrets(safeRawMessage));
+        if (/unexpected token .* is not valid json/i.test(rawErrMsg) || /an error occurred with your application/i.test(rawErrMsg)) {
+          return res.status(502).json({
+            error: {
+              message: "Multi-Model AI scanner upstream service returned an invalid response. Please try again shortly."
+            }
+          });
+        }
+        if (providerStatus === 400 || safeRawMessage.includes("API_KEY_INVALID")) {
+          return res.status(400).json({
+            error: {
+              providerStatus: 400,
+              message: "Multi-Model AI scanner request rejected (HTTP 400). Verify photo format and GEMINI_API_KEY configuration."
+            }
+          });
+        }
+        if (providerStatus === 403 || safeRawMessage.includes("PERMISSION_DENIED")) {
+          return res.status(403).json({
+            error: {
+              providerStatus: 403,
+              message: "AI provider permission denied (HTTP 403). Verify server GEMINI_API_KEY permissions."
+            }
+          });
+        }
+        if (providerStatus === 404) {
+          return res.status(502).json({
+            error: {
+              providerStatus: 404,
+              message: "Configured Gemini scanner model is currently unavailable on the AI provider."
+            }
+          });
+        }
+        if (providerStatus === 429) {
+          return res.status(429).json({
+            error: {
+              providerStatus: 429,
+              message: "Multi-Model AI scanner quota / rate limit reached (HTTP 429). Please wait and try again."
+            }
+          });
+        }
+        if (err?.name === "AbortError" || err?.name === "TimeoutError" || providerStatus === 504) {
+          return res.status(504).json({
+            error: {
+              providerStatus: 504,
+              message: "Multi-Model AI scanner request timed out (HTTP 504). Please try again with a clearer or smaller photo."
+            }
+          });
+        }
+        if (providerStatus === 503) {
+          return res.status(503).json({
+            error: {
+              providerStatus: 503,
+              message: "Multi-Model AI scanner is temporarily busy due to high demand (HTTP 503). Please retry shortly."
+            }
+          });
+        }
+        return res.status(502).json({
+          error: {
+            message: scrubAiScannerSecrets(safeRawMessage) || "Multi-Model AI scanner processing failed. Please try again."
+          }
+        });
+      }
+    }
+  );
+  app.get(
+    "/api/shop/admin/scanned-catalog-models",
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    async (req, res) => {
+      try {
+        const caller = req.user;
+        if (!caller || caller.email !== "waqaahmad1230@gmail.com" || caller.emailVerified !== true) {
+          return res.status(403).json({
+            error: { message: "Access denied. Verified Super Admin privileges required." }
+          });
+        }
+        const db = getDb();
+        const snap = await db.collection(MOBILE_SCANNED_MODELS_COLLECTION).get();
+        const rawRecords = snap.docs.map((d) => {
+          const data = d.data() || {};
+          return {
+            tempId: d.id,
+            savedId: d.id,
+            brand: cleanMultiModelField(data.brand, 80),
+            model: cleanMultiModelField(data.model, 120),
+            modelNumber: cleanMultiModelField(data.modelNumber, 60),
+            variant: cleanMultiModelField(data.variant, 80),
+            ram: cleanMultiModelField(data.ram, 40),
+            storage: cleanMultiModelField(data.storage, 40),
+            ramVariants: Array.isArray(data.ramVariants) ? data.ramVariants.map(String) : [cleanMultiModelField(data.ram, 40)],
+            storageVariants: Array.isArray(data.storageVariants) ? data.storageVariants.map(String) : [cleanMultiModelField(data.storage, 40)],
+            color: cleanMultiModelField(data.color, 60),
+            display: cleanMultiModelField(data.display, 140),
+            camera: cleanMultiModelField(data.camera, 140),
+            battery: cleanMultiModelField(data.battery, 100),
+            processor: cleanMultiModelField(data.processor, 120),
+            os: cleanMultiModelField(data.os, 80),
+            network: cleanMultiModelField(data.network, 80),
+            ptaStatus: data.ptaStatus === "official_pta_approved" || data.ptaStatus === "non_pta" ? data.ptaStatus : "needs_verification",
+            condition: data.condition === "new" || data.condition === "used" ? data.condition : "needs_verification",
+            warranty: cleanMultiModelField(data.warranty, 100),
+            notes: typeof data.notes === "string" ? data.notes : "",
+            sourceConfidence: data.sourceConfidence === "high" || data.sourceConfidence === "low" ? data.sourceConfidence : "medium",
+            fieldsNeedingVerification: Array.isArray(data.fieldsNeedingVerification) ? data.fieldsNeedingVerification.map(String) : [],
+            duplicateStatus: data.duplicateStatus || {
+              isDuplicate: false,
+              isInLocal55: false,
+              isInPermanentMaster: false,
+              isInKingShop: false,
+              isInPreviouslyScanned: false
+            },
+            createdAt: typeof data.createdAt === "string" ? data.createdAt : "",
+            createdByEmail: typeof data.createdByEmail === "string" ? data.createdByEmail : ""
+          };
+        }).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+        return res.json({
+          success: true,
+          count: rawRecords.length,
+          models: rawRecords
+        });
+      } catch (err) {
+        return res.status(500).json({
+          error: {
+            message: scrubAiScannerSecrets(err?.message || "Failed to load scanned catalog models.")
+          }
+        });
+      }
+    }
+  );
+  app.post(
+    "/api/shop/admin/save-scanned-catalog-models",
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    aiScanJsonParser,
+    async (req, res) => {
+      try {
+        const caller = req.user;
+        if (!caller || caller.email !== "waqaahmad1230@gmail.com" || caller.emailVerified !== true) {
+          return res.status(403).json({
+            error: { message: "Access denied. Verified Super Admin privileges required." }
+          });
+        }
+        const incomingList = Array.isArray(req.body?.models) ? req.body.models : [];
+        if (incomingList.length === 0 || incomingList.length > 50) {
+          return res.status(400).json({
+            error: { message: "Provide between 1 and 50 reviewed catalog model records to save." }
+          });
+        }
+        const sanitizedRecords = [];
+        for (let i = 0; i < incomingList.length; i++) {
+          const raw = incomingList[i];
+          if (!raw || typeof raw !== "object") continue;
+          const brand = cleanMultiModelField(raw.brand, 80);
+          const model = cleanMultiModelField(raw.model, 120);
+          if (brand === NOT_VERIFIED_LABEL && model === NOT_VERIFIED_LABEL) {
+            return res.status(400).json({
+              error: { message: `Row #${i + 1} requires at least a readable Brand or Model name.` }
+            });
+          }
+          const ram = cleanMultiModelField(raw.ram, 40);
+          const storage = cleanMultiModelField(raw.storage, 40);
+          const variant = raw.variant && cleanMultiModelField(raw.variant, 80) !== NOT_VERIFIED_LABEL ? cleanMultiModelField(raw.variant, 80) : [ram !== NOT_VERIFIED_LABEL ? ram : "", storage !== NOT_VERIFIED_LABEL ? storage : ""].filter(Boolean).join(" / ") || NOT_VERIFIED_LABEL;
+          const baseFields = {
+            modelNumber: cleanMultiModelField(raw.modelNumber, 60),
+            ram,
+            storage,
+            color: cleanMultiModelField(raw.color, 60),
+            display: cleanMultiModelField(raw.display, 140),
+            camera: cleanMultiModelField(raw.camera, 140),
+            battery: cleanMultiModelField(raw.battery, 100),
+            processor: cleanMultiModelField(raw.processor, 120),
+            os: cleanMultiModelField(raw.os, 80),
+            network: cleanMultiModelField(raw.network, 80),
+            ptaStatus: raw.ptaStatus === "official_pta_approved" || raw.ptaStatus === "non_pta" ? raw.ptaStatus : "needs_verification",
+            condition: raw.condition === "new" || raw.condition === "used" ? raw.condition : "needs_verification",
+            warranty: cleanMultiModelField(raw.warranty, 100)
+          };
+          sanitizedRecords.push({
+            tempId: String(raw.tempId || `scan-${i}`),
+            brand,
+            model,
+            variant,
+            ramVariants: ram !== NOT_VERIFIED_LABEL ? [ram] : [NOT_VERIFIED_LABEL],
+            storageVariants: storage !== NOT_VERIFIED_LABEL ? [storage] : [NOT_VERIFIED_LABEL],
+            ...baseFields,
+            notes: typeof raw.notes === "string" ? raw.notes.trim().slice(0, 300) : "",
+            sourceConfidence: raw.sourceConfidence === "high" || raw.sourceConfidence === "low" ? raw.sourceConfidence : "medium",
+            fieldsNeedingVerification: computeMultiModelVerificationFields(baseFields),
+            duplicateStatus: {
+              isDuplicate: false,
+              isInLocal55: false,
+              isInPermanentMaster: false,
+              isInKingShop: false,
+              isInPreviouslyScanned: false
+            }
+          });
+        }
+        if (sanitizedRecords.length === 0) {
+          return res.status(400).json({
+            error: { message: "No valid scanned catalog records found in request." }
+          });
+        }
+        const db = getDb();
+        const nowIso = getNow().toISOString();
+        const enriched = await enrichMultiModelDuplicates(sanitizedRecords, db);
+        const savedIds = [];
+        const savedModels = [];
+        const skippedDuplicates = [];
+        for (const item of enriched) {
+          const docKey = slugifyToken(
+            `${item.brand}-${item.model}-${item.ram !== NOT_VERIFIED_LABEL ? item.ram : "noram"}-${item.storage !== NOT_VERIFIED_LABEL ? item.storage : "nostorage"}`
+          ).slice(0, 72);
+          const docId = `scan_${docKey || Date.now()}`;
+          const ref = db.collection(MOBILE_SCANNED_MODELS_COLLECTION).doc(docId);
+          const existingSnap = await ref.get();
+          if (existingSnap.exists) {
+            skippedDuplicates.push({
+              tempId: item.tempId,
+              label: `${item.brand} ${item.model} (${item.variant})`,
+              reason: "Already exists in scanned catalog drafts."
+            });
+            continue;
+          }
+          const payloadToSave = {
+            brand: item.brand,
+            model: item.model,
+            modelNumber: item.modelNumber,
+            variant: item.variant,
+            ram: item.ram,
+            storage: item.storage,
+            ramVariants: item.ramVariants,
+            storageVariants: item.storageVariants,
+            color: item.color,
+            display: item.display,
+            camera: item.camera,
+            battery: item.battery,
+            processor: item.processor,
+            os: item.os,
+            network: item.network,
+            ptaStatus: item.ptaStatus,
+            condition: item.condition,
+            warranty: item.warranty,
+            notes: item.notes,
+            sourceConfidence: item.sourceConfidence,
+            fieldsNeedingVerification: item.fieldsNeedingVerification,
+            duplicateStatus: item.duplicateStatus,
+            status: "scanned_draft_review",
+            createdAt: nowIso,
+            updatedAt: nowIso,
+            createdByEmail: caller.email || "",
+            createdByUid: caller.uid || ""
+          };
+          await ref.set(payloadToSave);
+          savedIds.push(docId);
+          savedModels.push({
+            ...item,
+            savedId: docId,
+            tempId: docId,
+            createdAt: nowIso,
+            createdByEmail: caller.email || ""
+          });
+        }
+        const auditRef = db.collection(ADMIN_AUDIT_COLLECTION).doc(`multi_scan_save_${Date.now()}_${(0, import_node_crypto2.randomBytes)(3).toString("hex")}`);
+        await auditRef.set({
+          action: "multi_model_scan_saved",
+          savedCount: savedIds.length,
+          skippedDuplicateCount: skippedDuplicates.length,
+          savedIds,
+          adminEmail: caller.email || "",
+          adminUid: caller.uid || "",
+          createdAt: nowIso
+        });
+        return res.json({
+          success: true,
+          savedCount: savedModels.length,
+          skippedDuplicateCount: skippedDuplicates.length,
+          skippedDuplicates,
+          savedModels,
+          message: savedModels.length > 0 ? `Saved ${savedModels.length} scanned catalog draft(s) for review.` : "All submitted entries already existed in scanned catalog drafts."
+        });
+      } catch (err) {
+        return res.status(500).json({
+          error: {
+            message: scrubAiScannerSecrets(err?.message || "Failed to save scanned catalog models.")
+          }
+        });
+      }
+    }
+  );
+  app.delete(
+    "/api/shop/admin/scanned-catalog-models/:id",
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    async (req, res) => {
+      try {
+        const caller = req.user;
+        if (!caller || caller.email !== "waqaahmad1230@gmail.com" || caller.emailVerified !== true) {
+          return res.status(403).json({
+            error: { message: "Access denied. Verified Super Admin privileges required." }
+          });
+        }
+        const id = String(req.params?.id || "").trim();
+        if (!id) {
+          return res.status(400).json({ error: { message: "Scanned model ID is required." } });
+        }
+        const db = getDb();
+        await db.collection(MOBILE_SCANNED_MODELS_COLLECTION).doc(id).delete();
+        return res.json({ success: true, deletedId: id });
+      } catch (err) {
+        return res.status(500).json({
+          error: {
+            message: scrubAiScannerSecrets(err?.message || "Failed to delete scanned model draft.")
+          }
+        });
+      }
+    }
+  );
   registerMobileDiscoveryRoutes({
     app,
     getDb,
@@ -10708,6 +12360,136 @@ Merchant category hint: "${categoryHint || "None"}".`;
     mobileDiscoveryAdapter: options.mobileDiscoveryAdapter,
     photoDiscoveryAdapter: options.photoDiscoveryAdapter
   });
+  const WEB_CAROUSELS_COLLECTION = "king_shop_web_carousels";
+  const WEB_CAROUSELS_CONFIG_DOC_ID = "config";
+  const webCarouselsJsonParser = import_express2.default.json({ limit: "512kb" });
+  app.get("/api/shop/web-carousels", generalApiRateLimiter, async (_req, res) => {
+    try {
+      const db = getDb();
+      const snap = await db.collection(WEB_CAROUSELS_COLLECTION).doc(WEB_CAROUSELS_CONFIG_DOC_ID).get();
+      if (snap.exists && snap.data()) {
+        const sanitized = sanitizeWebCarouselSystemState(snap.data());
+        const published = filterPublishedWebCarouselState(sanitized);
+        res.setHeader("Cache-Control", "no-store");
+        return res.json({
+          success: true,
+          source: "firestore",
+          data: published
+        });
+      }
+      const fallback = filterPublishedWebCarouselState(createDefaultWebCarouselSystemState());
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({
+        success: true,
+        source: "default",
+        data: fallback
+      });
+    } catch {
+      const fallback = filterPublishedWebCarouselState(createDefaultWebCarouselSystemState());
+      return res.json({
+        success: true,
+        source: "default",
+        data: fallback
+      });
+    }
+  });
+  app.get(
+    "/api/shop/admin/web-carousels",
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    async (req, res) => {
+      try {
+        const caller = req.user;
+        if (!caller || caller.email !== "waqaahmad1230@gmail.com" || caller.emailVerified !== true) {
+          return res.status(403).json({
+            error: { message: "Access denied. Verified Super Admin privileges required." }
+          });
+        }
+        const db = getDb();
+        const snap = await db.collection(WEB_CAROUSELS_COLLECTION).doc(WEB_CAROUSELS_CONFIG_DOC_ID).get();
+        if (snap.exists && snap.data()) {
+          return res.json({
+            success: true,
+            source: "firestore",
+            data: sanitizeWebCarouselSystemState(snap.data())
+          });
+        }
+        return res.json({
+          success: true,
+          source: "default",
+          data: createDefaultWebCarouselSystemState()
+        });
+      } catch (err) {
+        return res.status(500).json({
+          error: {
+            message: scrubAiScannerSecrets(err?.message || "Failed to load Web-Style Carousel configuration.")
+          }
+        });
+      }
+    }
+  );
+  app.put(
+    "/api/shop/admin/web-carousels",
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    webCarouselsJsonParser,
+    async (req, res) => {
+      try {
+        const caller = req.user;
+        if (!caller || caller.email !== "waqaahmad1230@gmail.com" || caller.emailVerified !== true) {
+          return res.status(403).json({
+            error: { message: "Access denied. Verified Super Admin privileges required." }
+          });
+        }
+        const rawPayload = req.body;
+        if (!rawPayload || typeof rawPayload !== "object" || !Array.isArray(rawPayload.carousels) || !Array.isArray(rawPayload.pages)) {
+          return res.status(400).json({
+            error: { message: "Invalid Web Carousel payload. Expected carousels and pages arrays." }
+          });
+        }
+        const serializedCheck = JSON.stringify(rawPayload).toLowerCase();
+        if (serializedCheck.includes('"blob:')) {
+          return res.status(400).json({
+            error: {
+              message: "Temporary blob: URLs cannot be saved permanently. Wait for Cloudinary upload completion."
+            }
+          });
+        }
+        const nowIso = getNow().toISOString();
+        const sanitized = sanitizeWebCarouselSystemState({
+          ...rawPayload,
+          updatedAt: nowIso
+        });
+        const db = getDb();
+        await db.collection(WEB_CAROUSELS_COLLECTION).doc(WEB_CAROUSELS_CONFIG_DOC_ID).set({
+          ...sanitized,
+          updatedByEmail: caller.email || "",
+          updatedByUid: caller.uid || ""
+        });
+        const auditRef = db.collection(ADMIN_AUDIT_COLLECTION).doc(`web_carousels_${Date.now()}_${(0, import_node_crypto2.randomBytes)(3).toString("hex")}`);
+        await auditRef.set({
+          action: "web_carousels_updated",
+          carouselCount: sanitized.carousels.length,
+          pageCount: sanitized.pages.length,
+          adminEmail: caller.email || "",
+          adminUid: caller.uid || "",
+          createdAt: nowIso
+        });
+        return res.json({
+          success: true,
+          data: sanitized
+        });
+      } catch (err) {
+        return res.status(500).json({
+          error: {
+            message: scrubAiScannerSecrets(err?.message || "Failed to save Web-Style Carousel configuration.")
+          }
+        });
+      }
+    }
+  );
   return {
     resetRateLimiter: mutationRateLimiter.reset
   };

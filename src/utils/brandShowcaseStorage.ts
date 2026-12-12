@@ -2,12 +2,16 @@ import { BrandShowcaseEntry, ShowcaseMediaItem } from '../types/brandShowcase';
 
 const LOCAL_STORAGE_KEY = 'king_shop_brand_showcase_entries_v1';
 
+let inMemoryEntries: BrandShowcaseEntry[] | null = null;
+
 export function getStoredShowcaseEntries(): BrandShowcaseEntry[] {
-  if (typeof window === 'undefined') return getDefaultShowcaseEntries();
+  if (typeof window === 'undefined') {
+    return inMemoryEntries || getDefaultShowcaseEntries();
+  }
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
     if (!raw) {
-      const defaults = getDefaultShowcaseEntries();
+      const defaults = inMemoryEntries || getDefaultShowcaseEntries();
       localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(defaults));
       return defaults;
     }
@@ -18,13 +22,29 @@ export function getStoredShowcaseEntries(): BrandShowcaseEntry[] {
   } catch (err) {
     console.error('Failed to load brand showcase entries:', err);
   }
-  return getDefaultShowcaseEntries();
+  return inMemoryEntries || getDefaultShowcaseEntries();
 }
 
+export const BRAND_SHOWCASE_UPDATED_EVENT = 'king_shop_showcases_updated';
+
 export function saveStoredShowcaseEntries(entries: BrandShowcaseEntry[]): void {
+  const sanitized = entries.map((entry) => ({
+    ...entry,
+    thumbnailUrl:
+      typeof entry.thumbnailUrl === 'string' && !entry.thumbnailUrl.trim().toLowerCase().startsWith('blob:')
+        ? entry.thumbnailUrl
+        : '',
+    mediaItems: Array.isArray(entry.mediaItems)
+      ? entry.mediaItems
+          .filter((item) => typeof item.url === 'string' && !item.url.trim().toLowerCase().startsWith('blob:'))
+          .map((item, idx) => ({ ...item, order: idx + 1 }))
+      : [],
+  }));
+  inMemoryEntries = sanitized;
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(entries));
+    localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(sanitized));
+    window.dispatchEvent(new CustomEvent(BRAND_SHOWCASE_UPDATED_EVENT));
   } catch (err) {
     console.error('Failed to save brand showcase entries:', err);
   }

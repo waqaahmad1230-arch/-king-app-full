@@ -23,6 +23,9 @@ function getCachedApp() {
   app.use((req: any, res: any, next: any) => {
     if (
       req.path === '/api/shop/admin/ai-scan-product' ||
+      req.path === '/api/shop/admin/ai-scan-multi-models' ||
+      req.path === '/api/shop/admin/save-scanned-catalog-models' ||
+      req.path === '/api/shop/admin/web-carousels' ||
       req.path.startsWith('/api/shop/admin/mobile-discovery/')
     ) {
       return next();

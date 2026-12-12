@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { BrandShowcaseEntry } from '../types/brandShowcase';
 import { ChevronLeft, ChevronRight, Sparkles, ArrowUpRight, Play, Image as ImageIcon } from 'lucide-react';
 
@@ -11,6 +11,7 @@ export const BrandShowcaseCarousel: React.FC<BrandShowcaseCarouselProps> = ({
   entries,
   onSelectShowcase,
 }) => {
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const publishedEntries = entries.filter((e: BrandShowcaseEntry) => e.isPublished);
   const carouselItems = publishedEntries
     .filter((e: BrandShowcaseEntry) => e.carouselPosition >= 1 && e.carouselPosition <= 4)
@@ -23,56 +24,68 @@ export const BrandShowcaseCarousel: React.FC<BrandShowcaseCarouselProps> = ({
   const [scrollIndex, setScrollIndex] = useState(0);
 
   const scrollLeft = () => {
-    setScrollIndex((prev: number) => Math.max(0, prev - 1));
+    const nextIdx = Math.max(0, scrollIndex - 1);
+    setScrollIndex(nextIdx);
+    scrollContainerRef.current?.scrollBy({ left: -260, behavior: 'smooth' });
   };
 
   const scrollRight = () => {
-    setScrollIndex((prev: number) => Math.min(Math.max(0, carouselItems.length - 2), prev + 1));
+    const maxIdx = Math.max(0, carouselItems.length - 1);
+    const nextIdx = Math.min(maxIdx, scrollIndex + 1);
+    setScrollIndex(nextIdx);
+    scrollContainerRef.current?.scrollBy({ left: 260, behavior: 'smooth' });
   };
 
-  if (carouselItems.length === 0) return null;
+  if (carouselItems.length === 0 && historyItems.length === 0) return null;
 
   return (
     <div className="w-full my-4 space-y-4">
-      <div className="flex items-center justify-between px-1">
-        <div className="flex items-center gap-2">
-          <div className="p-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/20">
-            <Sparkles className="w-4 h-4 animate-pulse" />
+      {carouselItems.length > 0 && (
+        <>
+          <div className="flex items-center justify-between px-1">
+            <div className="flex items-center gap-2">
+              <div className="p-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md shadow-blue-500/20">
+                <Sparkles className="w-4 h-4 animate-pulse" />
+              </div>
+              <div>
+                <h2 className="text-sm font-black tracking-tight text-white uppercase font-sans">
+                  Brand-Themed Mobile Showcase
+                </h2>
+                <p className="text-[11px] text-slate-400">
+                  Immersive brand experiences & multi-media explorations
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={scrollLeft}
+                className="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800 text-slate-300 hover:text-white transition cursor-pointer"
+                aria-label="Previous showcase"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={scrollRight}
+                className="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800 text-slate-300 hover:text-white transition cursor-pointer"
+                aria-label="Next showcase"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
-          <div>
-            <h2 className="text-sm font-black tracking-tight text-white uppercase font-sans">
-              Brand-Themed Mobile Showcase
-            </h2>
-            <p className="text-[11px] text-slate-400">
-              Immersive brand experiences & multi-media explorations
-            </p>
-          </div>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            onClick={scrollLeft}
-            disabled={scrollIndex === 0}
-            className="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800 text-slate-300 hover:text-white disabled:opacity-40 transition"
-            aria-label="Previous showcase"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-          <button
-            onClick={scrollRight}
-            disabled={scrollIndex >= Math.max(0, carouselItems.length - 2)}
-            className="p-1.5 rounded-lg bg-slate-950/80 border border-slate-800 text-slate-300 hover:text-white disabled:opacity-40 transition"
-            aria-label="Next showcase"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
 
-      <div className="relative overflow-hidden py-1">
-        <div
-          className="flex gap-4 overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory px-0.5 pb-2"
-          style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
-        >
+          <div className="relative overflow-hidden py-1">
+            <div
+              ref={scrollContainerRef}
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                setScrollIndex(Math.round(el.scrollLeft / 240));
+              }}
+              className="flex gap-4 overflow-x-auto no-scrollbar scroll-smooth snap-x snap-mandatory px-0.5 pb-2"
+              style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+            >
           {carouselItems.map((entry: BrandShowcaseEntry) => {
             const photoCount = entry.mediaItems.filter((m: any) => m.type === 'photo').length;
             const videoCount = entry.mediaItems.filter((m: any) => m.type === 'video').length;
@@ -137,8 +150,10 @@ export const BrandShowcaseCarousel: React.FC<BrandShowcaseCarouselProps> = ({
               </div>
             );
           })}
-        </div>
-      </div>
+            </div>
+          </div>
+        </>
+      )}
 
       {historyItems.length > 0 && (
         <div className="mt-6 space-y-3 pt-4 border-t border-slate-800/60">

@@ -7,9 +7,14 @@ export default defineConfig(() => {
   return {
     plugins: [react(), tailwindcss()],
     resolve: {
-      alias: {
-        '@': path.resolve(process.cwd(), '.'),
-      },
+      alias: [
+        { find: /^@\/types\/(.*)/, replacement: path.resolve(process.cwd(), 'src/types/$1') },
+        { find: /^@\/components\/(.*)/, replacement: path.resolve(process.cwd(), 'src/components/$1') },
+        { find: /^@\/utils\/(.*)/, replacement: path.resolve(process.cwd(), 'src/utils/$1') },
+        { find: /^@\/services\/(.*)/, replacement: path.resolve(process.cwd(), 'src/services/$1') },
+        { find: /^@\/(.*)/, replacement: path.resolve(process.cwd(), 'src/$1') },
+        { find: '@', replacement: path.resolve(process.cwd(), 'src') },
+      ],
     },
     server: {
       host: '0.0.0.0',
