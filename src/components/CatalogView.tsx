@@ -77,6 +77,12 @@ import {
   fetchPublicWebCarousels,
   getPublishedWebCarouselState,
 } from "../utils/webCarouselStorage";
+import {
+  doesProductMatchShowcaseBrand,
+  resolveLinkedShowcaseProduct,
+  resolveShowcaseBrandName,
+  resolveShowcaseOrderDestination,
+} from "../utils/webCarousel";
 
 type ShopTab = "home" | "rewards" | "cart" | "profile";
 type SortOption = "newest" | "price_asc" | "price_desc" | "in_stock";
@@ -169,6 +175,11 @@ export default function CatalogView({
     getPublishedWebCarouselState()
   );
   const [activeWebCarouselPage, setActiveWebCarouselPage] = useState<WebCarouselPage | null>(null);
+  const [returnShowcasePage, setReturnShowcasePage] = useState<WebCarouselPage | null>(null);
+  const [showcaseCompanyFilter, setShowcaseCompanyFilter] = useState<{
+    brand: string;
+    excludeProductId: string;
+  } | null>(null);
   const savedScrollBeforeWebPageRef = useRef<number>(0);
 
   const showToast = useCallback((msg: string) => {
@@ -188,6 +199,19 @@ export default function CatalogView({
       window.removeEventListener("offline", handleOffline);
     };
   }, []);
+
+  // Listen for login trigger from showcase page dropdown
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleAuthEvent = (e: Event) => {
+      const custom = e as CustomEvent<string>;
+      openAuthModal((custom.detail as "login" | "signup") || "login");
+    };
+    window.addEventListener("king-shop-open-auth", handleAuthEvent);
+    return () => {
+      window.removeEventListener("king-shop-open-auth", handleAuthEvent);
+    };
+  }, [openAuthModal]);
 
   // Secret Admin gesture preserved
   const handleCatalogLogoClick = () => {
@@ -394,6 +418,16 @@ export default function CatalogView({
         setActiveShopTab("home");
         return;
       }
+      if (returnShowcasePage) {
+        const targetShowcase = returnShowcasePage;
+        setReturnShowcasePage(null);
+        setShowcaseCompanyFilter(null);
+        setSelectedCategory("All");
+        setMobileBrandFilter("All");
+        setActiveWebCarouselPage(targetShowcase);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        return;
+      }
       if (!isStandalone && onBackToHome) {
         onBackToHome();
       }
@@ -409,6 +443,7 @@ export default function CatalogView({
     returnOfferAfterProduct,
     selectedOffer,
     activeShopTab,
+    returnShowcasePage,
     isStandalone,
     onBackToHome,
   ]);
@@ -469,6 +504,19 @@ export default function CatalogView({
 
       if (!matchesSearch || !matchesCategory) return false;
 
+      if (showcaseCompanyFilter) {
+        if ((product.stock || 0) <= 0) return false;
+        if (
+          showcaseCompanyFilter.excludeProductId &&
+          product.id === showcaseCompanyFilter.excludeProductId
+        ) {
+          return false;
+        }
+        if (!doesProductMatchShowcaseBrand(product, showcaseCompanyFilter.brand)) {
+          return false;
+        }
+      }
+
       if (selectedCategory.toLowerCase() === "mobiles") {
         if (mobileBrandFilter !== "All") {
           const prodBrand = getMobileBrandKey(product).toLowerCase();
@@ -515,6 +563,7 @@ export default function CatalogView({
     products,
     searchQuery,
     selectedCategory,
+    showcaseCompanyFilter,
     mobileBrandFilter,
     mobileConditionFilter,
     mobilePtaFilter,
@@ -540,6 +589,8 @@ export default function CatalogView({
     setSelectedProduct(null);
     setSelectedOffer(null);
     setCheckoutState(null);
+    setReturnShowcasePage(null);
+    setShowcaseCompanyFilter(null);
     setActiveWebCarouselPage(page);
     setActiveShopTab("home");
     if (typeof window !== "undefined") {
@@ -549,10 +600,111 @@ export default function CatalogView({
 
   const handleBackFromWebCarouselPage = () => {
     setActiveWebCarouselPage(null);
+    setReturnShowcasePage(null);
+    setShowcaseCompanyFilter(null);
     const restoreY = savedScrollBeforeWebPageRef.current || 0;
     if (typeof window !== "undefined") {
       requestAnimationFrame(() => window.scrollTo({ top: restoreY, behavior: "auto" }));
     }
+  };
+
+  const handleReturnToShowcasePage = () => {
+    if (!returnShowcasePage) return;
+    const targetPage = returnShowcasePage;
+    setReturnShowcasePage(null);
+    setShowcaseCompanyFilter(null);
+    setSelectedCategory("All");
+    setMobileBrandFilter("All");
+    setSelectedProduct(null);
+    setSelectedOffer(null);
+    setCheckoutState(null);
+    setActiveWebCarouselPage(targetPage);
+    setActiveShopTab("home");
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+  };
+
+  const handleBuyNowFromShowcase = (page: WebCarouselPage) => {
+    const dest = resolveShowcaseOrderDestination(page, products);
+    if (dest.type === "external_url" && dest.url) {
+      if (typeof window !== "undefined") {
+        window.location.assign(dest.url);
+      }
+      return;
+    }
+    if (dest.type === "internal_route" && dest.url) {
+      if (typeof window !== "undefined") {
+        window.location.assign(dest.url);
+      }
+      return;
+    }
+    if (dest.type === "whatsapp") {
+      const isUrl = dest.url?.startsWith("http") || dest.url?.startsWith("whatsapp:");
+      const msg = isUrl ? "" : (dest.url || `Hello KING SHOP, I would like to order "${page.title}".`);
+      if (isUrl && typeof window !== "undefined") {
+        window.location.assign(dest.url!);
+        return;
+      }
+      openDirectWhatsAppChat({ message: msg });
+      return;
+    }
+    if (dest.type === "catalog_product") {
+      if (dest.reason === "not_found" || !dest.product) {
+        showToast("The linked product for this showcase is unavailable.");
+        return;
+      }
+      if (dest.reason === "out_of_stock") {
+        showToast(`"${dest.product.name}" is currently out of stock.`);
+        return;
+      }
+      handleOrderNowDirect(dest.product, 1);
+      return;
+    }
+    showToast("No order link or linked product is configured for this showcase yet.");
+  };
+
+  const handleMoreModelsFromShowcase = (page: WebCarouselPage) => {
+    const brand = resolveShowcaseBrandName(page, products);
+    if (!brand) {
+      showToast("No company/brand is configured for this showcase yet.");
+      return;
+    }
+
+    const excludeProductId = (page.linkedProductId || "").trim();
+    const matchingAvailable = products.filter(
+      (p) =>
+        p.isActive !== false &&
+        (p.stock || 0) > 0 &&
+        (!excludeProductId || p.id !== excludeProductId) &&
+        doesProductMatchShowcaseBrand(p, brand)
+    );
+    const onlyMobiles =
+      matchingAvailable.length > 0 &&
+      matchingAvailable.every((p) => (p.category || "").trim().toLowerCase() === "mobiles");
+
+    setReturnShowcasePage(page);
+    setShowcaseCompanyFilter({ brand, excludeProductId });
+    setActiveWebCarouselPage(null);
+    setSelectedProduct(null);
+    setSelectedOffer(null);
+    setCheckoutState(null);
+    setActiveShopTab("home");
+    setSearchQuery("");
+    setMobileConditionFilter("All");
+    setMobilePtaFilter("All");
+    setMobileStorageFilter("All");
+    if (onlyMobiles) {
+      setSelectedCategory("Mobiles");
+      setMobileBrandFilter(brand);
+    } else {
+      setSelectedCategory("All");
+      setMobileBrandFilter("All");
+    }
+
+    setTimeout(() => {
+      productsSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 60);
   };
 
   const handleSelectProduct = (product: CatalogProduct) => {
@@ -673,6 +825,7 @@ export default function CatalogView({
   };
 
   const handleQuickCategorySelect = (targetName: string) => {
+    setShowcaseCompanyFilter(null);
     if (targetName === "All") {
       setSelectedCategory("All");
     } else {
@@ -844,6 +997,9 @@ export default function CatalogView({
           <WebCarouselPageView
             page={activeWebCarouselPage}
             onBack={handleBackFromWebCarouselPage}
+            onBuyNow={handleBuyNowFromShowcase}
+            onMoreModels={handleMoreModelsFromShowcase}
+            onOpenAuth={() => openAuthModal("login")}
             onNavigateToCatalog={() => {
               setActiveWebCarouselPage(null);
               setActiveShopTab("home");
@@ -870,12 +1026,18 @@ export default function CatalogView({
             }}
             onViewOrders={() => {
               setCheckoutState(null);
+              setActiveWebCarouselPage(null);
+              setReturnShowcasePage(null);
+              setShowcaseCompanyFilter(null);
               setSelectedProduct(null);
               setSelectedOffer(null);
               setActiveShopTab("profile");
             }}
             onContinueShopping={() => {
               setCheckoutState(null);
+              setActiveWebCarouselPage(null);
+              setReturnShowcasePage(null);
+              setShowcaseCompanyFilter(null);
               setSelectedProduct(null);
               setSelectedOffer(null);
               setActiveShopTab("home");
@@ -1510,6 +1672,39 @@ export default function CatalogView({
 
             {/* Sticky Category Filters Row + Sort Controls */}
             <div className="sticky top-[58px] z-[85] -mx-3 sm:-mx-5 px-3 sm:px-5 py-2.5 bg-[#F8FAFC]/95 backdrop-blur-md border-y border-slate-200/80 space-y-2">
+              {returnShowcasePage && (
+                <div
+                  data-showcase-return-bar="true"
+                  className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-blue-100"
+                >
+                  <button
+                    type="button"
+                    onClick={handleReturnToShowcasePage}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 border border-blue-200 text-[#1D4ED8] text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>Back to Showcase</span>
+                  </button>
+                  {showcaseCompanyFilter && (
+                    <div className="flex items-center gap-2 text-xs font-bold text-slate-700 min-w-0">
+                      <span className="truncate">
+                        Company: <strong className="text-[#1D4ED8]">{showcaseCompanyFilter.brand}</strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowcaseCompanyFilter(null);
+                          setSelectedCategory("All");
+                          setMobileBrandFilter("All");
+                        }}
+                        className="px-2 py-1 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 text-[11px] font-bold text-slate-600 shrink-0 cursor-pointer"
+                      >
+                        Show All Brands
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="flex items-center gap-2">
                 <div className="flex-1 flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
                   {categories.map((cat) => {
@@ -1519,6 +1714,7 @@ export default function CatalogView({
                         key={cat}
                         type="button"
                         onClick={() => {
+                          setShowcaseCompanyFilter(null);
                           setSelectedCategory(cat);
                           if (cat.toLowerCase() !== "mobiles") {
                             setMobileBrandFilter("All");
@@ -1623,24 +1819,31 @@ export default function CatalogView({
                 )}
                 isLoading={isLoading}
                 selectedBrand={mobileBrandFilter}
-                onSelectBrand={setMobileBrandFilter}
+                onSelectBrand={(brandKey) => {
+                  setShowcaseCompanyFilter(null);
+                  setMobileBrandFilter(brandKey);
+                }}
               />
             )}
 
             {/* Top Products Section Header */}
             <div
               ref={productsSectionRef}
-              className="flex items-center justify-between gap-2 pt-1 px-0.5"
+              className="scroll-mt-[136px] flex items-center justify-between gap-2 pt-1 px-0.5"
             >
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-extrabold text-slate-900">
-                  {selectedCategory === "All" ? "Top Products" : selectedCategory}
+                  {showcaseCompanyFilter
+                    ? `${showcaseCompanyFilter.brand} Models`
+                    : selectedCategory === "All"
+                    ? "Top Products"
+                    : selectedCategory}
                 </h2>
                 <span className="text-xs font-bold text-slate-500">
                   ({filteredProducts.length})
                 </span>
               </div>
-              {selectedCategory !== "All" && (
+              {(selectedCategory !== "All" || showcaseCompanyFilter) && (
                 <button
                   type="button"
                   onClick={() => handleQuickCategorySelect("All")}
@@ -1667,15 +1870,21 @@ export default function CatalogView({
                 </div>
                 <h3 className="text-sm font-extrabold text-slate-900">No Products Found</h3>
                 <p className="text-xs text-slate-500 max-w-xs mx-auto">
-                  {searchQuery || selectedCategory !== "All" || mobileBrandFilter !== "All"
+                  {showcaseCompanyFilter
+                    ? `No other available models found for ${showcaseCompanyFilter.brand}.`
+                    : searchQuery || selectedCategory !== "All" || mobileBrandFilter !== "All"
                     ? "No items matched your current search or filter."
                     : "The catalog has no published items yet."}
                 </p>
-                {(searchQuery || selectedCategory !== "All" || mobileBrandFilter !== "All") && (
+                {(searchQuery ||
+                  selectedCategory !== "All" ||
+                  mobileBrandFilter !== "All" ||
+                  Boolean(showcaseCompanyFilter)) && (
                   <button
                     type="button"
                     onClick={() => {
                       setSearchQuery("");
+                      setShowcaseCompanyFilter(null);
                       setSelectedCategory("All");
                       setMobileBrandFilter("All");
                       setMobileConditionFilter("All");
@@ -1987,6 +2196,8 @@ export default function CatalogView({
                   onClick={() => {
                     setCheckoutState(null);
                     setActiveWebCarouselPage(null);
+                    setReturnShowcasePage(null);
+                    setShowcaseCompanyFilter(null);
                     setSelectedProduct(null);
                     setSelectedOffer(null);
                     setReturnOfferAfterProduct(null);

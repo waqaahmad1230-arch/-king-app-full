@@ -9,19 +9,35 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { registerKingShopRoutes, type VerifiedUser } from '../server/kingShopBackend.ts';
 import WebCarouselPageView from '../src/components/WebCarouselPageView.tsx';
+import WebDesignGalleryModal, { WebDesignStyleThumbnail } from '../src/components/WebDesignGalleryModal.tsx';
 import {
   MAX_COMPANY_BRAND_BANNER_PHOTOS,
   MAX_FULL_IMAGE_SCREEN_ITEMS,
+  applyWebPageDesignStyle,
   clampMiniPlayerPosition,
   createDefaultWebCarouselSystemState,
   createSectionTemplate,
+  doesProductMatchShowcaseBrand,
   filterPublishedWebCarouselState,
+  getMoreModelsForShowcase,
   resolveActiveBrandBannerSlides,
+  resolveLinkedShowcaseProduct,
+  resolveShowcaseBrandName,
+  resolveShowcaseOrderDestination,
+  restorePreviousWebPageDesignStyle,
   sanitizeBrandCover,
   sanitizeWebCarouselPage,
   sanitizeWebCarouselSystemState,
+  sanitizeWebPageSocialLinks,
+  sanitizeWebSocialUrl,
 } from '../src/utils/webCarousel.ts';
+import {
+  WEB_PAGE_DESIGN_STYLES,
+  buildSampleShowcasePreviewPage,
+  getWebPageDesignTheme,
+} from '../src/utils/webDesignStyles.ts';
 import type { WebFullImageScreenSection, WebPageSectionType } from '../src/types/webCarousel.ts';
+import type { CatalogProduct } from '../src/types/catalog.ts';
 
 const SUPER_ADMIN_EMAIL = 'waqaahmad1230@gmail.com';
 
@@ -436,7 +452,7 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
     assert.doesNotMatch(pageViewSource, /window\.alert\(/);
   });
 
-  it('renders Featured Editions horizontal carousel with full-box cover images, one shared description above, and no repeated per-card captions', () => {
+  it('renders Collection Highlights / Featured Editions horizontal carousel with full automatic object-contain fitting inside preserved card boxes, one shared description above, and no repeated per-card captions', () => {
     const sampleState = createDefaultWebCarouselSystemState();
     const flagshipPage = sampleState.pages[0];
     // Add an item with a destination URL to verify link preservation
@@ -465,15 +481,16 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
     assert.equal(descriptions.length, 1);
     assert.match(descriptions[0], />Swipe through flagship finishes &amp; kits</);
 
-    // Every horizontal card fills its full box (object-cover object-center) with consistent aspect-[4/3]
+    // Every horizontal card preserves exact box size (w-[230px] sm:w-[260px] aspect-[4/3] rounded-2xl) and fits full image cleanly (object-contain object-center)
     assert.match(featuredSectionMarkup, /overflow-x-auto snap-x snap-mandatory/);
     const cards = featuredSectionMarkup.match(/data-horizontal-carousel-card="true"/g) || [];
     assert.equal(cards.length, carouselSection.items.length);
-    const cardBoxes = featuredSectionMarkup.match(/aspect-\[4\/3\][^"]*overflow-hidden/g) || [];
+    const cardBoxes =
+      featuredSectionMarkup.match(/w-\[230px\] sm:w-\[260px\] aspect-\[4\/3\] snap-start rounded-2xl border border-slate-200 bg-slate-100 overflow-hidden/g) || [];
     assert.equal(cardBoxes.length, carouselSection.items.length);
-    const fullBoxImgs =
-      featuredSectionMarkup.match(/class="block w-full h-full object-cover object-center[^"]*"/g) || [];
-    assert.equal(fullBoxImgs.length, carouselSection.items.length);
+    const containedImgs =
+      featuredSectionMarkup.match(/class="block w-full h-full object-contain object-center[^"]*"/g) || [];
+    assert.equal(containedImgs.length, carouselSection.items.length);
 
     // Preserves overlaid badge and link on item with ctaUrl while removing repeated card titles/subtitles below cards
     assert.match(featuredSectionMarkup, />Flagship</);
@@ -562,11 +579,14 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
       assert.doesNotMatch(tag, /shadow-md/);
     }
 
-    // Preserves auto-aspect direct image, video Mini-Player, and Photo Gallery controls
+    // Preserves auto-aspect direct image, video Mini-Player, and Photo Gallery thumbnail controls while removing Save Image & Save Link
     assert.match(markup, /class="w-full h-auto block"/);
     assert.match(markup, /Mini-Player/);
-    assert.match(markup, /Save Image/);
-    assert.match(markup, /Save Link/);
+    assert.match(markup, /Photo Gallery/);
+    assert.match(markup, /aria-label="Show /);
+    assert.doesNotMatch(markup, /Save Image/);
+    assert.doesNotMatch(markup, /Save Photo/);
+    assert.doesNotMatch(markup, /Save Link/);
   });
 
   it('manages up to 5 Company Brand Banner photos with enable/order/sanitization and fallback', () => {
@@ -771,5 +791,914 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
     assert.match(adminSectionSource, /uploadFileToCloudinary/);
     assert.match(adminSectionSource, /setPreviewPage/);
     assert.match(adminSectionSource, /saveAdminWebCarousels/);
+    assert.match(adminSectionSource, /Linked Product \(BUY NOW Button\)/);
+    assert.match(adminSectionSource, /Order Link \/ URL \(BUY NOW Button\)/);
+    assert.match(adminSectionSource, /Company \/ Brand \(MORE MODELS Button\)/);
+  });
+
+  it('renders BUY NOW and MORE MODELS action buttons in a fixed viewport bottom action bar on WebCarouselPageView and omits Save Image / Save Link buttons', () => {
+    const sampleState = createDefaultWebCarouselSystemState();
+    const page = structuredClone(sampleState.pages[0]);
+    page.linkedProductId = 'prod_samsung_s25';
+    page.brandName = 'Samsung';
+
+    const markup = renderToStaticMarkup(
+      React.createElement(WebCarouselPageView, { page, onBack: () => {} })
+    );
+
+    const heroIdx = markup.indexOf('aria-label="Brand Cover Hero Banner"');
+    const actionsIdx = markup.indexOf('data-showcase-top-actions="true"');
+    assert.ok(heroIdx >= 0 && actionsIdx > heroIdx);
+
+    const actionsMatch = markup.match(/data-showcase-top-actions="true"[\s\S]*?<\/div><\/div>/);
+    assert.ok(actionsMatch);
+    assert.match(actionsMatch[0], />BUY NOW</);
+    assert.match(actionsMatch[0], />MORE MODELS</);
+
+    // Ensure Save Image & Save Link are completely absent while gallery switcher & captions stay intact
+    assert.doesNotMatch(markup, /Save Image/);
+    assert.doesNotMatch(markup, /Save Photo/);
+    assert.doesNotMatch(markup, /Save Link/);
+    assert.match(markup, /Photo Gallery/);
+  });
+
+  it('resolves exact linkedProductId for BUY NOW checkout without falling back to unrelated catalog items', () => {
+    const sampleProducts: CatalogProduct[] = [
+      {
+        id: 'prod_first_unrelated',
+        name: 'Apple iPhone 15 Pro',
+        description: 'Flagship phone',
+        category: 'Mobiles',
+        brand: 'Apple',
+        model: 'iPhone 15 Pro',
+        originalPrice: 350000,
+        stock: 5,
+        imageUrls: ['https://res.cloudinary.com/demo/image/upload/v1/iphone.jpg'],
+        videoUrls: [],
+        isActive: true,
+        createdAt: '2026-06-01T00:00:00.000Z',
+        updatedAt: '2026-06-01T00:00:00.000Z',
+      },
+      {
+        id: 'prod_samsung_s24',
+        name: 'Samsung Galaxy S24 Ultra',
+        description: 'Titanium',
+        category: 'Mobiles',
+        brand: 'Samsung',
+        model: 'Galaxy S24 Ultra',
+        originalPrice: 320000,
+        stock: 3,
+        imageUrls: ['https://res.cloudinary.com/demo/image/upload/v1/s24.jpg'],
+        videoUrls: [],
+        isActive: true,
+        createdAt: '2026-06-02T00:00:00.000Z',
+        updatedAt: '2026-06-02T00:00:00.000Z',
+      },
+      {
+        id: 'prod_out_of_stock',
+        name: 'Samsung Galaxy Z Fold 5',
+        description: 'Foldable',
+        category: 'Mobiles',
+        brand: 'Samsung',
+        model: 'Galaxy Z Fold 5',
+        originalPrice: 410000,
+        stock: 0,
+        imageUrls: [],
+        videoUrls: [],
+        isActive: true,
+        createdAt: '2026-06-03T00:00:00.000Z',
+        updatedAt: '2026-06-03T00:00:00.000Z',
+      },
+    ];
+
+    const exact = resolveLinkedShowcaseProduct({ linkedProductId: 'prod_samsung_s24' }, sampleProducts);
+    assert.equal(exact.product?.id, 'prod_samsung_s24');
+    assert.equal(exact.reason, undefined);
+
+    // Must never fall back to products[0] when unlinked, missing, or out of stock
+    const notLinked = resolveLinkedShowcaseProduct({ linkedProductId: '' }, sampleProducts);
+    assert.equal(notLinked.product, null);
+    assert.equal(notLinked.reason, 'not_linked');
+
+    const missing = resolveLinkedShowcaseProduct({ linkedProductId: 'prod_missing_id' }, sampleProducts);
+    assert.equal(missing.product, null);
+    assert.equal(missing.reason, 'not_found');
+
+    const outOfStock = resolveLinkedShowcaseProduct({ linkedProductId: 'prod_out_of_stock' }, sampleProducts);
+    assert.equal(outOfStock.product?.id, 'prod_out_of_stock');
+    assert.equal(outOfStock.reason, 'out_of_stock');
+  });
+
+  it('resolves configured BUY NOW order links with query parameters preserved, linked product fallback, and clear unconfigured reporting', () => {
+    const sampleProducts: CatalogProduct[] = [
+      {
+        id: 'prod_galaxy_ultra',
+        name: 'Samsung Galaxy Ultra',
+        description: 'Flagship device',
+        category: 'Mobiles',
+        brand: 'Samsung',
+        originalPrice: 320000,
+        stock: 5,
+        imageUrls: [],
+        videoUrls: [],
+        isActive: true,
+        createdAt: '2026-06-01T00:00:00.000Z',
+        updatedAt: '2026-06-01T00:00:00.000Z',
+      },
+    ];
+
+    // 1. Direct external order link with query parameters preserved
+    const directUrl = 'https://kingshop.pk/order/checkout?sku=s24-ultra&color=titanium-black&ref=brand_showcase_hero';
+    const destDirect = resolveShowcaseOrderDestination(
+      { orderLink: directUrl, linkedProductId: 'prod_galaxy_ultra' },
+      sampleProducts
+    );
+    assert.equal(destDirect.type, 'external_url');
+    assert.equal(destDirect.url, directUrl);
+
+    // 2. Direct internal route with query parameters preserved
+    const internalRoute = '/checkout?productId=prod_galaxy_ultra&coupon=SUMMER2026&source=web_gallery';
+    const destInternal = resolveShowcaseOrderDestination(
+      { orderLink: internalRoute },
+      sampleProducts
+    );
+    assert.equal(destInternal.type, 'internal_route');
+    assert.equal(destInternal.url, internalRoute);
+
+    // 3. WhatsApp order destination preserved
+    const waLink = 'whatsapp://send?phone=923258448284&text=Order%20Samsung';
+    const destWa = resolveShowcaseOrderDestination({ orderLink: waLink });
+    assert.equal(destWa.type, 'whatsapp');
+    assert.equal(destWa.url, waLink);
+
+    // 4. Linked product fallback when orderLink is not specified
+    const destLinked = resolveShowcaseOrderDestination(
+      { orderLink: '', linkedProductId: 'prod_galaxy_ultra' },
+      sampleProducts
+    );
+    assert.equal(destLinked.type, 'catalog_product');
+    assert.equal(destLinked.productId, 'prod_galaxy_ultra');
+    assert.equal(destLinked.product?.name, 'Samsung Galaxy Ultra');
+
+    // 5. Unconfigured showcase reports 'not_configured' and never invents dummy URLs or redirects
+    const destEmpty = resolveShowcaseOrderDestination(
+      { orderLink: '', linkedProductId: '' },
+      sampleProducts
+    );
+    assert.equal(destEmpty.type, 'none');
+    assert.equal(destEmpty.reason, 'not_configured');
+    assert.equal(destEmpty.url, undefined);
+
+    // 6. Renders data-order-destination on the BUY NOW button cleanly
+    const sampleState = createDefaultWebCarouselSystemState();
+    const testPage = structuredClone(sampleState.pages[0]);
+    testPage.orderLink = directUrl;
+    const markupWithLink = renderToStaticMarkup(
+      React.createElement(WebCarouselPageView, { page: testPage, onBack: () => {} })
+    );
+    assert.match(markupWithLink, new RegExp(`data-order-destination="${directUrl.replace(/[?&]/g, '.*?')}"`));
+    assert.match(markupWithLink, />BUY NOW</);
+    assert.match(markupWithLink, />MORE MODELS</);
+  });
+
+  it('filters MORE MODELS strictly to available models from the same company/brand and excludes unrelated brands', () => {
+    const sampleProducts: CatalogProduct[] = [
+      {
+        id: 'sam_s24',
+        name: 'Samsung Galaxy S24 Ultra',
+        description: 'Linked hero model',
+        category: 'Mobiles',
+        brand: 'Samsung',
+        model: 'S24 Ultra',
+        originalPrice: 320000,
+        stock: 4,
+        imageUrls: [],
+        videoUrls: [],
+        isActive: true,
+        createdAt: '2026-06-01T00:00:00.000Z',
+        updatedAt: '2026-06-01T00:00:00.000Z',
+      },
+      {
+        id: 'sam_a55',
+        name: 'Samsung Galaxy A55 5G',
+        description: 'Available Samsung model',
+        category: 'Mobiles',
+        brand: 'Samsung',
+        model: 'A55',
+        originalPrice: 125000,
+        stock: 7,
+        imageUrls: [],
+        videoUrls: [],
+        isActive: true,
+        createdAt: '2026-06-02T00:00:00.000Z',
+        updatedAt: '2026-06-02T00:00:00.000Z',
+      },
+      {
+        id: 'sam_s23_oos',
+        name: 'Samsung Galaxy S23',
+        description: 'Out of stock model',
+        category: 'Mobiles',
+        brand: 'Samsung',
+        model: 'S23',
+        originalPrice: 210000,
+        stock: 0,
+        imageUrls: [],
+        videoUrls: [],
+        isActive: true,
+        createdAt: '2026-06-03T00:00:00.000Z',
+        updatedAt: '2026-06-03T00:00:00.000Z',
+      },
+      {
+        id: 'app_15',
+        name: 'Apple iPhone 15',
+        description: 'Unrelated Apple model',
+        category: 'Mobiles',
+        brand: 'Apple',
+        model: 'iPhone 15',
+        originalPrice: 295000,
+        stock: 6,
+        imageUrls: [],
+        videoUrls: [],
+        isActive: true,
+        createdAt: '2026-06-04T00:00:00.000Z',
+        updatedAt: '2026-06-04T00:00:00.000Z',
+      },
+      {
+        id: 'vivo_v30',
+        name: 'Vivo V30 Pro',
+        description: 'Unrelated Vivo model',
+        category: 'Mobiles',
+        brand: 'Vivo',
+        model: 'V30 Pro',
+        originalPrice: 145000,
+        stock: 3,
+        imageUrls: [],
+        videoUrls: [],
+        isActive: true,
+        createdAt: '2026-06-05T00:00:00.000Z',
+        updatedAt: '2026-06-05T00:00:00.000Z',
+      },
+    ];
+
+    const page = sanitizeWebCarouselPage({
+      id: 'page_samsung_showcase',
+      title: 'Galaxy S24 Showcase',
+      linkedProductId: 'sam_s24',
+      brandName: '',
+      brandCover: { companyName: 'SAMSUNG OFFICIAL', heading: 'S24 Series' },
+    })!;
+
+    assert.equal(resolveShowcaseBrandName(page, sampleProducts), 'Samsung');
+    const result = getMoreModelsForShowcase(page, sampleProducts);
+    assert.equal(result.brand, 'Samsung');
+    assert.deepEqual(
+      result.items.map((p) => p.id),
+      ['sam_a55']
+    );
+    assert.equal(doesProductMatchShowcaseBrand(sampleProducts[3], 'Samsung'), false);
+    assert.equal(doesProductMatchShowcaseBrand(sampleProducts[4], 'Samsung'), false);
+
+    // Check CatalogView wires BUY NOW, MORE MODELS, and Back to Showcase cleanly
+    const catalogSource = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/CatalogView.tsx'),
+      'utf8'
+    );
+    assert.match(catalogSource, /handleBuyNowFromShowcase/);
+    assert.match(catalogSource, /handleMoreModelsFromShowcase/);
+    assert.match(catalogSource, /Back to Showcase/);
+    assert.match(catalogSource, /resolveLinkedShowcaseProduct/);
+    assert.match(catalogSource, /doesProductMatchShowcaseBrand/);
+  });
+
+  it('renders WEB DESIGN GALLERY with all 10 selectable website design style visual previews inside the existing page editor', () => {
+    assert.equal(WEB_PAGE_DESIGN_STYLES.length, 10);
+    const expectedStyleNames = [
+      'Modern Minimal',
+      'Premium Luxury',
+      'Editorial Magazine',
+      'Modern Technology',
+      'Bold Creative',
+      'Clean Business',
+      'Fashion Showcase',
+      'Product Showcase',
+      'Modern Magazine',
+      'Elegant Brand Website',
+    ];
+    for (const expectedName of expectedStyleNames) {
+      assert.ok(
+        WEB_PAGE_DESIGN_STYLES.some((s) => s.name === expectedName),
+        `Expected design style "${expectedName}" to exist`
+      );
+    }
+
+    const baseState = createDefaultWebCarouselSystemState();
+    const galleryMarkup = renderToStaticMarkup(
+      React.createElement(WebDesignGalleryModal, {
+        isOpen: true,
+        page: baseState.pages[0],
+        onClose: () => {},
+        onApplyDesign: () => {},
+        onRestorePreviousDesign: () => {},
+      })
+    );
+
+    assert.match(galleryMarkup, /WEB DESIGN GALLERY/);
+    for (const style of WEB_PAGE_DESIGN_STYLES) {
+      assert.match(galleryMarkup, new RegExp(`data-design-style-card="${style.id}"`));
+      assert.match(galleryMarkup, new RegExp(`data-design-thumbnail="${style.id}"`));
+    }
+
+    // Confirm folder is integrated directly in WebCarouselAdminSection (not a separate admin menu)
+    const adminSectionSource = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/WebCarouselAdminSection.tsx'),
+      'utf8'
+    );
+    const secretAdminSource = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/SecretAdminPanel.tsx'),
+      'utf8'
+    );
+    assert.match(adminSectionSource, /WEB DESIGN GALLERY/);
+    assert.match(adminSectionSource, /WebDesignGalleryModal/);
+    assert.match(adminSectionSource, /handleApplyDesignStyle/);
+    assert.match(adminSectionSource, /handleRestorePreviousDesignStyle/);
+    assert.doesNotMatch(secretAdminSource, /WEB DESIGN GALLERY/);
+  });
+
+  it('applies, switches, and restores design styles non-destructively while keeping all existing page content, media, links, and other pages untouched', () => {
+    const initialState = createDefaultWebCarouselSystemState();
+    assert.ok(initialState.pages.length >= 2);
+
+    const targetPageBefore = structuredClone(initialState.pages[0]);
+    targetPageBefore.linkedProductId = 'prod_exact_123';
+    targetPageBefore.brandName = 'Samsung';
+    targetPageBefore.brandCover.bannerPhotos = [
+      { id: 'bp1', imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/bp1.jpg', order: 1, enabled: true },
+      { id: 'bp2', imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/bp2.jpg', order: 2, enabled: true },
+    ];
+    targetPageBefore.sections.push({
+      ...(createSectionTemplate('full_image_screen', targetPageBefore.sections.length + 1) as WebFullImageScreenSection),
+      id: 'fs_preserve_1',
+      imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/fs_preserve.jpg',
+      isVisible: true,
+      isPublished: true,
+    });
+    initialState.pages[0] = targetPageBefore;
+    const otherPageSnapshot = JSON.stringify(initialState.pages[1]);
+
+    // Step 1: Apply Premium Luxury to page 0
+    const afterLuxury = applyWebPageDesignStyle(initialState, targetPageBefore.id, 'premium_luxury');
+    const luxuryPage = afterLuxury.pages[0];
+    assert.equal(luxuryPage.designStyle, 'premium_luxury');
+    assert.equal(luxuryPage.previousDesignStyle, 'default');
+    // Other pages remain 100% untouched
+    assert.equal(JSON.stringify(afterLuxury.pages[1]), otherPageSnapshot);
+
+    // Every piece of page 0 content, media, links & settings stays identical
+    assert.equal(luxuryPage.title, targetPageBefore.title);
+    assert.equal(luxuryPage.linkedProductId, 'prod_exact_123');
+    assert.equal(luxuryPage.brandName, 'Samsung');
+    assert.equal(luxuryPage.isPublished, targetPageBefore.isPublished);
+    assert.deepEqual(luxuryPage.brandCover, targetPageBefore.brandCover);
+    assert.deepEqual(luxuryPage.sections, targetPageBefore.sections);
+    assert.deepEqual(luxuryPage.miniPlayer, targetPageBefore.miniPlayer);
+    assert.deepEqual(luxuryPage.miniGallery, targetPageBefore.miniGallery);
+    assert.equal(luxuryPage.pageBackgroundColor, targetPageBefore.pageBackgroundColor);
+
+    // Step 2: Switch to Modern Technology without losing any content
+    const afterTech = applyWebPageDesignStyle(afterLuxury, targetPageBefore.id, 'modern_technology');
+    assert.equal(afterTech.pages[0].designStyle, 'modern_technology');
+    assert.equal(afterTech.pages[0].previousDesignStyle, 'premium_luxury');
+    assert.deepEqual(afterTech.pages[0].sections, targetPageBefore.sections);
+
+    // Step 3: Restore previous design (back to Premium Luxury)
+    const afterRestore = restorePreviousWebPageDesignStyle(afterTech, targetPageBefore.id);
+    assert.equal(afterRestore.pages[0].designStyle, 'premium_luxury');
+    assert.equal(afterRestore.pages[0].previousDesignStyle, 'modern_technology');
+    assert.deepEqual(afterRestore.pages[0].brandCover, targetPageBefore.brandCover);
+    assert.deepEqual(afterRestore.pages[0].sections, targetPageBefore.sections);
+  });
+
+  it('persists selected designStyle per page across server save/reload and renders themed WebCarouselPageView cleanly', async () => {
+    const nextState = createDefaultWebCarouselSystemState();
+    const styledState = applyWebPageDesignStyle(nextState, nextState.pages[0].id, 'editorial_magazine');
+    assert.equal(styledState.pages[1].designStyle, undefined);
+
+    const putRes = await fetch(`${baseUrl}/api/shop/admin/web-carousels`, {
+      method: 'PUT',
+      headers: {
+        Authorization: 'Bearer super-admin-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(styledState),
+    });
+    assert.equal(putRes.status, 200);
+
+    // Simulate reload: fetch admin & public state back
+    const adminReload = await fetch(`${baseUrl}/api/shop/admin/web-carousels`, {
+      headers: { Authorization: 'Bearer super-admin-token' },
+    }).then((r) => r.json());
+    const reloadedPage0 = adminReload.data.pages[0];
+    const reloadedPage1 = adminReload.data.pages[1];
+
+    assert.equal(reloadedPage0.designStyle, 'editorial_magazine');
+    assert.equal(reloadedPage0.previousDesignStyle, 'default');
+    assert.equal(reloadedPage1.designStyle, 'default');
+
+    const publicReload = await fetch(`${baseUrl}/api/shop/web-carousels`).then((r) => r.json());
+    const publicPage0 = publicReload.data.pages[0];
+    assert.equal(publicPage0.designStyle, 'editorial_magazine');
+
+    // Render live page with editorial_magazine style & preview override
+    const editorialTheme = getWebPageDesignTheme('editorial_magazine');
+    const editorialMarkup = renderToStaticMarkup(
+      React.createElement(WebCarouselPageView, {
+        page: publicPage0,
+        onBack: () => {},
+      })
+    );
+    assert.match(editorialMarkup, /data-design-style="editorial_magazine"/);
+    assert.match(editorialMarkup, new RegExp(editorialTheme.canvasBg.replace('#', '#'), 'i'));
+    assert.match(editorialMarkup, /Precision Sound &amp; Everyday Tech/);
+    assert.match(editorialMarkup, />BUY NOW</);
+    assert.match(editorialMarkup, />MORE MODELS</);
+
+    // Live non-destructive preview override renders dark Modern Technology without changing page object
+    const techPreviewMarkup = renderToStaticMarkup(
+      React.createElement(WebCarouselPageView, {
+        page: publicPage0,
+        designStyleOverride: 'modern_technology',
+        onBack: () => {},
+      })
+    );
+    assert.match(techPreviewMarkup, /data-design-style="modern_technology"/);
+    assert.match(techPreviewMarkup, /#090D16/i);
+    assert.match(techPreviewMarkup, /Precision Sound &amp; Everyday Tech/);
+  });
+
+  it('renders 10 structurally distinct thumbnail layouts with real sample assets in WEB DESIGN GALLERY', () => {
+    const thumbStructuralSignatures = new Set<string>();
+
+    for (const style of WEB_PAGE_DESIGN_STYLES) {
+      const thumbHtml = renderToStaticMarkup(
+        React.createElement(WebDesignStyleThumbnail, { theme: style })
+      );
+      assert.match(
+        thumbHtml,
+        new RegExp(`data-design-thumbnail="${style.id}"`),
+        `Expected thumbnail marker for ${style.id}`
+      );
+      assert.match(
+        thumbHtml,
+        new RegExp(`data-thumb-layout="${style.layoutArchetype}"`),
+        `Expected unique layout archetype marker for ${style.id}`
+      );
+      assert.match(thumbHtml, /\/assets\/web-gallery\/(minimal|luxury|tech|fashion)\.jpg/);
+
+      // Strip color/font styles so signature proves structural DOM/grid/layout differences
+      const structuralFingerprint = thumbHtml
+        .replace(/style="[^"]*"/g, '')
+        .replace(/data-design-thumbnail="[^"]*"/g, '')
+        .replace(/data-thumb-layout="[^"]*"/g, '')
+        .replace(/src="[^"]*"/g, '')
+        .replace(/alt="[^"]*"/g, '');
+      assert.equal(
+        thumbStructuralSignatures.has(structuralFingerprint),
+        false,
+        `Thumbnail ${style.id} must not share an identical HTML layout skeleton with another style`
+      );
+      thumbStructuralSignatures.add(structuralFingerprint);
+    }
+
+    assert.equal(thumbStructuralSignatures.size, 10);
+  });
+
+  it('renders all 10 live website layout templates with the same sample page content and proves structurally different layouts while preserving all media, sections, and non-sticky actions', () => {
+    const baseState = createDefaultWebCarouselSystemState();
+    const richSamplePage = structuredClone(baseState.pages[0]);
+    richSamplePage.linkedProductId = 'prod_flagship_aura';
+    richSamplePage.brandName = 'Aura';
+    richSamplePage.brandCover.bannerPhotos = [
+      { id: 'bp_1', imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/bp_1.jpg', order: 1, enabled: true },
+      { id: 'bp_2', imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/bp_2.jpg', order: 2, enabled: true },
+    ];
+    richSamplePage.sections.push(
+      {
+        ...(createSectionTemplate('image', richSamplePage.sections.length + 1) as any),
+        id: 'sec_sample_extra_img',
+        imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/extra_img.jpg',
+        caption: 'Precision acoustic detail study',
+        isVisible: true,
+        isPublished: true,
+      },
+      {
+        ...(createSectionTemplate('custom_content', richSamplePage.sections.length + 2) as any),
+        id: 'sec_sample_custom_block',
+        eyebrow: 'ATELIER BLOCK',
+        heading: 'Custom Brand Block Showcase',
+        body: 'Bespoke materials and verified Pakistan delivery.',
+        ctaText: 'View Specifications',
+        ctaUrl: 'https://example.com/specs',
+        isVisible: true,
+        isPublished: true,
+      },
+      {
+        ...(createSectionTemplate('full_image_screen', richSamplePage.sections.length + 3) as WebFullImageScreenSection),
+        id: 'sec_sample_full_screen',
+        imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/full_screen_visual.jpg',
+        alt: 'Full-screen anchor photo',
+        objectFit: 'cover',
+        objectPosition: 'center',
+        isVisible: true,
+        isPublished: true,
+      }
+    );
+
+    const renderedLayoutFingerprints = new Map<string, string>();
+
+    for (const style of WEB_PAGE_DESIGN_STYLES) {
+      const markup = renderToStaticMarkup(
+        React.createElement(WebCarouselPageView, {
+          page: richSamplePage,
+          designStyleOverride: style.id,
+          onBack: () => {},
+        })
+      );
+
+      // Unique layout template root marker
+      assert.match(markup, new RegExp(`data-layout-template="${style.id}"`));
+
+      // Preserves all content, sections, Company Brand Banner slides, Full Image Screen, Collection Highlights, Custom Brand Block, and Gallery
+      assert.match(markup, /Precision Sound &amp; Everyday Tech/);
+      assert.match(markup, /Engineered for Clarity Across Every Setting/);
+      assert.match(markup, /Adaptive Noise Control Meets Effortless Comfort/);
+      assert.match(markup, /Custom Brand Block Showcase/);
+      assert.match(markup, /href="https:\/\/example\.com\/specs"/);
+      assert.match(markup, /data-brand-banner-slide="true"/);
+      assert.match(markup, /data-full-image-screen="true"/);
+      assert.match(markup, /w-\[230px\] sm:w-\[260px\] aspect-\[4\/3\]/);
+      assert.match(markup, /object-contain object-center/);
+      assert.match(markup, /Studio Lookbook Gallery/);
+
+      // Preserves BUY NOW and MORE MODELS in a fixed-position viewport bottom action bar
+      assert.match(markup, /data-viewport-bottom-action-bar="true"/);
+      assert.match(markup, /\bfixed\b/);
+      assert.match(markup, />BUY NOW</);
+      assert.match(markup, />MORE MODELS</);
+
+      // Strip layout identifier attributes & style to prove genuine structural DOM differences
+      const strippedLayout = markup
+        .replace(/style="[^"]*"/g, '')
+        .replace(/data-design-style="[^"]*"/g, '')
+        .replace(/data-layout-template="[^"]*"/g, '')
+        .replace(/data-layout-header="[^"]*"/g, '')
+        .replace(/data-layout-footer="[^"]*"/g, '')
+        .replace(/data-gallery-layout="[^"]*"/g, '')
+        .replace(/aria-label="[^"]*"/g, '');
+      assert.match(markup, new RegExp(`<nav[^>]*data-layout-header="${style.id}"`));
+      assert.match(markup, new RegExp(`<footer[^>]*data-layout-footer="${style.id}"`));
+      assert.doesNotMatch(markup, /Back to KING SHOP/);
+      assert.doesNotMatch(markup, />Shop</);
+
+      for (const [prevStyle, prevLayout] of renderedLayoutFingerprints.entries()) {
+        assert.notEqual(
+          strippedLayout,
+          prevLayout,
+          `Layout ${style.id} rendered identical structure to ${prevStyle}`
+        );
+      }
+      renderedLayoutFingerprints.set(style.id, strippedLayout);
+    }
+
+    assert.equal(renderedLayoutFingerprints.size, 10);
+  });
+
+  it('builds identical full-length sample website content across all 10 templates and renders complete header-to-footer sections without missing media or text', () => {
+    const sparseSeedPage = sanitizeWebCarouselPage({
+      id: 'page_gallery_demo',
+      title: 'Aurelia Flagship',
+      linkedProductId: 'prod_aurelia_1',
+      brandName: 'Aurelia',
+      brandCover: { companyName: 'AURELIA STUDIO', heading: 'Demo Heading' },
+      sections: [],
+    })!;
+
+    const demoFingerprints = new Map<string, string>();
+
+    for (const style of WEB_PAGE_DESIGN_STYLES) {
+      const samplePage = buildSampleShowcasePreviewPage(sparseSeedPage, style);
+      // Sample content must stay identical across all 10 templates so users compare layout & composition fairly
+      assert.equal(samplePage.brandCover.companyName, 'AURELIA STUDIO');
+      assert.equal(samplePage.brandCover.heading, 'Precision Craft & Everyday Flagship Design');
+      assert.equal(samplePage.sections.length, 9);
+
+      const sampleMarkup = renderToStaticMarkup(
+        React.createElement(WebCarouselPageView, {
+          page: samplePage,
+          designStyleOverride: style.id,
+          onBack: () => {},
+        })
+      );
+
+      // Top navigation -> Hero -> Photo/Video splits -> Custom Block -> Highlights -> Full Image Screen -> Promo Banner -> Photo Gallery -> Bottom Footer
+      assert.match(sampleMarkup, new RegExp(`<nav[^>]*data-layout-header="${style.id}"`));
+      assert.match(sampleMarkup, /Precision Craft &amp; Everyday Flagship Design/);
+      assert.match(sampleMarkup, /Built Around Tactile Form and Clear Hierarchy/);
+      assert.match(sampleMarkup, /Signature Surface Finish &amp; Acoustic Balance/);
+      assert.match(sampleMarkup, /In Motion: Studio Assembly &amp; Acoustic Test/);
+      assert.match(sampleMarkup, /Inspect acoustic chamber tuning, hinge endurance cycles, and tactile finishing across the complete flagship showcase reel\./);
+      assert.match(sampleMarkup, /Flagship Campaign Film/);
+      assert.match(sampleMarkup, /Certified Quality &amp; Official Warranty/);
+      assert.match(sampleMarkup, /Collection Highlights/);
+      assert.match(sampleMarkup, /w-\[230px\] sm:w-\[260px\] aspect-\[4\/3\]/);
+      assert.match(sampleMarkup, /object-contain object-center/);
+      assert.match(sampleMarkup, /data-full-image-screen="true"/);
+      assert.match(sampleMarkup, /Verified Nationwide Delivery &amp; Direct Checkout/);
+      assert.match(sampleMarkup, /Studio Lookbook Gallery/);
+      assert.match(sampleMarkup, new RegExp(`<footer[^>]*data-layout-footer="${style.id}"`));
+
+      const stripped = sampleMarkup
+        .replace(/style="[^"]*"/g, '')
+        .replace(/data-design-style="[^"]*"/g, '')
+        .replace(/data-layout-template="[^"]*"/g, '')
+        .replace(/data-layout-header="[^"]*"/g, '')
+        .replace(/data-layout-footer="[^"]*"/g, '')
+        .replace(/data-gallery-layout="[^"]*"/g, '')
+        .replace(/aria-label="[^"]*"/g, '');
+      for (const [prevId, prevMarkup] of demoFingerprints.entries()) {
+        assert.notEqual(
+          stripped,
+          prevMarkup,
+          `Full demo website for ${style.id} collided structurally with ${prevId}`
+        );
+      }
+      demoFingerprints.set(style.id, stripped);
+    }
+
+    assert.equal(demoFingerprints.size, 10);
+  });
+
+  it('applies, saves, reloads, switches, and restores every one of the 10 styles per page without mutating content or other pages', async () => {
+    let workingState = sanitizeWebCarouselSystemState(createDefaultWebCarouselSystemState());
+    const targetPageId = workingState.pages[0].id;
+    const baselineOtherPageJson = JSON.stringify(sanitizeWebCarouselPage(workingState.pages[1], 1));
+    const baselineContentSnapshot = {
+      title: workingState.pages[0].title,
+      brandCover: structuredClone(workingState.pages[0].brandCover),
+      sections: structuredClone(workingState.pages[0].sections),
+      miniPlayer: structuredClone(workingState.pages[0].miniPlayer),
+      miniGallery: structuredClone(workingState.pages[0].miniGallery),
+    };
+
+    for (const style of WEB_PAGE_DESIGN_STYLES) {
+      const expectedPrev = workingState.pages[0].designStyle || 'default';
+      workingState = applyWebPageDesignStyle(workingState, targetPageId, style.id);
+
+      const putRes = await fetch(`${baseUrl}/api/shop/admin/web-carousels`, {
+        method: 'PUT',
+        headers: {
+          Authorization: 'Bearer super-admin-token',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(workingState),
+      });
+      assert.equal(putRes.status, 200);
+
+      const reloadAdmin = await fetch(`${baseUrl}/api/shop/admin/web-carousels`, {
+        headers: { Authorization: 'Bearer super-admin-token' },
+      }).then((r) => r.json());
+
+      const reloadedTarget = reloadAdmin.data.pages[0];
+      assert.equal(reloadedTarget.designStyle, style.id);
+      assert.equal(reloadedTarget.previousDesignStyle, expectedPrev);
+      assert.equal(reloadedTarget.title, baselineContentSnapshot.title);
+      assert.deepEqual(reloadedTarget.sections, baselineContentSnapshot.sections);
+      assert.deepEqual(reloadedTarget.miniPlayer, baselineContentSnapshot.miniPlayer);
+      assert.deepEqual(reloadedTarget.miniGallery, baselineContentSnapshot.miniGallery);
+      assert.equal(reloadAdmin.data.pages[1].designStyle, 'default');
+      assert.equal(JSON.stringify(reloadAdmin.data.pages[1]), baselineOtherPageJson);
+    }
+
+    // Restore previous design from the 10th style (elegant_brand -> modern_magazine)
+    workingState = restorePreviousWebPageDesignStyle(workingState, targetPageId);
+    assert.equal(workingState.pages[0].designStyle, 'modern_magazine');
+    assert.equal(workingState.pages[0].previousDesignStyle, 'elegant_brand');
+  });
+
+  it('sanitizes social media footer links, preserves them across style changes, and persists via Super Admin API', async () => {
+    assert.equal(sanitizeWebSocialUrl('javascript:alert(1)'), '');
+    assert.equal(sanitizeWebSocialUrl('data:text/html,foo'), '');
+    assert.equal(sanitizeWebSocialUrl('/catalog'), '');
+    assert.equal(sanitizeWebSocialUrl('#top'), '');
+    assert.equal(sanitizeWebSocialUrl('facebook.com/kingshop'), 'https://facebook.com/kingshop');
+    assert.equal(sanitizeWebSocialUrl('https://instagram.com/kingshop'), 'https://instagram.com/kingshop');
+
+    const cleaned = sanitizeWebPageSocialLinks({
+      facebook: 'facebook.com/kingshop.official',
+      instagram: '  ',
+      youtube: 'https://youtube.com/@kingshop',
+      tiktok: 'javascript:alert(1)',
+    });
+    assert.deepEqual(cleaned, {
+      facebook: 'https://facebook.com/kingshop.official',
+      youtube: 'https://youtube.com/@kingshop',
+    });
+
+    const state = createDefaultWebCarouselSystemState();
+    state.pages[0].socialLinks = {
+      facebook: 'https://facebook.com/kingshop',
+      instagram: 'https://instagram.com/kingshop',
+      youtube: '',
+      tiktok: 'https://tiktok.com/@kingshop',
+    };
+
+    const putRes = await fetch(`${baseUrl}/api/shop/admin/web-carousels`, {
+      method: 'PUT',
+      headers: {
+        Authorization: 'Bearer super-admin-token',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(state),
+    });
+    assert.equal(putRes.status, 200);
+
+    const publicJson = await fetch(`${baseUrl}/api/shop/web-carousels`).then((r) => r.json());
+    assert.deepEqual(publicJson.data.pages[0].socialLinks, {
+      facebook: 'https://facebook.com/kingshop',
+      instagram: 'https://instagram.com/kingshop',
+      tiktok: 'https://tiktok.com/@kingshop',
+    });
+
+    const styled = applyWebPageDesignStyle(publicJson.data, publicJson.data.pages[0].id, 'product_showcase');
+    assert.deepEqual(styled.pages[0].socialLinks, publicJson.data.pages[0].socialLinks);
+
+    const adminSource = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/WebCarouselAdminSection.tsx'),
+      'utf8'
+    );
+    assert.match(adminSource, /Social Media Footer/);
+    assert.match(adminSource, /Facebook URL/);
+    assert.match(adminSource, /Instagram URL/);
+    assert.match(adminSource, /YouTube URL/);
+    assert.match(adminSource, /TikTok URL/);
+  });
+
+  it('renders only configured social media footer icons safely across Default and all 10 design styles', () => {
+    const baseState = createDefaultWebCarouselSystemState();
+    const emptyPage = structuredClone(baseState.pages[0]);
+    delete emptyPage.socialLinks;
+
+    // 1. Empty configuration -> zero social icons rendered anywhere (including default + all 10 styles)
+    for (const styleId of ['default', ...WEB_PAGE_DESIGN_STYLES.map((s) => s.id)] as const) {
+      const markup = renderToStaticMarkup(
+        React.createElement(WebCarouselPageView, {
+          page: emptyPage,
+          designStyleOverride: styleId,
+          onBack: () => {},
+        })
+      );
+      assert.doesNotMatch(markup, /data-social-footer-bar="true"/, `Empty socialLinks rendered bar in ${styleId}`);
+      assert.doesNotMatch(markup, /data-social-icon=/, `Empty socialLinks rendered icon in ${styleId}`);
+    }
+
+    // 2. Partial configuration (Facebook + TikTok only) -> renders strictly Facebook & TikTok with SVG + rel="noopener noreferrer"
+    const partialPage = structuredClone(emptyPage);
+    partialPage.socialLinks = {
+      facebook: 'https://facebook.com/kingshop',
+      tiktok: 'https://tiktok.com/@kingshop',
+    };
+
+    for (const styleId of ['default', ...WEB_PAGE_DESIGN_STYLES.map((s) => s.id)] as const) {
+      const markup = renderToStaticMarkup(
+        React.createElement(WebCarouselPageView, {
+          page: partialPage,
+          designStyleOverride: styleId,
+          onBack: () => {},
+        })
+      );
+      assert.match(markup, /data-social-footer-bar="true"/, `Expected social footer bar in ${styleId}`);
+      assert.match(markup, /data-social-icon="facebook"/, `Expected facebook icon in ${styleId}`);
+      assert.match(markup, /data-social-icon="tiktok"/, `Expected tiktok icon in ${styleId}`);
+      assert.doesNotMatch(markup, /data-social-icon="instagram"/, `Unconfigured instagram rendered in ${styleId}`);
+      assert.doesNotMatch(markup, /data-social-icon="youtube"/, `Unconfigured youtube rendered in ${styleId}`);
+      assert.match(markup, /href="https:\/\/facebook\.com\/kingshop"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
+      assert.match(markup, /href="https:\/\/tiktok\.com\/@kingshop"[^>]*target="_blank"[^>]*rel="noopener noreferrer"/);
+
+      const footerMatches = markup.match(/<footer[^>]*data-layout-footer[^>]*>[\s\S]*?<\/footer>/g) || [];
+      assert.equal(footerMatches.length, 1, `Expected single normal footer in ${styleId}`);
+      assert.doesNotMatch(footerMatches[0], /\b(sticky|fixed)\b/);
+    }
+  });
+
+  it('differentiates section-level framing (video stage, full-image-screen, promo banner, gallery) across all 10 website designs', () => {
+    const seedPage = sanitizeWebCarouselPage({
+      id: 'page_section_variants',
+      title: 'Section Variants Test',
+      linkedProductId: 'prod_1',
+      brandName: 'KingShop',
+      brandCover: { companyName: 'KING', heading: 'Showcase' },
+      sections: [],
+    })!;
+
+    const videoStages = new Set<string>();
+    const screenStyles = new Set<string>();
+    const promoLayouts = new Set<string>();
+    const galleryLayouts = new Set<string>();
+
+    for (const style of WEB_PAGE_DESIGN_STYLES) {
+      const demoPage = buildSampleShowcasePreviewPage(seedPage, style);
+      const html = renderToStaticMarkup(
+        React.createElement(WebCarouselPageView, {
+          page: demoPage,
+          designStyleOverride: style.id,
+          onBack: () => {},
+        })
+      );
+
+      const vMatch = html.match(/data-video-stage="([^"]+)"/);
+      const fsMatch = html.match(/data-screen-style="([^"]+)"/);
+      const pMatch = html.match(/data-promo-layout="([^"]+)"/);
+      const gMatch = html.match(/data-gallery-layout="([^"]+)"/);
+
+      assert.ok(vMatch, `Missing data-video-stage in ${style.id}`);
+      assert.ok(fsMatch, `Missing data-screen-style in ${style.id}`);
+      assert.ok(pMatch, `Missing data-promo-layout in ${style.id}`);
+      assert.ok(gMatch, `Missing data-gallery-layout in ${style.id}`);
+
+      videoStages.add(vMatch[1]);
+      screenStyles.add(fsMatch[1]);
+      promoLayouts.add(pMatch[1]);
+      galleryLayouts.add(gMatch[1]);
+
+      // Must prevent horizontal overflow & avoid legacy anti-slop left stripe borders
+      assert.match(html, /overflow-x-clip/);
+      assert.doesNotMatch(html, /border-l-4/);
+      assert.doesNotMatch(html, /border-l-2/);
+    }
+
+    assert.equal(videoStages.size, 10);
+    assert.equal(screenStyles.size, 10);
+    assert.equal(promoLayouts.size, 10);
+    assert.equal(galleryLayouts.size, 10);
+  });
+
+  it('renders single compact top corner menu and minimal white transparent BUY NOW / MORE MODELS buttons across all 10 website designs', () => {
+    const sampleState = createDefaultWebCarouselSystemState();
+    const seedPage = sampleState.pages[0];
+
+    const pageViewSource = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/WebCarouselPageView.tsx'),
+      'utf8'
+    );
+    const layoutsSource = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/WebCarouselLayouts.tsx'),
+      'utf8'
+    );
+
+    // Verify top corner menu structure & handlers in source
+    assert.match(pageViewSource, /data-showcase-corner-menu="true"/);
+    assert.match(pageViewSource, /aria-label="KING SHOP showcase menu"/);
+    assert.match(pageViewSource, /data-menu-item="login"/);
+    assert.match(pageViewSource, />LOGIN</);
+    assert.match(pageViewSource, /data-menu-item="share"/);
+    assert.match(pageViewSource, />SHARE KING SHOP</);
+    assert.match(pageViewSource, /navigator\.share/);
+    assert.match(pageViewSource, /navigator\.clipboard\.writeText/);
+    assert.match(pageViewSource, /onOpenAuth/);
+
+    // Verify minimal button styling in layouts source
+    assert.match(layoutsSource, /bg-transparent text-white/);
+    assert.match(layoutsSource, /border-0 shadow-none/);
+    assert.match(layoutsSource, /drop-shadow-\[0_1px_3px_rgba\(0,0,0,0\.85\)\]/);
+
+    // Verify rendered output across all 10 styles
+    for (const style of WEB_PAGE_DESIGN_STYLES) {
+      const demoPage = buildSampleShowcasePreviewPage(seedPage, style);
+      demoPage.linkedProductId = 'prod_samsung_s25';
+      const html = renderToStaticMarkup(
+        React.createElement(WebCarouselPageView, {
+          page: demoPage,
+          designStyleOverride: style.id,
+          onBack: () => {},
+        })
+      );
+
+      // Top corner menu button must be rendered
+      assert.match(html, /data-showcase-corner-menu="true"/);
+      assert.match(html, /aria-label="KING SHOP showcase menu"/);
+
+      // Fixed bottom action bar must be rendered once
+      const actionBarMatches = html.match(/data-viewport-bottom-action-bar="true"/g) || [];
+      assert.equal(actionBarMatches.length, 1, `Expected exactly 1 bottom bar in ${style.id}`);
+
+      // Action buttons must have clean transparent white styling with no heavy borders or colored backgrounds
+      const buyNowMatches = html.match(/>BUY NOW</g) || [];
+      const moreModelsMatches = html.match(/>MORE MODELS</g) || [];
+      assert.equal(buyNowMatches.length, 1, `Expected exactly 1 BUY NOW button in ${style.id}`);
+      assert.equal(moreModelsMatches.length, 1, `Expected exactly 1 MORE MODELS button in ${style.id}`);
+
+      assert.match(html, /bg-transparent text-white/);
+      assert.match(html, /border-0 shadow-none/);
+    }
   });
 });
+

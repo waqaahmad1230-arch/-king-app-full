@@ -807,7 +807,9 @@ export default function SecretAdminPanel({
       case 'shop':
         return productsCount !== null ? `${productsCount}` : null;
       case 'ai':
-        return aiStateSummary ? `${aiStateSummary.keys.length + (aiStateSummary.falKeys?.length || 0)}` : null;
+        return aiStateSummary
+          ? `${(aiStateSummary.keys?.length || 0) + (aiStateSummary.falKeys?.length || 0)}`
+          : null;
       default:
         return null;
     }
@@ -1125,7 +1127,7 @@ export default function SecretAdminPanel({
                           <div className="p-3.5 rounded-2xl bg-[#080d1a] border border-slate-800/90 space-y-1">
                             <div className="text-[11px] text-slate-400">Coupons Issued</div>
                             <div className="text-xl font-black text-amber-300 font-mono tabular-nums">
-                              {shopOverview.coupons.length}
+                              {shopOverview.coupons?.length || 0}
                             </div>
                             <div className="text-[11px] text-slate-400 tabular-nums">
                               {activeCouponsCount} active or reserved
@@ -1149,17 +1151,17 @@ export default function SecretAdminPanel({
                           <div className="p-3.5 rounded-2xl bg-[#080d1a] border border-slate-800/90 space-y-1">
                             <div className="text-[11px] text-slate-400">AI Keys Vault</div>
                             <div className="text-xl font-black text-blue-300 font-mono tabular-nums">
-                              {aiStateSummary.keys.length + (aiStateSummary.falKeys?.length || 0)}
+                              {(aiStateSummary.keys?.length || 0) + (aiStateSummary.falKeys?.length || 0)}
                             </div>
                             <div className="text-[11px] text-slate-400 tabular-nums">
-                              {aiStateSummary.keys.length} Gemini · {aiStateSummary.falKeys?.length || 0} fal.ai
+                              {aiStateSummary.keys?.length || 0} Gemini · {aiStateSummary.falKeys?.length || 0} fal.ai
                             </div>
                           </div>
 
                           <div className="p-3.5 rounded-2xl bg-[#080d1a] border border-slate-800/90 space-y-1">
                             <div className="text-[11px] text-slate-400">Gemini Models</div>
                             <div className="text-xl font-black text-white font-mono tabular-nums">
-                              {enabledAiModelsCount}/{aiStateSummary.models.length}
+                              {enabledAiModelsCount}/{aiStateSummary.models?.length || 0}
                             </div>
                             <div className="text-[11px] text-slate-400">Enabled catalog models</div>
                           </div>
@@ -1857,7 +1859,7 @@ export default function SecretAdminPanel({
                         { id: 'orders', label: `Orders (${shopOverview?.orders?.length || 0})` },
                         { id: 'vip', label: 'VIP Management' },
                         { id: 'wallet', label: 'Wallet Adjustments' },
-                        { id: 'coupons', label: `Coupons (${shopOverview?.coupons.length || 0})` },
+                        { id: 'coupons', label: `Coupons (${shopOverview?.coupons?.length || 0})` },
                         { id: 'audit', label: 'Shop Audit Logs' },
                       ] as const
                     ).map((tab) => (

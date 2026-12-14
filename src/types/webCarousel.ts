@@ -204,14 +204,41 @@ export interface PageMiniGalleryConfig {
   images: MiniGalleryPhotoItem[];
 }
 
+export type WebPageDesignStyleId =
+  | 'default'
+  | 'modern_minimal'
+  | 'premium_luxury'
+  | 'editorial_magazine'
+  | 'modern_technology'
+  | 'bold_creative'
+  | 'clean_business'
+  | 'fashion_showcase'
+  | 'product_showcase'
+  | 'modern_magazine'
+  | 'elegant_brand';
+
+export interface WebPageSocialLinks {
+  facebook?: string;
+  instagram?: string;
+  youtube?: string;
+  tiktok?: string;
+}
+
 export interface WebCarouselPage {
   id: string;
   slug: string;
   title: string;
+  linkedProductId?: string;
+  orderLink?: string;
+  orderUrl?: string;
+  brandName?: string;
+  designStyle?: WebPageDesignStyleId;
+  previousDesignStyle?: WebPageDesignStyleId;
   brandCover: BrandCoverConfig;
   sections: WebPageSection[];
   miniPlayer: MiniPlayerConfig;
   miniGallery: PageMiniGalleryConfig;
+  socialLinks?: WebPageSocialLinks;
   pageBackgroundColor: string;
   isPublished: boolean;
   createdAt: string;

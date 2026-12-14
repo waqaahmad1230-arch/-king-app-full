@@ -6,6 +6,7 @@ import {
   Eye,
   EyeOff,
   Film,
+  FolderOpen,
   Globe,
   Image as ImageIcon,
   Layers,
@@ -36,22 +37,31 @@ import type {
   WebCarouselPage,
   WebCarouselSystemState,
   WebFullImageScreenSection,
+  WebPageDesignStyleId,
   WebPageSection,
   WebPageSectionType,
 } from '../types/webCarousel';
 import {
   MAX_COMPANY_BRAND_BANNER_PHOTOS,
   MAX_FULL_IMAGE_SCREEN_ITEMS,
+  applyWebPageDesignStyle,
   createDefaultBrandCover,
   createSectionTemplate,
+  restorePreviousWebPageDesignStyle,
+  sanitizeWebPageSocialLinks,
 } from '../utils/webCarousel';
+import { getWebPageDesignTheme } from '../utils/webDesignStyles';
 import {
   fetchAdminWebCarousels,
   getStoredWebCarouselState,
   saveAdminWebCarousels,
 } from '../utils/webCarouselStorage';
 import { uploadFileToCloudinary } from '../utils/cloudinaryUpload';
+import type { CatalogProduct } from '../types/catalog';
+import { subscribeCatalogProducts } from '../services/catalogService';
+import { loadCachedProducts } from '../utils/catalogCache';
 import WebCarouselPageView from './WebCarouselPageView';
+import WebDesignGalleryModal from './WebDesignGalleryModal';
 
 interface WebCarouselAdminSectionProps {
   isSuperAdminAuthed: boolean;
@@ -91,6 +101,11 @@ export default function WebCarouselAdminSection({
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [uploadStatusText, setUploadStatusText] = useState<string | null>(null);
   const [previewPage, setPreviewPage] = useState<WebCarouselPage | null>(null);
+  const [isDesignGalleryOpen, setIsDesignGalleryOpen] = useState(false);
+  const [isApplyingDesign, setIsApplyingDesign] = useState(false);
+  const [catalogProducts, setCatalogProducts] = useState<CatalogProduct[]>(
+    () => loadCachedProducts().items
+  );
 
   useEffect(() => {
     if (!isSuperAdminAuthed) return;
@@ -110,8 +125,14 @@ export default function WebCarouselAdminSection({
       .finally(() => {
         if (!cancelled) setIsLoadingRemote(false);
       });
+
+    const unsubscribeProducts = subscribeCatalogProducts(true, (list) => {
+      if (!cancelled) setCatalogProducts(list);
+    });
+
     return () => {
       cancelled = true;
+      unsubscribeProducts();
     };
   }, [isSuperAdminAuthed]);
 
@@ -370,6 +391,49 @@ export default function WebCarouselAdminSection({
       pages: prev.pages.filter((p) => p.id !== pageId),
     }));
     showToast('Deleted web page.');
+  };
+
+  const handleApplyDesignStyle = async (pageId: string, styleId: WebPageDesignStyleId) => {
+    const nextState = applyWebPageDesignStyle(state, pageId, styleId);
+    setState(nextState);
+    setIsApplyingDesign(true);
+    try {
+      const res = await saveAdminWebCarousels(nextState);
+      setState(res.saved);
+      setHasUnsavedChanges(false);
+      const appliedTheme = getWebPageDesignTheme(styleId);
+      const targetPageTitle =
+        res.saved.pages.find((p) => p.id === pageId)?.title || 'selected page';
+      showToast(
+        res.syncedRemote
+          ? `Applied "${appliedTheme.name}" to "${targetPageTitle}" and saved.`
+          : `Applied "${appliedTheme.name}" to "${targetPageTitle}" (saved locally).`
+      );
+    } catch (err: any) {
+      setHasUnsavedChanges(true);
+      showToast(err?.message || 'Applied locally; click Save & Publish Changes to sync.');
+    } finally {
+      setIsApplyingDesign(false);
+    }
+  };
+
+  const handleRestorePreviousDesignStyle = async (pageId: string) => {
+    const nextState = restorePreviousWebPageDesignStyle(state, pageId);
+    setState(nextState);
+    setIsApplyingDesign(true);
+    try {
+      const res = await saveAdminWebCarousels(nextState);
+      setState(res.saved);
+      setHasUnsavedChanges(false);
+      const restoredPage = res.saved.pages.find((p) => p.id === pageId);
+      const restoredTheme = getWebPageDesignTheme(restoredPage?.designStyle);
+      showToast(`Restored "${restoredTheme.name}" on "${restoredPage?.title || 'page'}".`);
+    } catch (err: any) {
+      setHasUnsavedChanges(true);
+      showToast(err?.message || 'Restored locally; click Save & Publish Changes to sync.');
+    } finally {
+      setIsApplyingDesign(false);
+    }
   };
 
   const handleAddSection = (pageId: string, type: WebPageSectionType) => {
@@ -1093,7 +1157,20 @@ export default function WebCarouselAdminSection({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 flex-wrap shrink-0">
+                    <button
+                      type="button"
+                      data-web-design-gallery-trigger="true"
+                      onClick={() => setIsDesignGalleryOpen(true)}
+                      className="px-3 py-2 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-400/50 text-indigo-200 text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5 text-indigo-300 shrink-0" />
+                      <span>WEB DESIGN GALLERY</span>
+                      <span className="text-[10px] font-semibold text-indigo-300/90">
+                        · {getWebPageDesignTheme(selectedPage.designStyle).name}
+                      </span>
+                    </button>
+
                     <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold cursor-pointer">
                       <input
                         type="checkbox"
@@ -1104,6 +1181,102 @@ export default function WebCarouselAdminSection({
                       />
                       <span>{selectedPage.isPublished ? 'Published' : 'Draft Only'}</span>
                     </label>
+                  </div>
+                </div>
+
+                {/* Linked Product, Order Link (BUY NOW) & Company / Brand (MORE MODELS) */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pb-3 border-b border-slate-800">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400 block mb-1">
+                      Linked Product (BUY NOW Button)
+                    </label>
+                    <select
+                      aria-label="Linked Product for BUY NOW"
+                      value={selectedPage.linkedProductId || ''}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        const matched = catalogProducts.find((p) => p.id === nextId);
+                        const patch: Partial<WebCarouselPage> = { linkedProductId: nextId };
+                        if (!selectedPage.brandName && matched?.brand) {
+                          patch.brandName = matched.brand;
+                        }
+                        handleUpdatePage(selectedPage.id, patch);
+                      }}
+                      className="w-full bg-[#040711] border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                    >
+                      <option value="">-- Select KING SHOP Product --</option>
+                      {catalogProducts
+                        .filter((p) => p.isActive !== false)
+                        .slice()
+                        .sort((a, b) => a.name.localeCompare(b.name))
+                        .map((p) => {
+                          const price = p.discountPrice || p.originalPrice;
+                          return (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                              {p.brand ? ` (${p.brand})` : ''} — Rs. {price.toLocaleString()}
+                              {p.stock <= 0 ? ' [Out of Stock]' : ''}
+                            </option>
+                          );
+                        })}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400 block mb-1">
+                      Order Link / URL (BUY NOW Button)
+                    </label>
+                    <input
+                      type="text"
+                      aria-label="Order Link for BUY NOW"
+                      value={selectedPage.orderLink || selectedPage.orderUrl || ''}
+                      onChange={(e) =>
+                        handleUpdatePage(selectedPage.id, {
+                          orderLink: e.target.value,
+                          orderUrl: e.target.value,
+                        })
+                      }
+                      placeholder="https://... or /checkout?product=... or wa.me/..."
+                      className="w-full bg-[#040711] border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-400 block mb-1">
+                      Company / Brand (MORE MODELS Button)
+                    </label>
+                    <input
+                      type="text"
+                      list="showcase-brand-suggestions"
+                      value={selectedPage.brandName || ''}
+                      onChange={(e) =>
+                        handleUpdatePage(selectedPage.id, { brandName: e.target.value })
+                      }
+                      placeholder="e.g. Samsung, Apple, Xiaomi, Vivo"
+                      className="w-full bg-[#040711] border border-slate-700 rounded-xl px-3 py-1.5 text-xs text-white"
+                    />
+                    <datalist id="showcase-brand-suggestions">
+                      {Array.from(
+                        new Set([
+                          'Apple',
+                          'Samsung',
+                          'Xiaomi',
+                          'Infinix',
+                          'Tecno',
+                          'Vivo',
+                          'Oppo',
+                          'Realme',
+                          'OnePlus',
+                          ...catalogProducts
+                            .map((p) => (p.brand || '').trim())
+                            .filter((b) => Boolean(b) && b.toLowerCase() !== 'other'),
+                        ])
+                      )
+                        .sort((a, b) => a.localeCompare(b))
+                        .map((brandOption) => (
+                          <option key={brandOption} value={brandOption} />
+                        ))}
+                    </datalist>
                   </div>
                 </div>
 
@@ -1118,7 +1291,7 @@ export default function WebCarouselAdminSection({
                       }/${MAX_FULL_IMAGE_SCREEN_ITEMS})`,
                     },
                     { id: 'sections', label: `3. Custom Sections (${selectedPage.sections.length})` },
-                    { id: 'media_gallery', label: '4. Mini-Player & Mini Gallery' },
+                    { id: 'media_gallery', label: '4. Footer, Mini-Player & Gallery' },
                   ].map((tab) => (
                     <button
                       key={tab.id}
@@ -3008,6 +3181,71 @@ export default function WebCarouselAdminSection({
                         ))}
                       </div>
                     </div>
+
+                    {/* Social Media Footer Links */}
+                    <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-xs font-extrabold text-blue-300 flex items-center gap-1.5">
+                            <Globe className="w-4 h-4" />
+                            <span>Social Media Footer</span>
+                          </h4>
+                          <p className="text-[11px] text-slate-400 mt-0.5">
+                            Only platforms with a saved link appear in the bottom footer across all website layouts.
+                          </p>
+                        </div>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300 self-start">
+                          {Object.keys(sanitizeWebPageSocialLinks(selectedPage.socialLinks)).length} / 4 active
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {(
+                          [
+                            {
+                              key: 'facebook',
+                              label: 'Facebook URL',
+                              placeholder: 'https://facebook.com/yourpage',
+                            },
+                            {
+                              key: 'instagram',
+                              label: 'Instagram URL',
+                              placeholder: 'https://instagram.com/yourhandle',
+                            },
+                            {
+                              key: 'youtube',
+                              label: 'YouTube URL',
+                              placeholder: 'https://youtube.com/@yourchannel',
+                            },
+                            {
+                              key: 'tiktok',
+                              label: 'TikTok URL',
+                              placeholder: 'https://tiktok.com/@yourhandle',
+                            },
+                          ] as const
+                        ).map((field) => (
+                          <label key={field.key} className="block space-y-1">
+                            <span className="text-[11px] font-bold text-slate-300">
+                              {field.label}
+                            </span>
+                            <input
+                              type="url"
+                              value={selectedPage.socialLinks?.[field.key] || ''}
+                              onChange={(e) =>
+                                handleUpdatePage(selectedPage.id, {
+                                  socialLinks: {
+                                    ...(selectedPage.socialLinks || {}),
+                                    [field.key]: e.target.value,
+                                  },
+                                })
+                              }
+                              placeholder={field.placeholder}
+                              className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder:text-slate-500"
+                            />
+                          </label>
+                        ))}
+                      </div>
+                    </div>
                   </div>
                 )}
               </>
@@ -3033,6 +3271,18 @@ export default function WebCarouselAdminSection({
             />
           </div>
         </div>
+      )}
+
+      {/* WEB DESIGN GALLERY FOLDER MODAL */}
+      {selectedPage && (
+        <WebDesignGalleryModal
+          isOpen={isDesignGalleryOpen}
+          page={selectedPage}
+          isApplying={isApplyingDesign}
+          onClose={() => setIsDesignGalleryOpen(false)}
+          onApplyDesign={(styleId) => handleApplyDesignStyle(selectedPage.id, styleId)}
+          onRestorePreviousDesign={() => handleRestorePreviousDesignStyle(selectedPage.id)}
+        />
       )}
     </div>
   );

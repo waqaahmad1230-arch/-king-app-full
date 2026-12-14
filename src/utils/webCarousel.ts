@@ -17,9 +17,14 @@ import type {
   WebCarouselItem,
   WebCarouselPage,
   WebCarouselSystemState,
+  WebPageDesignStyleId,
   WebPageSection,
   WebPageSectionType,
+  WebPageSocialLinks,
 } from '../types/webCarousel.ts';
+import type { CatalogProduct } from '../types/catalog.ts';
+import { sanitizeWebPageDesignStyleId } from './webDesignStyles.ts';
+import { openDirectWhatsAppChat } from './whatsappOrder.ts';
 
 export const MAX_COMPANY_BRAND_BANNER_PHOTOS = 5;
 export const MAX_FULL_IMAGE_SCREEN_ITEMS = 4;
@@ -72,6 +77,9 @@ export function sanitizeWebMediaUrl(rawUrl: unknown): string {
   ) {
     return '';
   }
+  if (/^\/assets\/[a-zA-Z0-9._\-\/]+$/.test(trimmed) && !trimmed.includes('..')) {
+    return trimmed;
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
@@ -109,6 +117,54 @@ export function sanitizeWebLinkUrl(rawUrl: unknown): string {
   } catch {
     return '';
   }
+}
+
+export function sanitizeWebSocialUrl(rawUrl: unknown): string {
+  if (typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (
+    lower.startsWith('javascript:') ||
+    lower.startsWith('data:') ||
+    lower.startsWith('vbscript:') ||
+    lower.startsWith('blob:') ||
+    lower.startsWith('file:') ||
+    trimmed.startsWith('/') ||
+    trimmed.startsWith('#')
+  ) {
+    return '';
+  }
+  const candidate =
+    /^https?:\/\//i.test(trimmed)
+      ? trimmed
+      : /^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/|$)/.test(trimmed)
+      ? `https://${trimmed}`
+      : '';
+  if (!candidate) return '';
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString().slice(0, 1000);
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+export function sanitizeWebPageSocialLinks(raw: unknown): WebPageSocialLinks {
+  const input = (raw && typeof raw === 'object' ? raw : {}) as Partial<WebPageSocialLinks>;
+  const facebook = sanitizeWebSocialUrl(input.facebook);
+  const instagram = sanitizeWebSocialUrl(input.instagram);
+  const youtube = sanitizeWebSocialUrl(input.youtube);
+  const tiktok = sanitizeWebSocialUrl(input.tiktok);
+  return {
+    ...(facebook ? { facebook } : {}),
+    ...(instagram ? { instagram } : {}),
+    ...(youtube ? { youtube } : {}),
+    ...(tiktok ? { tiktok } : {}),
+  };
 }
 
 function cleanText(raw: unknown, maxLen: number, fallback = ''): string {
@@ -612,19 +668,370 @@ export function sanitizeWebCarouselPage(raw: unknown, idx = 0): WebCarouselPage 
     .map((sec, i) => ({ ...sec, order: i + 1 }))
     .slice(0, 40);
 
+  const sanitizedSocial = sanitizeWebPageSocialLinks(input.socialLinks);
+  const hasSocial = Object.keys(sanitizedSocial).length > 0;
+
   return {
     id,
     slug: cleanText(input.slug, 100, id.toLowerCase().replace(/[^a-z0-9-]+/g, '-')),
     title,
+    linkedProductId: cleanText(input.linkedProductId, 120, ''),
+    orderLink: cleanText(input.orderLink || input.orderUrl || input.buyNowUrl, 500, ''),
+    brandName: cleanText(input.brandName, 80, ''),
+    designStyle: sanitizeWebPageDesignStyleId(input.designStyle),
+    ...(input.previousDesignStyle
+      ? { previousDesignStyle: sanitizeWebPageDesignStyleId(input.previousDesignStyle) }
+      : {}),
     brandCover: sanitizeBrandCover(input.brandCover),
     sections,
     miniPlayer: sanitizeMiniPlayerConfig(input.miniPlayer),
     miniGallery: sanitizePageMiniGalleryConfig(input.miniGallery),
+    ...(hasSocial ? { socialLinks: sanitizedSocial } : {}),
     pageBackgroundColor: cleanColor(input.pageBackgroundColor, '#F8FAFC'),
     isPublished: input.isPublished !== false,
     createdAt: cleanText(input.createdAt, 64, nowIso),
     updatedAt: cleanText(input.updatedAt, 64, nowIso),
   };
+}
+
+export function applyWebPageDesignStyle(
+  state: WebCarouselSystemState,
+  pageId: string,
+  nextStyleRaw: WebPageDesignStyleId
+): WebCarouselSystemState {
+  const nextStyle = sanitizeWebPageDesignStyleId(nextStyleRaw);
+  const nowIso = new Date().toISOString();
+  return {
+    ...state,
+    updatedAt: nowIso,
+    pages: state.pages.map((page) => {
+      if (page.id !== pageId) return page;
+      const currentStyle = sanitizeWebPageDesignStyleId(page.designStyle);
+      return {
+        ...page,
+        previousDesignStyle: currentStyle !== nextStyle ? currentStyle : page.previousDesignStyle,
+        designStyle: nextStyle,
+        updatedAt: nowIso,
+      };
+    }),
+  };
+}
+
+export function restorePreviousWebPageDesignStyle(
+  state: WebCarouselSystemState,
+  pageId: string
+): WebCarouselSystemState {
+  const nowIso = new Date().toISOString();
+  return {
+    ...state,
+    updatedAt: nowIso,
+    pages: state.pages.map((page) => {
+      if (page.id !== pageId) return page;
+      const currentStyle = sanitizeWebPageDesignStyleId(page.designStyle);
+      const previousStyle = sanitizeWebPageDesignStyleId(page.previousDesignStyle || 'default');
+      return {
+        ...page,
+        designStyle: previousStyle,
+        previousDesignStyle: currentStyle !== previousStyle ? currentStyle : undefined,
+        updatedAt: nowIso,
+      };
+    }),
+  };
+}
+
+const GENERIC_SHOWCASE_COMPANY_NAMES = new Set([
+  'king featured brand',
+  'king shop spotlight',
+  'king workspace series',
+  'king shop',
+  'aura studio by king shop',
+]);
+
+export function canonicalizeShowcaseBrandName(raw: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLowerCase();
+  if (lower === 'apple' || lower === 'iphone') return 'Apple';
+  if (lower === 'samsung' || lower === 'galaxy') return 'Samsung';
+  if (lower === 'xiaomi' || lower === 'redmi' || lower === 'poco') return 'Xiaomi';
+  if (lower === 'infinix') return 'Infinix';
+  if (lower === 'tecno') return 'Tecno';
+  if (lower === 'vivo') return 'Vivo';
+  if (lower === 'oppo') return 'Oppo';
+  if (lower === 'realme') return 'Realme';
+  if (lower === 'oneplus') return 'OnePlus';
+  if (lower === 'huawei') return 'Huawei';
+  if (lower === 'nokia') return 'Nokia';
+  if (lower === 'google' || lower === 'pixel') return 'Google';
+  return trimmed;
+}
+
+function inferMobileBrandFromProductText(product: CatalogProduct): string {
+  const textLower = `${product.brand || ''} ${product.model || ''} ${product.name || ''}`.toLowerCase();
+  if (/\b(iphone|apple)\b/.test(textLower)) return 'Apple';
+  if (/\b(samsung|galaxy)\b/.test(textLower)) return 'Samsung';
+  if (/\b(xiaomi|redmi|poco)\b/.test(textLower)) return 'Xiaomi';
+  if (/\binfinix\b/.test(textLower)) return 'Infinix';
+  if (/\btecno\b/.test(textLower)) return 'Tecno';
+  if (/\bvivo\b/.test(textLower)) return 'Vivo';
+  if (/\boppo\b/.test(textLower)) return 'Oppo';
+  if (/\brealme\b/.test(textLower)) return 'Realme';
+  if (/\boneplus\b/.test(textLower)) return 'OnePlus';
+  if (/\bhuawei\b/.test(textLower)) return 'Huawei';
+  if (/\bnokia\b/.test(textLower)) return 'Nokia';
+  if (/\b(google|pixel)\b/.test(textLower)) return 'Google';
+  return '';
+}
+
+export function resolveLinkedShowcaseProduct(
+  page: Pick<WebCarouselPage, 'linkedProductId'>,
+  products: CatalogProduct[]
+): { product: CatalogProduct | null; reason?: 'not_linked' | 'not_found' | 'out_of_stock' } {
+  const linkedId = (page.linkedProductId || '').trim();
+  if (!linkedId) {
+    return { product: null, reason: 'not_linked' };
+  }
+  const found = products.find((p) => p.id === linkedId && p.isActive !== false) || null;
+  if (!found) {
+    return { product: null, reason: 'not_found' };
+  }
+  if ((found.stock || 0) <= 0) {
+    return { product: found, reason: 'out_of_stock' };
+  }
+  return { product: found };
+}
+
+export interface ShowcaseOrderDestination {
+  type: 'external_url' | 'internal_route' | 'whatsapp' | 'catalog_product' | 'none';
+  url?: string;
+  productId?: string;
+  product?: CatalogProduct | null;
+  reason?: 'not_configured' | 'not_found' | 'out_of_stock';
+}
+
+export function resolveShowcaseOrderDestination(
+  page: {
+    orderLink?: string;
+    orderUrl?: string;
+    buyNowUrl?: string;
+    linkedProductId?: string;
+    title?: string;
+    brandCover?: {
+      ctaActionType?: string;
+      ctaDestination?: string;
+    };
+  },
+  products?: CatalogProduct[]
+): ShowcaseOrderDestination {
+  // 1. Direct configured order link / URL on the Showcase Page (preserves query params)
+  const explicitLink = (page.orderLink || page.orderUrl || page.buyNowUrl || '').trim();
+  if (explicitLink) {
+    if (explicitLink.startsWith('whatsapp:') || explicitLink.includes('wa.me/')) {
+      return { type: 'whatsapp', url: explicitLink };
+    }
+    if (/^https?:\/\//i.test(explicitLink)) {
+      return { type: 'external_url', url: explicitLink };
+    }
+    if (explicitLink.startsWith('/') || explicitLink.startsWith('?')) {
+      return { type: 'internal_route', url: explicitLink };
+    }
+    if (/^[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}(\/.*)?$/.test(explicitLink)) {
+      return { type: 'external_url', url: `https://${explicitLink}` };
+    }
+    return { type: 'external_url', url: explicitLink };
+  }
+
+  // 2. Linked catalog product checkout destination
+  const linkedId = (page.linkedProductId || '').trim();
+  if (linkedId) {
+    if (products && products.length > 0) {
+      const found = products.find((p) => p.id === linkedId && p.isActive !== false) || null;
+      if (!found) {
+        return { type: 'catalog_product', productId: linkedId, product: null, reason: 'not_found' };
+      }
+      if ((found.stock || 0) <= 0) {
+        return { type: 'catalog_product', productId: linkedId, product: found, reason: 'out_of_stock' };
+      }
+      const prodLink = ((found as any).orderLink || (found as any).orderUrl || '').trim();
+      if (prodLink) {
+        if (/^https?:\/\//i.test(prodLink)) {
+          return { type: 'external_url', url: prodLink, productId: linkedId, product: found };
+        }
+        if (prodLink.startsWith('/') || prodLink.startsWith('?')) {
+          return { type: 'internal_route', url: prodLink, productId: linkedId, product: found };
+        }
+      }
+      return { type: 'catalog_product', productId: linkedId, product: found };
+    }
+    return { type: 'catalog_product', productId: linkedId };
+  }
+
+  // 3. Fallback: brandCover configured external link or WhatsApp destination
+  if (page.brandCover) {
+    const action = page.brandCover.ctaActionType;
+    const dest = (page.brandCover.ctaDestination || '').trim();
+    if (action === 'whatsapp' || dest.startsWith('whatsapp:') || dest.includes('wa.me/')) {
+      if (dest) return { type: 'whatsapp', url: dest };
+    }
+    if (action === 'external_url' && dest) {
+      return { type: 'external_url', url: /^https?:\/\//i.test(dest) ? dest : `https://${dest}` };
+    }
+  }
+
+  return { type: 'none', reason: 'not_configured' };
+}
+
+export function executeShowcaseOrderNavigation(
+  destination: ShowcaseOrderDestination,
+  options: {
+    page: { title?: string };
+    onBuyNow?: (page: any) => void;
+    showToast: (msg: string) => void;
+  }
+) {
+  if (destination.type === 'external_url' && destination.url) {
+    if (typeof window !== 'undefined') {
+      window.location.assign(destination.url);
+    }
+    return;
+  }
+  if (destination.type === 'internal_route' && destination.url) {
+    if (typeof window !== 'undefined') {
+      window.location.assign(destination.url);
+    }
+    return;
+  }
+  if (destination.type === 'whatsapp') {
+    const isUrl = destination.url?.startsWith('http') || destination.url?.startsWith('whatsapp:');
+    const msg = isUrl ? '' : (destination.url || `Hello KING SHOP, I would like to order "${options.page.title || 'Product'}".`);
+    if (isUrl && typeof window !== 'undefined') {
+      window.location.assign(destination.url!);
+      return;
+    }
+    openDirectWhatsAppChat({ message: msg });
+    return;
+  }
+  if (destination.type === 'catalog_product') {
+    if (destination.reason === 'not_found') {
+      options.showToast('The linked product for this showcase is unavailable.');
+      return;
+    }
+    if (destination.reason === 'out_of_stock') {
+      options.showToast(
+        destination.product
+          ? `"${destination.product.name}" is currently out of stock.`
+          : 'The linked product is currently out of stock.'
+      );
+      return;
+    }
+    if (options.onBuyNow) {
+      options.onBuyNow(options.page);
+      return;
+    }
+    options.showToast(
+      destination.product
+        ? `Order checkout ready for "${destination.product.name}".`
+        : 'Order checkout ready for linked product.'
+    );
+    return;
+  }
+  options.showToast('No order link or linked product is configured for this showcase yet.');
+}
+
+export function doesProductMatchShowcaseBrand(
+  product: CatalogProduct,
+  targetBrand: string
+): boolean {
+  const canonicalTarget = canonicalizeShowcaseBrandName(targetBrand);
+  if (!canonicalTarget) return false;
+  const targetLower = canonicalTarget.toLowerCase();
+
+  const rawBrand = (product.brand || '').trim();
+  if (rawBrand && rawBrand.toLowerCase() !== 'other') {
+    return canonicalizeShowcaseBrandName(rawBrand).toLowerCase() === targetLower;
+  }
+
+  const inferred = inferMobileBrandFromProductText(product);
+  if (inferred) {
+    return inferred.toLowerCase() === targetLower;
+  }
+
+  const escaped = targetLower.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const wordRegex = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
+  return wordRegex.test(`${product.model || ''} ${product.name || ''}`);
+}
+
+export function resolveShowcaseBrandName(
+  page: Pick<WebCarouselPage, 'brandName' | 'linkedProductId' | 'brandCover' | 'title'>,
+  products: CatalogProduct[]
+): string {
+  const explicitBrand = (page.brandName || '').trim();
+  if (explicitBrand) {
+    return canonicalizeShowcaseBrandName(explicitBrand);
+  }
+
+  const linkedId = (page.linkedProductId || '').trim();
+  if (linkedId) {
+    const linked = products.find((p) => p.id === linkedId && p.isActive !== false);
+    if (linked) {
+      if (linked.brand && linked.brand.trim() && linked.brand.trim().toLowerCase() !== 'other') {
+        return canonicalizeShowcaseBrandName(linked.brand);
+      }
+      const inferredFromLinked = inferMobileBrandFromProductText(linked);
+      if (inferredFromLinked) return inferredFromLinked;
+    }
+  }
+
+  const companyName = (page.brandCover?.companyName || '').trim();
+  const companyLower = companyName.toLowerCase();
+  const candidatePool = `${companyName} ${page.title || ''}`.trim();
+
+  // Check against known brands present in catalog first
+  const catalogBrands = Array.from(
+    new Set(
+      products
+        .filter((p) => p.isActive !== false)
+        .map((p) =>
+          p.brand && p.brand.trim().toLowerCase() !== 'other'
+            ? canonicalizeShowcaseBrandName(p.brand)
+            : inferMobileBrandFromProductText(p)
+        )
+        .filter(Boolean)
+    )
+  );
+
+  for (const brand of catalogBrands) {
+    const escaped = brand.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const wordRegex = new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i');
+    if (wordRegex.test(candidatePool)) {
+      return brand;
+    }
+  }
+
+  if (companyName && !GENERIC_SHOWCASE_COMPANY_NAMES.has(companyLower)) {
+    return canonicalizeShowcaseBrandName(companyName);
+  }
+
+  return '';
+}
+
+export function getMoreModelsForShowcase(
+  page: Pick<WebCarouselPage, 'brandName' | 'linkedProductId' | 'brandCover' | 'title'>,
+  products: CatalogProduct[]
+): { brand: string; items: CatalogProduct[] } {
+  const brand = resolveShowcaseBrandName(page, products);
+  if (!brand) {
+    return { brand: '', items: [] };
+  }
+  const linkedId = (page.linkedProductId || '').trim();
+  const items = products.filter(
+    (product) =>
+      product.isActive !== false &&
+      (product.stock || 0) > 0 &&
+      (!linkedId || product.id !== linkedId) &&
+      doesProductMatchShowcaseBrand(product, brand)
+  );
+  return { brand, items };
 }
 
 export function sanitizeWebCarouselItem(

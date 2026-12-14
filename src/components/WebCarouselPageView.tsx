@@ -1,17 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowUpRight,
   Check,
-  Copy,
-  Download,
   GripHorizontal,
   Image as ImageIcon,
+  LogIn,
   Maximize2,
-  MessageCircle,
+  MoreVertical,
   Pause,
-  PictureInPicture2,
   Play,
-  Sparkles,
+  Share2,
   Volume2,
   VolumeX,
   X,
@@ -20,8 +17,7 @@ import type {
   MiniGalleryPhotoItem,
   MiniPlayerSize,
   WebCarouselPage,
-  WebPageSection,
-  WebPhotoGallerySection,
+  WebPageDesignStyleId,
   WebVideoSection,
   WebVideoTextSection,
 } from '../types/webCarousel';
@@ -31,13 +27,22 @@ import {
   sanitizeWebLinkUrl,
   sanitizeWebMediaUrl,
 } from '../utils/webCarousel';
+import {
+  getWebPageDesignTheme,
+  type WebPageDesignTheme,
+} from '../utils/webDesignStyles';
 import { openDirectWhatsAppChat } from '../utils/whatsappOrder';
+import { BuyNowAndMoreModelsButtons, WebPageStructuredRenderer } from './WebCarouselLayouts';
 
 interface WebCarouselPageViewProps {
   page: WebCarouselPage;
   isPreviewMode?: boolean;
+  designStyleOverride?: WebPageDesignStyleId;
   onBack: () => void;
   onNavigateToCatalog?: () => void;
+  onBuyNow?: (page: WebCarouselPage) => void;
+  onMoreModels?: (page: WebCarouselPage) => void;
+  onOpenAuth?: () => void;
 }
 
 interface MiniGalleryCardProps {
@@ -46,7 +51,7 @@ interface MiniGalleryCardProps {
   images: MiniGalleryPhotoItem[];
   backgroundColor?: string;
   textColor?: string;
-  onCopySuccess: (msg: string) => void;
+  theme?: WebPageDesignTheme;
 }
 
 function CompactMiniPhotoGallery({
@@ -55,11 +60,9 @@ function CompactMiniPhotoGallery({
   images,
   backgroundColor = '#FFFFFF',
   textColor = '#0F172A',
-  onCopySuccess,
+  theme,
 }: MiniGalleryCardProps) {
   const [selectedIndex, setSelectedIndex] = useState(0);
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [isDownloading, setIsDownloading] = useState(false);
 
   useEffect(() => {
     setSelectedIndex((prev) => (prev < images.length ? prev : 0));
@@ -69,163 +72,499 @@ function CompactMiniPhotoGallery({
   const activePhoto = images[selectedIndex] || images[0];
   const safeUrl = sanitizeWebMediaUrl(activePhoto.url);
 
-  const handleCopyLink = async () => {
-    if (!safeUrl) return;
-    try {
-      await navigator.clipboard.writeText(safeUrl);
-      setCopiedId(activePhoto.id);
-      onCopySuccess('Image link copied');
-      setTimeout(() => setCopiedId(null), 2200);
-    } catch {
-      onCopySuccess('Unable to copy link automatically');
-    }
-  };
+  const themed = Boolean(theme?.isCustomThemed);
+  const arch = theme?.layoutArchetype || 'default';
 
-  const handleSaveImage = async () => {
-    if (!safeUrl || isDownloading) return;
-    setIsDownloading(true);
-    try {
-      const response = await fetch(safeUrl);
-      const blob = await response.blob();
-      const objectUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = objectUrl;
-      const cleanName = (activePhoto.title || 'king-shop-image')
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '');
-      a.download = `${cleanName || 'king-shop-image'}.jpg`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
-      onCopySuccess('Image download started');
-    } catch {
-      // Fallback anchor download when CORS restricts direct blob fetch
-      const a = document.createElement('a');
-      a.href = safeUrl;
-      a.download = 'king-shop-image.jpg';
-      a.target = '_blank';
-      a.rel = 'noopener noreferrer';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      onCopySuccess('Opened image save target');
-    } finally {
-      setIsDownloading(false);
-    }
-  };
+  const headingEl = title ? (
+    <h3
+      style={
+        themed && theme
+          ? {
+              fontFamily: theme.headingFont,
+              letterSpacing: theme.headingTracking,
+              fontWeight: theme.headingWeight,
+            }
+          : undefined
+      }
+      className="text-lg sm:text-2xl font-extrabold tracking-tight"
+    >
+      {title}
+    </h3>
+  ) : null;
+
+  const kickerEl = (
+    <div
+      style={
+        themed && theme
+          ? {
+              color: theme.accentInkColor,
+              fontFamily: theme.heroKickerStyle === 'mono-tag' ? theme.monoFont : theme.bodyFont,
+              letterSpacing: theme.eyebrowTracking,
+            }
+          : undefined
+      }
+      className={`inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider mb-1 ${
+        themed ? '' : 'text-[#1D4ED8]'
+      }`}
+    >
+      <ImageIcon className="w-3.5 h-3.5" />
+      <span>Photo Gallery</span>
+    </div>
+  );
+
+  const mainStage = (aspectCls = 'aspect-[16/10] sm:aspect-[16/9]') => (
+    <div
+      style={
+        themed && theme
+          ? {
+              backgroundColor: theme.cardSurfaceBg,
+              borderRadius: theme.radiusPx,
+              border: `1px solid ${theme.borderColor}`,
+            }
+          : undefined
+      }
+      className={`relative w-full ${aspectCls} overflow-hidden flex items-center justify-center ${
+        themed ? '' : 'bg-slate-950/5'
+      }`}
+    >
+      {safeUrl ? (
+        <img
+          key={activePhoto.id}
+          src={safeUrl}
+          alt={activePhoto.title || title || 'Gallery preview'}
+          className="w-full h-full object-contain sm:object-cover transition-opacity duration-200"
+        />
+      ) : (
+        <div className="text-xs opacity-60 flex items-center gap-1.5">
+          <ImageIcon className="w-4 h-4" />
+          <span>No image available</span>
+        </div>
+      )}
+    </div>
+  );
+
+  const thumbButtons = (verticalGrid = false) =>
+    images.length > 1 ? (
+      <div
+        className={
+          verticalGrid
+            ? 'grid grid-cols-4 lg:grid-cols-2 gap-2'
+            : 'flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none'
+        }
+      >
+        {images.map((img, idx) => {
+          const thumbUrl = sanitizeWebMediaUrl(img.url);
+          const isSelected = idx === selectedIndex;
+          return (
+            <button
+              key={img.id}
+              type="button"
+              aria-label={`Show ${img.title || `photo ${idx + 1}`}`}
+              onClick={() => setSelectedIndex(idx)}
+              style={
+                themed && theme
+                  ? {
+                      borderRadius: theme.buttonRadiusPx,
+                      borderColor: isSelected ? theme.accentColor : 'transparent',
+                      backgroundColor: theme.cardSurfaceBg,
+                    }
+                  : undefined
+              }
+              className={`relative overflow-hidden border-2 shrink-0 transition cursor-pointer ${
+                verticalGrid ? 'aspect-square w-full' : 'w-16 h-16 sm:w-20 sm:h-16'
+              } ${
+                themed
+                  ? isSelected
+                    ? 'scale-[1.02]'
+                    : 'opacity-70 hover:opacity-100'
+                  : `rounded-lg bg-slate-100 ${
+                      isSelected
+                        ? 'border-[#1D4ED8] ring-2 ring-blue-200 scale-[1.02]'
+                        : 'border-transparent opacity-75 hover:opacity-100'
+                    }`
+              }`}
+            >
+              {thumbUrl && (
+                <img
+                  src={thumbUrl}
+                  alt={img.title || `Thumbnail ${idx + 1}`}
+                  loading="lazy"
+                  className="w-full h-full object-cover"
+                />
+              )}
+            </button>
+          );
+        })}
+      </div>
+    ) : null;
+
+  // 1. Modern Minimal — Centered High-Whitespace Gallery Column
+  if (arch === 'centered_minimal') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-12 sm:py-18">
+        <div className="w-full max-w-3xl mx-auto px-4 sm:px-8 text-center space-y-5">
+          <div className="space-y-1.5">
+            {kickerEl}
+            {headingEl}
+            {description && (
+              <p style={theme ? { color: theme.mutedInkColor } : undefined} className="text-xs sm:text-sm max-w-xl mx-auto leading-relaxed">
+                {description}
+              </p>
+            )}
+          </div>
+          {mainStage('aspect-[16/10]')}
+          <div className="flex flex-col items-center gap-3">
+            {(activePhoto.title || activePhoto.description) && (
+              <div className="max-w-lg space-y-0.5">
+                {activePhoto.title && <div className="text-xs sm:text-sm font-semibold">{activePhoto.title}</div>}
+                {activePhoto.description && (
+                  <p style={theme ? { color: theme.mutedInkColor } : undefined} className="text-xs">
+                    {activePhoto.description}
+                  </p>
+                )}
+              </div>
+            )}
+            {thumbButtons(false)}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 2. Premium Luxury — Obsidian & Gold 8/4 Atelier Plate Spread
+  if (arch === 'obsidian_atelier_split') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor: '#161310', color: '#FAF7F2' }} className="w-full py-12 sm:py-16 border-t border-[#8C6226]/30">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="lg:col-span-8 border border-[#8C6226]/40 p-1.5 bg-black">
+            {mainStage('aspect-[16/10]')}
+          </div>
+          <div className="lg:col-span-4 space-y-4">
+            <div className="w-10 h-px bg-[#D4A762]" />
+            <div>
+              {kickerEl}
+              {headingEl}
+              {description && <p className="text-xs sm:text-sm text-[#D6CFC2] mt-1 leading-relaxed">{description}</p>}
+            </div>
+            {(activePhoto.title || activePhoto.description) && (
+              <div className="pt-3 border-t border-[#8C6226]/30 space-y-1">
+                <div className="flex items-center justify-between gap-2 text-[11px] font-mono text-[#D4A762] tabular-nums">
+                  <span className="truncate">{activePhoto.title || 'Atelier Plate'}</span>
+                  <span>{selectedIndex + 1} / {images.length}</span>
+                </div>
+                {activePhoto.description && <p className="text-xs text-[#C9BFA9] leading-relaxed">{activePhoto.description}</p>}
+              </div>
+            )}
+            {thumbButtons(true)}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 3. Editorial Magazine — Broadsheet 4-Col Index Rail + 8-Col Framed Plate
+  if (arch === 'editorial_broadsheet') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-10 sm:py-14 border-b border-[#D6CFC2]">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-4 border-t-2 border-[#111827] pt-3 space-y-4">
+            <div>
+              {kickerEl}
+              {headingEl}
+              {description && (
+                <p style={theme ? { color: theme.mutedInkColor } : undefined} className="text-xs sm:text-sm mt-1 leading-relaxed">
+                  {description}
+                </p>
+              )}
+            </div>
+            <div className="border-t border-[#D6CFC2] pt-2.5 flex items-center justify-between text-[11px] font-bold uppercase tracking-widest text-[#991B1B]">
+              <span>Plate Archive</span>
+              <span className="tabular-nums">{selectedIndex + 1} / {images.length}</span>
+            </div>
+            {activePhoto.description && (
+              <p style={theme ? { color: theme.mutedInkColor } : undefined} className="text-xs italic leading-relaxed">
+                {activePhoto.description}
+              </p>
+            )}
+            {thumbButtons(true)}
+          </div>
+          <div className="lg:col-span-8">
+            <div className="border border-[#111827] p-1.5 bg-[#F4EFE6]">
+              {mainStage('aspect-[16/10]')}
+            </div>
+            {activePhoto.title && <div className="text-xs font-bold mt-2">{activePhoto.title}</div>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 4. Modern Technology — Dark Telemetry Viewport Monitor
+  if (arch === 'tech_command_bento') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-10 sm:py-14">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-8">
+          <div className="rounded-xl border border-slate-800 bg-[#0F172A] p-4 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-slate-800 pb-3">
+              <div>
+                {kickerEl}
+                {headingEl}
+                {description && <p className="text-xs sm:text-sm text-slate-400 mt-0.5">{description}</p>}
+              </div>
+              <span className="text-[11px] font-mono text-sky-400 tabular-nums shrink-0">
+                SENSOR FRAME {String(selectedIndex + 1).padStart(2, '0')} / {String(images.length).padStart(2, '0')}
+              </span>
+            </div>
+            {mainStage('aspect-[16/9]')}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <div className="min-w-0">
+                {activePhoto.title && <div className="text-xs sm:text-sm font-bold text-white truncate">{activePhoto.title}</div>}
+                {activePhoto.description && <p className="text-xs text-slate-400">{activePhoto.description}</p>}
+              </div>
+              {thumbButtons(false)}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 5. Bold Creative — 2px Hard-Border Brutalist Contact Box
+  if (arch === 'brutalist_offset') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-10 sm:py-14">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-8">
+          <div className="border-2 border-zinc-900 bg-white p-4 sm:p-6 shadow-[6px_6px_0_#09090B] space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b-2 border-zinc-900 pb-3">
+              <div>
+                {kickerEl}
+                {headingEl}
+              </div>
+              <span className="text-xs font-black font-mono tabular-nums text-[#C2410C]">
+                FRAME {String(selectedIndex + 1).padStart(2, '0')} / {String(images.length).padStart(2, '0')}
+              </span>
+            </div>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+              <div className="lg:col-span-9 border-2 border-zinc-900">{mainStage('aspect-[16/10]')}</div>
+              <div className="lg:col-span-3 flex flex-col justify-between gap-3">
+                {description && <p className="text-xs text-zinc-700 leading-relaxed">{description}</p>}
+                {activePhoto.title && <div className="text-xs font-black uppercase">{activePhoto.title}</div>}
+                {thumbButtons(true)}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 6. Clean Business — Symmetric 7/5 Enterprise Inspection Matrix
+  if (arch === 'corporate_split') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-10 sm:py-14 border-t border-slate-200">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-8">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+            <div className="lg:col-span-7">{mainStage('aspect-[16/10]')}</div>
+            <div className="lg:col-span-5 space-y-3">
+              <div className="w-8 h-1 rounded-full bg-[#1E40AF]" />
+              {kickerEl}
+              {headingEl}
+              {description && <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">{description}</p>}
+              {(activePhoto.title || activePhoto.description) && (
+                <div className="rounded-lg bg-white border border-slate-200 p-3 space-y-0.5">
+                  <div className="text-xs font-bold text-slate-900">{activePhoto.title || `View ${selectedIndex + 1}`}</div>
+                  {activePhoto.description && <p className="text-xs text-slate-600">{activePhoto.description}</p>}
+                </div>
+              )}
+              {thumbButtons(true)}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 7. Fashion Showcase — Runway Lookbook Gallery With Left Annotation Strip
+  if (arch === 'runway_lookbook') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-12 sm:py-16">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-3 border-t border-neutral-400 pt-3 space-y-2">
+            {kickerEl}
+            {headingEl}
+            {description && <p className="text-xs text-neutral-600 leading-relaxed">{description}</p>}
+            <div className="pt-2 text-[10px] uppercase tracking-[0.24em] text-neutral-500 tabular-nums">
+              Look {String(selectedIndex + 1).padStart(2, '0')} / {String(images.length).padStart(2, '0')}
+            </div>
+          </div>
+          <div className="lg:col-span-9 space-y-3">
+            {mainStage('aspect-[16/10]')}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs font-medium text-neutral-700">
+                {activePhoto.title}
+                {activePhoto.description ? ` — ${activePhoto.description}` : ''}
+              </div>
+              {thumbButtons(false)}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 8. Product Showcase — Dark Theater Screening Vault
+  if (arch === 'product_spotlight') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor: '#0B0C14', color: '#FFFFFF' }} className="w-full py-10 sm:py-14">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-8">
+          <div className="rounded-2xl bg-[#141627] border border-indigo-500/30 p-4 sm:p-7 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+              <div>
+                {kickerEl}
+                {headingEl}
+                {description && <p className="text-xs sm:text-sm text-slate-300 mt-0.5">{description}</p>}
+              </div>
+              <span className="text-xs font-mono text-indigo-300 tabular-nums">
+                REEL {selectedIndex + 1} / {images.length}
+              </span>
+            </div>
+            <div className="rounded-xl overflow-hidden border border-indigo-500/30 bg-black">
+              {mainStage('aspect-[16/9]')}
+            </div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+              <div className="min-w-0">
+                {activePhoto.title && <div className="text-xs sm:text-sm font-bold text-white truncate">{activePhoto.title}</div>}
+                {activePhoto.description && <p className="text-xs text-slate-300">{activePhoto.description}</p>}
+              </div>
+              {thumbButtons(false)}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 9. Modern Magazine — 7-Col Featured Story + 5-Col Interactive Mosaic Grid
+  if (arch === 'magazine_mosaic') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-10 sm:py-14 border-t border-stone-300">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-8 space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-stone-300 pb-3">
+            <div>
+              {kickerEl}
+              {headingEl}
+            </div>
+            {description && <p style={theme ? { color: theme.mutedInkColor } : undefined} className="text-xs sm:text-sm max-w-md">{description}</p>}
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            <div className="lg:col-span-7 space-y-2">
+              {mainStage('aspect-[16/10]')}
+              {(activePhoto.title || activePhoto.description) && (
+                <div className="flex items-baseline justify-between gap-3 pt-1">
+                  <span className="text-xs sm:text-sm font-bold">{activePhoto.title || 'Featured Plate'}</span>
+                  <span className="text-[11px] font-mono opacity-75 shrink-0">{selectedIndex + 1} / {images.length}</span>
+                </div>
+              )}
+            </div>
+            <div className="lg:col-span-5 grid grid-cols-2 gap-2.5 content-start">
+              {images.map((img, idx) => {
+                const tileUrl = sanitizeWebMediaUrl(img.url);
+                const isSelected = idx === selectedIndex;
+                return (
+                  <button
+                    key={img.id}
+                    type="button"
+                    aria-label={`Show ${img.title || `photo ${idx + 1}`}`}
+                    onClick={() => setSelectedIndex(idx)}
+                    className={`group relative aspect-[4/3] rounded-lg overflow-hidden border-2 text-left transition cursor-pointer ${
+                      isSelected ? 'border-[#B45309] ring-2 ring-amber-500/30' : 'border-stone-300 opacity-85 hover:opacity-100'
+                    }`}
+                  >
+                    {tileUrl && <img src={tileUrl} alt={img.title || `Mosaic tile ${idx + 1}`} loading="lazy" className="w-full h-full object-cover" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 10. Elegant Brand — Pearl-Framed Atelier Gallery With Centered Nameplate
+  if (arch === 'pearl_arch_atelier') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-12 sm:py-16">
+        <div className="w-full max-w-5xl mx-auto px-4 sm:px-8 space-y-5">
+          {mainStage('aspect-[16/9]')}
+          <div
+            style={{ backgroundColor: '#FDFCFB', borderColor: '#DDE3E0' }}
+            className="relative z-10 -mt-6 sm:-mt-10 max-w-2xl mx-auto rounded-xl border p-5 sm:p-6 text-center space-y-3"
+          >
+            {kickerEl}
+            {headingEl}
+            <div className="w-10 h-px bg-[#0F766E] mx-auto" />
+            {description && <p style={theme ? { color: theme.mutedInkColor } : undefined} className="text-xs sm:text-sm">{description}</p>}
+            {activePhoto.title && <div className="text-xs font-bold text-slate-900">{activePhoto.title} ({selectedIndex + 1} / {images.length})</div>}
+            <div className="flex justify-center pt-1">{thumbButtons(false)}</div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div style={{ backgroundColor, color: textColor }} className="w-full py-6 sm:py-9">
+    <div
+      data-gallery-layout={arch}
+      style={{ backgroundColor, color: textColor }}
+      className="w-full py-6 sm:py-9"
+    >
       <div className="w-full max-w-5xl mx-auto px-4 sm:px-8 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#1D4ED8] mb-1">
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span>Photo Gallery</span>
-            </div>
-            {title && <h3 className="text-lg sm:text-2xl font-extrabold tracking-tight">{title}</h3>}
-            {description && <p className="text-xs sm:text-sm opacity-75 mt-0.5">{description}</p>}
+            {kickerEl}
+            {headingEl}
+            {description && (
+              <p
+                style={themed && theme ? { color: theme.mutedInkColor } : undefined}
+                className={`text-xs sm:text-sm mt-0.5 ${themed ? '' : 'opacity-75'}`}
+              >
+                {description}
+              </p>
+            )}
           </div>
-          <span className="text-xs font-bold opacity-70 tabular-nums shrink-0">
+          <span
+            style={themed && theme ? { color: theme.mutedInkColor } : undefined}
+            className="text-xs font-bold opacity-75 tabular-nums shrink-0"
+          >
             {selectedIndex + 1} / {images.length}
           </span>
         </div>
 
         {/* Main Preview Image (updates cleanly in place — NO forced fullscreen lightbox) */}
-        <div className="relative w-full aspect-[16/10] sm:aspect-[16/9] overflow-hidden bg-slate-950/5 flex items-center justify-center">
-          {safeUrl ? (
-            <img
-              key={activePhoto.id}
-              src={safeUrl}
-              alt={activePhoto.title || title || 'Gallery preview'}
-              className="w-full h-full object-contain sm:object-cover transition-opacity duration-200"
-            />
-          ) : (
-            <div className="text-xs opacity-60 flex items-center gap-1.5">
-              <ImageIcon className="w-4 h-4" />
-              <span>No image available</span>
-            </div>
-          )}
-        </div>
+        {mainStage()}
 
-        {/* Active Photo Caption + Save Controls */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
-          <div className="min-w-0">
+        {/* Active Photo Caption */}
+        {(activePhoto.title || activePhoto.description) && (
+          <div className="min-w-0 pt-1">
             {activePhoto.title && (
               <div className="text-xs sm:text-sm font-extrabold truncate">{activePhoto.title}</div>
             )}
             {activePhoto.description && (
-              <p className="text-[11px] sm:text-xs opacity-75 leading-relaxed mt-0.5">
+              <p
+                style={themed && theme ? { color: theme.mutedInkColor } : undefined}
+                className={`text-[11px] sm:text-xs leading-relaxed mt-0.5 ${
+                  themed ? '' : 'opacity-75'
+                }`}
+              >
                 {activePhoto.description}
               </p>
             )}
           </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              disabled={isDownloading || !safeUrl}
-              onClick={() => void handleSaveImage()}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>{isDownloading ? 'Saving...' : 'Save Image'}</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={!safeUrl}
-              onClick={() => void handleCopyLink()}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-900 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
-            >
-              {copiedId === activePhoto.id ? (
-                <>
-                  <Check className="w-3.5 h-3.5 text-emerald-600" />
-                  <span className="text-emerald-700">Copied</span>
-                </>
-              ) : (
-                <>
-                  <Copy className="w-3.5 h-3.5 text-[#1D4ED8]" />
-                  <span>Save Link</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
+        )}
 
         {/* Compact Thumbnail Switcher Strip */}
-        {images.length > 1 && (
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-            {images.map((img, idx) => {
-              const thumbUrl = sanitizeWebMediaUrl(img.url);
-              const isSelected = idx === selectedIndex;
-              return (
-                <button
-                  key={img.id}
-                  type="button"
-                  aria-label={`Show ${img.title || `photo ${idx + 1}`}`}
-                  onClick={() => setSelectedIndex(idx)}
-                  className={`relative w-16 h-16 sm:w-20 sm:h-16 rounded-lg overflow-hidden border-2 shrink-0 transition cursor-pointer bg-slate-100 ${
-                    isSelected
-                      ? 'border-[#1D4ED8] ring-2 ring-blue-200 scale-[1.02]'
-                      : 'border-transparent opacity-75 hover:opacity-100'
-                  }`}
-                >
-                  {thumbUrl && (
-                    <img
-                      src={thumbUrl}
-                      alt={img.title || `Thumbnail ${idx + 1}`}
-                      loading="lazy"
-                      className="w-full h-full object-cover"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
+        {thumbButtons(false)}
       </div>
     </div>
   );
@@ -244,12 +583,167 @@ const MINI_PLAYER_DIMENSIONS: Record<MiniPlayerSize, { width: number; height: nu
   large: { width: 336, height: 234 },
 };
 
+interface ShowcaseTopCornerMenuProps {
+  page: WebCarouselPage;
+  isPreviewMode?: boolean;
+  onOpenAuth?: () => void;
+  onShowToast: (msg: string) => void;
+}
+
+function ShowcaseTopCornerMenu({
+  page,
+  isPreviewMode = false,
+  onOpenAuth,
+  onShowToast,
+}: ShowcaseTopCornerMenuProps) {
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setIsMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isMenuOpen]);
+
+  const handleShare = async () => {
+    setIsMenuOpen(false);
+    let shareUrl = '';
+    if (typeof window !== 'undefined') {
+      shareUrl = window.location.href;
+    }
+    if (!shareUrl || shareUrl.startsWith('about:') || shareUrl === 'blank') {
+      shareUrl = 'https://kingshop.pk';
+    }
+
+    const shareData = {
+      title: page.title || 'KING SHOP',
+      text: `${page.title ? `${page.title} — ` : ''}Explore KING SHOP online storefront!`,
+      url: shareUrl,
+    };
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share(shareData);
+        onShowToast('Shared successfully!');
+        return;
+      } catch (err: any) {
+        if (err?.name === 'AbortError') return;
+      }
+    }
+
+    // Fallback: Copy link
+    if (
+      typeof navigator !== 'undefined' &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.writeText === 'function'
+    ) {
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        onShowToast('KING SHOP link copied to clipboard!');
+        return;
+      } catch {
+        // fallback to toast below
+      }
+    }
+
+    onShowToast(`Link: ${shareUrl}`);
+  };
+
+  const handleLogin = () => {
+    setIsMenuOpen(false);
+    if (onOpenAuth) {
+      onOpenAuth();
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('king-shop-open-auth', { detail: 'login' }));
+    }
+    onShowToast('Opening KING SHOP Login...');
+  };
+
+  return (
+    <div
+      ref={menuRef}
+      data-showcase-corner-menu="true"
+      className={`fixed right-3 sm:right-6 z-[175] select-none ${
+        isPreviewMode ? 'top-14 sm:top-14' : 'top-3 sm:top-4'
+      } pt-[env(safe-area-inset-top,0px)] pr-[env(safe-area-inset-right,0px)]`}
+    >
+      <button
+        type="button"
+        onClick={() => setIsMenuOpen((prev) => !prev)}
+        aria-label="KING SHOP showcase menu"
+        aria-expanded={isMenuOpen}
+        className="w-9 h-9 rounded-full bg-slate-950/70 hover:bg-slate-900/90 text-white backdrop-blur-md border border-white/20 shadow-lg flex items-center justify-center transition active:scale-95 cursor-pointer drop-shadow-md"
+      >
+        <MoreVertical className="w-4 h-4 text-white" />
+      </button>
+
+      {isMenuOpen && (
+        <div
+          role="menu"
+          aria-label="Showcase page options"
+          className="absolute right-0 mt-2 w-48 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-white/15 text-white shadow-2xl py-1.5 z-[180] animate-in fade-in zoom-in-95 duration-150"
+        >
+          <button
+            type="button"
+            role="menuitem"
+            data-menu-item="login"
+            onClick={handleLogin}
+            className="w-full px-4 py-2.5 text-xs font-bold text-left flex items-center gap-2.5 hover:bg-white/10 transition cursor-pointer text-white"
+          >
+            <LogIn className="w-4 h-4 text-sky-400 shrink-0" />
+            <span>LOGIN</span>
+          </button>
+
+          <div className="my-1 border-t border-white/10" />
+
+          <button
+            type="button"
+            role="menuitem"
+            data-menu-item="share"
+            onClick={handleShare}
+            className="w-full px-4 py-2.5 text-xs font-bold text-left flex items-center gap-2.5 hover:bg-white/10 transition cursor-pointer text-white"
+          >
+            <Share2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>SHARE KING SHOP</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function WebCarouselPageView({
   page,
   isPreviewMode = false,
+  designStyleOverride,
   onBack,
   onNavigateToCatalog,
+  onBuyNow,
+  onMoreModels,
+  onOpenAuth,
 }: WebCarouselPageViewProps) {
+  const theme = useMemo(
+    () => getWebPageDesignTheme(designStyleOverride ?? page.designStyle),
+    [designStyleOverride, page.designStyle]
+  );
   const sectionsContainerRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
   const inlineVideoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
@@ -774,52 +1268,25 @@ export default function WebCarouselPageView({
     return () => window.clearInterval(timer);
   }, [bannerSlides.length, isPageVisible, prefersReducedMotion]);
 
-  const coverHeightClass =
-    cover.bannerHeight === 'compact'
-      ? 'min-h-[260px] sm:min-h-[320px]'
-      : cover.bannerHeight === 'tall'
-      ? 'min-h-[420px] sm:min-h-[540px]'
-      : cover.bannerHeight === 'hero'
-      ? 'min-h-[500px] sm:min-h-[640px]'
-      : 'min-h-[340px] sm:min-h-[430px]';
-
-  const objectPositionClass =
-    cover.imagePosition === 'top'
-      ? 'object-top'
-      : cover.imagePosition === 'bottom'
-      ? 'object-bottom'
-      : cover.imagePosition === 'left'
-      ? 'object-left'
-      : cover.imagePosition === 'right'
-      ? 'object-right'
-      : 'object-center';
-
-  const textAlignClass =
-    cover.textAlign === 'center'
-      ? 'items-center text-center mx-auto'
-      : cover.textAlign === 'right'
-      ? 'items-end text-right ml-auto'
-      : 'items-start text-left mr-auto';
-
-  const textPlacementClass =
-    cover.textPlacement === 'top'
-      ? 'justify-start pt-16 sm:pt-20 pb-8'
-      : cover.textPlacement === 'center'
-      ? 'justify-center py-12'
-      : 'justify-end pt-16 pb-8 sm:pb-12';
-
   const activeMiniDescriptor = activeVideoId ? videoDescriptorById.get(activeVideoId) || null : null;
   const miniDims = MINI_PLAYER_DIMENSIONS[miniSize];
 
+  const isThemed = theme.isCustomThemed;
+
   return (
     <div
-      style={{ backgroundColor: page.pageBackgroundColor || '#FFFFFF' }}
-      className="min-h-screen w-full text-slate-900 pb-24"
+      data-design-style={theme.id}
+      style={{
+        backgroundColor: isThemed ? theme.canvasBg : page.pageBackgroundColor || '#FFFFFF',
+        color: isThemed ? theme.inkColor : '#0F172A',
+        fontFamily: theme.bodyFont,
+      }}
+      className="min-h-screen w-full overflow-x-clip pb-36"
     >
       {isPreviewMode && (
         <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-center justify-between gap-3 text-xs font-extrabold text-amber-900">
           <span>
-            Super Admin Pre-Publish Preview Mode — Inspect mobile &amp; desktop layout before publishing live.
+            Super Admin Pre-Publish Preview Mode ({theme.name}) — Inspect mobile &amp; desktop layout before publishing live.
           </span>
           <button
             type="button"
@@ -835,6 +1302,14 @@ export default function WebCarouselPageView({
         </div>
       )}
 
+      {/* TOP CORNER MENU: LOGIN & SHARE KING SHOP */}
+      <ShowcaseTopCornerMenu
+        page={page}
+        isPreviewMode={isPreviewMode}
+        onOpenAuth={onOpenAuth}
+        onShowToast={showToast}
+      />
+
       {toastMsg && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[180] bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2">
           <Check className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -842,658 +1317,46 @@ export default function WebCarouselPageView({
         </div>
       )}
 
-      {/* PHASE 4: FIXED TOP BRAND COVER / HERO BANNER (Scrolls naturally with page, NOT sticky) */}
-      <section
-        aria-label="Brand Cover Hero Banner"
-        style={{
-          backgroundColor: cover.backgroundColor || '#0F172A',
-          color: cover.textColor || '#FFFFFF',
-        }}
-        className={`relative w-full overflow-hidden flex flex-col ${coverHeightClass} ${textPlacementClass}`}
-      >
-        {bannerSlides.map((slide, idx) => {
-          const isCurrent = idx === activeBannerIdx;
-          const slidePosClass =
-            slide.objectPosition === 'top'
-              ? 'object-top'
-              : slide.objectPosition === 'bottom'
-              ? 'object-bottom'
-              : slide.objectPosition === 'left'
-              ? 'object-left'
-              : slide.objectPosition === 'right'
-              ? 'object-right'
-              : objectPositionClass;
-          const transitionClass =
-            bannerSlides.length > 1 && !prefersReducedMotion
-              ? 'transition-opacity duration-700 ease-in-out'
-              : '';
-          return (
-            <img
-              key={slide.id}
-              src={slide.imageUrl}
-              alt={slide.alt}
-              aria-hidden={!isCurrent}
-              data-brand-banner-slide="true"
-              data-active={isCurrent ? 'true' : 'false'}
-              className={`absolute inset-0 w-full h-full ${
-                cover.imageFit === 'contain' ? 'object-contain' : 'object-cover'
-              } ${slidePosClass} ${transitionClass} ${
-                isCurrent ? 'opacity-100 z-[1]' : 'opacity-0 z-0 pointer-events-none'
-              }`}
-            />
-          );
-        })}
+      {(() => {
+        const layoutProps = {
+          page,
+          theme,
+          bannerSlides,
+          activeBannerIdx,
+          prefersReducedMotion,
+          visibleSections,
+          loadedVideoIds,
+          isMuted,
+          sectionsContainerRef,
+          sectionRefs,
+          inlineVideoRefs,
+          onBack,
+          onNavigateToCatalog,
+          onBuyNow,
+          onMoreModels,
+          onShowToast: showToast,
+          onCtaAction: handleCtaAction,
+          onInlineVideoPlay: handleInlineVideoPlay,
+          onInlineVideoPause: handleInlineVideoPause,
+          onPopOutMiniPlayer: handlePopOutMiniPlayer,
+          CompactMiniPhotoGallery,
+        };
+        return (
+          <>
+            <WebPageStructuredRenderer styleId={theme.id} layoutProps={layoutProps} />
 
-        {/* Overlay Scrim */}
-        <div
-          aria-hidden="true"
-          style={{
-            backgroundColor: cover.overlayColor || '#0F172A',
-            opacity: cover.overlayOpacity ?? 0.45,
-          }}
-          className="absolute inset-0 z-[2]"
-        />
-
-        {/* Hero Foreground Content */}
-        <div className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-8">
-          <div className={`max-w-2xl flex flex-col space-y-3 ${textAlignClass}`}>
-            {cover.showCompanyName && cover.companyName && (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/15 backdrop-blur-md border border-white/20 text-[11px] font-extrabold uppercase tracking-wider">
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                <span>{cover.companyName}</span>
-              </span>
-            )}
-
-            {cover.showHeading && cover.heading && (
-              <h1 className="text-2xl sm:text-4xl md:text-5xl font-black tracking-tight leading-[1.08]">
-                {cover.heading}
-              </h1>
-            )}
-
-            {cover.showSubtitle && cover.subtitle && (
-              <p className="text-xs sm:text-base opacity-90 leading-relaxed max-w-xl">
-                {cover.subtitle}
-              </p>
-            )}
-
-            {cover.ctaText && cover.ctaActionType !== 'none' && (
-              <div className="pt-2">
-                <button
-                  type="button"
-                  onClick={() => handleCtaAction(cover.ctaActionType, cover.ctaDestination)}
-                  className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs sm:text-sm font-extrabold shadow-lg shadow-blue-900/25 inline-flex items-center gap-2 transition cursor-pointer"
-                >
-                  <span>{cover.ctaText}</span>
-                  <ArrowUpRight className="w-4 h-4" />
-                </button>
+            {/* FIXED VIEWPORT BOTTOM ACTION BAR */}
+            <div
+              data-viewport-bottom-action-bar="true"
+              className="fixed bottom-0 left-0 right-0 z-[170] px-4 py-3 sm:py-3.5 backdrop-blur-md bg-black/60 border-t border-white/10 pb-[env(safe-area-inset-bottom,16px)]"
+            >
+              <div className="max-w-4xl mx-auto flex items-center justify-center">
+                <BuyNowAndMoreModelsButtons props={layoutProps} centered />
               </div>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* PHASE 5: DYNAMIC CUSTOM SECTIONS IN ADMIN ORDER (Continuous Web-Style Page Flow) */}
-      <div ref={sectionsContainerRef} className="w-full">
-        {visibleSections.map((section: WebPageSection) => {
-          const secBg = section.backgroundColor || '#FFFFFF';
-          const secText = section.textColor || '#0F172A';
-
-          if (section.type === 'heading_description') {
-            const alignClass =
-              section.align === 'left'
-                ? 'text-left'
-                : section.align === 'right'
-                ? 'text-right ml-auto'
-                : 'text-center mx-auto';
-            return (
-              <section
-                key={section.id}
-                ref={(el) => {
-                  sectionRefs.current[section.id] = el;
-                }}
-                style={{ backgroundColor: secBg, color: secText }}
-                className="w-full py-6 sm:py-9"
-              >
-                <div className="w-full max-w-5xl mx-auto px-4 sm:px-8">
-                  <div className={`max-w-3xl space-y-2.5 ${alignClass}`}>
-                    {section.eyebrow && (
-                      <div className="text-[11px] font-extrabold uppercase tracking-widest text-[#1D4ED8]">
-                        {section.eyebrow}
-                      </div>
-                    )}
-                    {section.heading && (
-                      <h2 className="text-xl sm:text-3xl font-black tracking-tight leading-tight">
-                        {section.heading}
-                      </h2>
-                    )}
-                    {section.description && (
-                      <p className="text-sm sm:text-base opacity-80 leading-relaxed whitespace-pre-line">
-                        {section.description}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              </section>
-            );
-          }
-
-          if (section.type === 'image') {
-            const safeImg = sanitizeWebMediaUrl(section.imageUrl);
-            const aspectCls =
-              section.aspectRatio === 'square'
-                ? 'aspect-square max-w-xl mx-auto overflow-hidden'
-                : section.aspectRatio === 'portrait'
-                ? 'aspect-[3/4] max-w-md mx-auto overflow-hidden'
-                : section.aspectRatio === 'wide'
-                ? 'aspect-[16/9] w-full overflow-hidden'
-                : 'w-full';
-            const imgElement = safeImg ? (
-              <div className={aspectCls}>
-                <img
-                  src={safeImg}
-                  alt={section.alt || section.caption || 'Showcase visual'}
-                  loading="lazy"
-                  className={
-                    section.aspectRatio === 'auto'
-                      ? 'w-full h-auto block'
-                      : 'w-full h-full object-cover block'
-                  }
-                />
-              </div>
-            ) : null;
-
-            return (
-              <section
-                key={section.id}
-                ref={(el) => {
-                  sectionRefs.current[section.id] = el;
-                }}
-                style={{ backgroundColor: secBg, color: secText }}
-                className={`w-full ${section.fullWidth ? 'py-2 sm:py-4' : 'py-5 sm:py-8'}`}
-              >
-                {section.fullWidth ? (
-                  <>
-                    {imgElement}
-                    {section.caption && (
-                      <div className="w-full max-w-5xl mx-auto px-4 sm:px-8 pt-2.5">
-                        <p className="text-xs sm:text-sm opacity-80 leading-relaxed">
-                          {section.caption}
-                        </p>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div className="w-full max-w-5xl mx-auto px-4 sm:px-8 space-y-2.5">
-                    {imgElement}
-                    {section.caption && (
-                      <p className="text-xs sm:text-sm opacity-80 leading-relaxed">
-                        {section.caption}
-                      </p>
-                    )}
-                  </div>
-                )}
-              </section>
-            );
-          }
-
-          if (section.type === 'full_image_screen') {
-            const safeImg = sanitizeWebMediaUrl(section.imageUrl);
-            if (!safeImg) return null;
-            const posClass =
-              section.objectPosition === 'top'
-                ? 'object-top'
-                : section.objectPosition === 'bottom'
-                ? 'object-bottom'
-                : section.objectPosition === 'left'
-                ? 'object-left'
-                : section.objectPosition === 'right'
-                ? 'object-right'
-                : 'object-center';
-            const fitClass = section.objectFit === 'contain' ? 'object-contain' : 'object-cover';
-
-            return (
-              <section
-                key={section.id}
-                ref={(el) => {
-                  sectionRefs.current[section.id] = el;
-                }}
-                data-full-image-screen="true"
-                aria-label={section.alt || 'Full screen showcase visual'}
-                className="w-full p-0 m-0 overflow-hidden bg-slate-950"
-              >
-                <img
-                  src={safeImg}
-                  alt={section.alt || 'Full screen showcase visual'}
-                  loading="lazy"
-                  className={`block w-full h-[100svh] min-h-[480px] ${fitClass} ${posClass}`}
-                />
-              </section>
-            );
-          }
-
-          if (section.type === 'image_text') {
-            const safeImg = sanitizeWebMediaUrl(section.imageUrl);
-            const safeCta = sanitizeWebLinkUrl(section.ctaUrl);
-            return (
-              <section
-                key={section.id}
-                ref={(el) => {
-                  sectionRefs.current[section.id] = el;
-                }}
-                style={{ backgroundColor: secBg, color: secText }}
-                className="w-full py-6 sm:py-10"
-              >
-                <div className="w-full max-w-5xl mx-auto px-4 sm:px-8">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-10 items-center">
-                    <div className={section.layout === 'image_right' ? 'md:order-2' : ''}>
-                      {safeImg && (
-                        <div className="aspect-[4/3] w-full overflow-hidden">
-                          <img
-                            src={safeImg}
-                            alt={section.heading || 'Featured image'}
-                            loading="lazy"
-                            className="w-full h-full object-cover block"
-                          />
-                        </div>
-                      )}
-                    </div>
-                    <div className="space-y-3">
-                      {section.heading && (
-                        <h3 className="text-xl sm:text-2xl font-black tracking-tight leading-snug">
-                          {section.heading}
-                        </h3>
-                      )}
-                      {section.body && (
-                        <p className="text-sm sm:text-base opacity-80 leading-relaxed whitespace-pre-line">
-                          {section.body}
-                        </p>
-                      )}
-                      {section.ctaText && (
-                        <div className="pt-1">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              safeCta
-                                ? handleCtaAction('external_url', safeCta)
-                                : handleCtaAction('open_catalog', '')
-                            }
-                            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
-                          >
-                            <span>{section.ctaText}</span>
-                            <ArrowUpRight className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </section>
-            );
-          }
-
-          if (section.type === 'video' || section.type === 'video_text') {
-            const safeVideo = sanitizeWebMediaUrl(section.videoUrl);
-            const safePoster = sanitizeWebMediaUrl(section.posterUrl);
-            const isLoaded = Boolean(loadedVideoIds[section.id]);
-            const aspectCls =
-              section.aspectMode === 'compact'
-                ? 'max-w-lg mx-auto aspect-video'
-                : section.aspectMode === 'immersive'
-                ? 'w-full aspect-[21/9]'
-                : 'w-full aspect-video';
-
-            const renderVideoBox = () => (
-              <div
-                data-video-section-id={section.id}
-                ref={(el) => {
-                  sectionRefs.current[section.id] = el;
-                }}
-                className={`relative overflow-hidden bg-black ${
-                  section.type === 'video' ? aspectCls : 'w-full aspect-video'
-                }`}
-              >
-                {safeVideo ? (
-                  <video
-                    ref={(el) => {
-                      inlineVideoRefs.current[section.id] = el;
-                    }}
-                    src={isLoaded ? safeVideo : undefined}
-                    poster={safePoster || undefined}
-                    controls
-                    muted={isMuted}
-                    loop
-                    playsInline
-                    preload="metadata"
-                    onPlay={() => handleInlineVideoPlay(section.id)}
-                    onPause={() => handleInlineVideoPause(section.id)}
-                    className="block w-full h-full object-cover"
-                  />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs">
-                    Video not uploaded yet
-                  </div>
-                )}
-
-                {safeVideo && page.miniPlayer?.enabled !== false && (
-                  <button
-                    type="button"
-                    onClick={() => handlePopOutMiniPlayer(section.id)}
-                    className="absolute top-3 right-3 px-2.5 py-1.5 rounded-lg bg-slate-950/80 hover:bg-slate-900 text-white text-[11px] font-bold flex items-center gap-1.5 backdrop-blur-md border border-white/15 cursor-pointer"
-                  >
-                    <PictureInPicture2 className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Mini-Player</span>
-                  </button>
-                )}
-              </div>
-            );
-
-            if (section.type === 'video') {
-              const isImmersive = section.aspectMode === 'immersive';
-              return (
-                <section
-                  key={section.id}
-                  style={{ backgroundColor: secBg, color: secText }}
-                  className="w-full py-5 sm:py-8 space-y-3"
-                >
-                  {section.title && (
-                    <div className="w-full max-w-5xl mx-auto px-4 sm:px-8">
-                      <h3 className="text-lg sm:text-xl font-extrabold tracking-tight">
-                        {section.title}
-                      </h3>
-                    </div>
-                  )}
-                  {isImmersive ? (
-                    renderVideoBox()
-                  ) : (
-                    <div className="w-full max-w-5xl mx-auto px-4 sm:px-8">
-                      {renderVideoBox()}
-                    </div>
-                  )}
-                  {section.caption && (
-                    <div className="w-full max-w-5xl mx-auto px-4 sm:px-8">
-                      <p className="text-xs sm:text-sm opacity-75 leading-relaxed">
-                        {section.caption}
-                      </p>
-                    </div>
-                  )}
-                </section>
-              );
-            }
-
-            const vText = section as WebVideoTextSection;
-            return (
-              <section
-                key={section.id}
-                style={{ backgroundColor: secBg, color: secText }}
-                className="w-full py-6 sm:py-10"
-              >
-                <div className="w-full max-w-5xl mx-auto px-4 sm:px-8">
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-6 sm:gap-10 items-center">
-                    <div className={vText.layout === 'video_right' ? 'md:order-2' : ''}>
-                      {renderVideoBox()}
-                    </div>
-                    <div className="space-y-3">
-                      {vText.heading && (
-                        <h3 className="text-xl sm:text-2xl font-black tracking-tight leading-snug">
-                          {vText.heading}
-                        </h3>
-                      )}
-                      {vText.body && (
-                        <p className="text-sm sm:text-base opacity-80 leading-relaxed whitespace-pre-line">
-                          {vText.body}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </section>
-            );
-          }
-
-          if (section.type === 'promo_banner') {
-            const safeImg = sanitizeWebMediaUrl(section.imageUrl);
-            return (
-              <section
-                key={section.id}
-                ref={(el) => {
-                  sectionRefs.current[section.id] = el;
-                }}
-                style={{ backgroundColor: secBg, color: secText }}
-                className="relative w-full overflow-hidden py-10 sm:py-14"
-              >
-                {safeImg && (
-                  <img
-                    src={safeImg}
-                    alt={section.heading}
-                    loading="lazy"
-                    className="absolute inset-0 w-full h-full object-cover opacity-20"
-                  />
-                )}
-                <div className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-8 flex flex-col md:flex-row md:items-center justify-between gap-5">
-                  <div className="space-y-2 max-w-2xl">
-                    {section.eyebrow && (
-                      <span
-                        style={{ color: section.accentColor || '#FACC15' }}
-                        className="text-[11px] font-extrabold uppercase tracking-widest block"
-                      >
-                        {section.eyebrow}
-                      </span>
-                    )}
-                    {section.heading && (
-                      <h3 className="text-xl sm:text-3xl font-black tracking-tight leading-tight">
-                        {section.heading}
-                      </h3>
-                    )}
-                    {section.body && (
-                      <p className="text-sm sm:text-base opacity-90 leading-relaxed">
-                        {section.body}
-                      </p>
-                    )}
-                  </div>
-
-                  {section.ctaText && section.ctaActionType !== 'none' && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCtaAction(section.ctaActionType, section.ctaDestination)
-                      }
-                      className="min-h-[44px] px-5 py-2.5 rounded-2xl bg-white text-[#1D4ED8] hover:bg-blue-50 text-xs sm:text-sm font-extrabold inline-flex items-center gap-2 transition shrink-0 cursor-pointer"
-                    >
-                      {section.ctaActionType === 'whatsapp' && (
-                        <MessageCircle className="w-4 h-4 text-emerald-600" />
-                      )}
-                      <span>{section.ctaText}</span>
-                      <ArrowUpRight className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </section>
-            );
-          }
-
-          if (section.type === 'horizontal_carousel') {
-            return (
-              <section
-                key={section.id}
-                ref={(el) => {
-                  sectionRefs.current[section.id] = el;
-                }}
-                style={{ backgroundColor: secBg, color: secText }}
-                className="w-full py-6 sm:py-9"
-              >
-                <div className="w-full max-w-5xl mx-auto px-4 sm:px-8 space-y-4">
-                  <div>
-                    {section.title && (
-                      <h3 className="text-lg sm:text-xl font-extrabold tracking-tight">
-                        {section.title}
-                      </h3>
-                    )}
-                    {section.subtitle && (
-                      <p className="text-xs sm:text-sm opacity-75 mt-0.5">{section.subtitle}</p>
-                    )}
-                  </div>
-
-                  {section.items.length > 0 ? (
-                    <div className="flex gap-3 overflow-x-auto snap-x snap-mandatory pb-1 scrollbar-none">
-                      {section.items.map((card) => {
-                        const cardImg = sanitizeWebMediaUrl(card.imageUrl);
-                        const cardLink = sanitizeWebLinkUrl(card.ctaUrl);
-                        const cardClassName =
-                          'group relative shrink-0 w-[230px] sm:w-[260px] aspect-[4/3] snap-start rounded-2xl border border-slate-200 bg-slate-100 overflow-hidden shadow-sm block';
-                        const cardContent = (
-                          <>
-                            {cardImg && (
-                              <img
-                                src={cardImg}
-                                alt={card.title || section.title || 'Featured Edition'}
-                                loading="lazy"
-                                className="block w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-[1.03]"
-                              />
-                            )}
-                            {card.badge && (
-                              <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-white/95 text-[#1D4ED8] text-[10px] font-extrabold shadow-sm">
-                                {card.badge}
-                              </span>
-                            )}
-                          </>
-                        );
-
-                        return cardLink ? (
-                          <a
-                            key={card.id}
-                            href={cardLink}
-                            target={cardLink.startsWith('http') ? '_blank' : '_self'}
-                            rel="noopener noreferrer"
-                            aria-label={card.title || section.title || 'Open featured link'}
-                            data-horizontal-carousel-card="true"
-                            className={cardClassName}
-                          >
-                            {cardContent}
-                          </a>
-                        ) : (
-                          <div
-                            key={card.id}
-                            role="img"
-                            aria-label={card.title || section.title || 'Featured Edition'}
-                            data-horizontal-carousel-card="true"
-                            className={cardClassName}
-                          >
-                            {cardContent}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <p className="text-xs opacity-60">No carousel cards configured yet.</p>
-                  )}
-                </div>
-              </section>
-            );
-          }
-
-          if (section.type === 'photo_gallery') {
-            const gSec = section as WebPhotoGallerySection;
-            return (
-              <section
-                key={section.id}
-                ref={(el) => {
-                  sectionRefs.current[section.id] = el;
-                }}
-              >
-                <CompactMiniPhotoGallery
-                  title={gSec.title}
-                  description={gSec.description}
-                  images={gSec.images}
-                  backgroundColor={secBg}
-                  textColor={secText}
-                  onCopySuccess={showToast}
-                />
-              </section>
-            );
-          }
-
-          if (section.type === 'custom_content') {
-            const bgImg = sanitizeWebMediaUrl(section.backgroundImageUrl);
-            const padCls =
-              section.padding === 'compact'
-                ? 'py-5 sm:py-7'
-                : section.padding === 'spacious'
-                ? 'py-10 sm:py-16'
-                : 'py-7 sm:py-11';
-            const ctaLink = sanitizeWebLinkUrl(section.ctaUrl);
-            return (
-              <section
-                key={section.id}
-                ref={(el) => {
-                  sectionRefs.current[section.id] = el;
-                }}
-                style={{ backgroundColor: secBg, color: secText }}
-                className={`relative w-full overflow-hidden ${padCls}`}
-              >
-                {bgImg && (
-                  <img
-                    src={bgImg}
-                    alt={section.heading || 'Custom section backdrop'}
-                    loading="lazy"
-                    className="absolute inset-0 w-full h-full object-cover opacity-15"
-                  />
-                )}
-                <div className="relative z-10 w-full max-w-5xl mx-auto px-4 sm:px-8">
-                  <div className="max-w-3xl space-y-2.5">
-                    {section.eyebrow && (
-                      <div
-                        style={{ color: section.accentColor || '#1D4ED8' }}
-                        className="text-[11px] font-extrabold uppercase tracking-widest"
-                      >
-                        {section.eyebrow}
-                      </div>
-                    )}
-                    {section.heading && (
-                      <h3 className="text-xl sm:text-2xl font-black tracking-tight">
-                        {section.heading}
-                      </h3>
-                    )}
-                    {section.body && (
-                      <p className="text-sm sm:text-base opacity-85 leading-relaxed whitespace-pre-line">
-                        {section.body}
-                      </p>
-                    )}
-                    {section.ctaText && (
-                      <div className="pt-2">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            ctaLink
-                              ? handleCtaAction('external_url', ctaLink)
-                              : handleCtaAction('open_catalog', '')
-                          }
-                          className="min-h-[40px] px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] text-white text-xs font-extrabold inline-flex items-center gap-1.5 transition cursor-pointer"
-                        >
-                          <span>{section.ctaText}</span>
-                          <ArrowUpRight className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </section>
-            );
-          }
-
-          return null;
-        })}
-
-        {/* PHASE 7: PAGE-LEVEL COMPACT MINI PHOTO GALLERY (when enabled with photos) */}
-        {page.miniGallery?.enabled && page.miniGallery.images.length > 0 && (
-          <CompactMiniPhotoGallery
-            title={page.miniGallery.title}
-            description={page.miniGallery.description}
-            images={page.miniGallery.images}
-            backgroundColor={page.pageBackgroundColor || '#FFFFFF'}
-            onCopySuccess={showToast}
-          />
-        )}
-      </div>
+            </div>
+          </>
+        );
+      })()}
 
       {/* PHASE 6: YOUTUBE-STYLE SAME-PAGE FLOATING DRAGGABLE MINI-PLAYER */}
       {isMiniPlayerOpen && activeMiniDescriptor && (

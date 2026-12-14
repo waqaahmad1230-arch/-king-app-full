@@ -560,7 +560,15 @@ export async function updateLeaderboardPrivacy(optOut: boolean): Promise<{
 export async function fetchKingShopAdminOverview(): Promise<KingShopAdminOverview> {
   const headers = await getAuthHeaders();
   const res = await fetch('/api/shop/admin/overview', { headers });
-  return parseJsonResponse<KingShopAdminOverview>(res, 'Failed to load KING Shop admin data');
+  const raw = await parseJsonResponse<KingShopAdminOverview>(res, 'Failed to load KING Shop admin data');
+  return {
+    ...raw,
+    transactions: Array.isArray(raw?.transactions) ? raw.transactions : [],
+    coupons: Array.isArray(raw?.coupons) ? raw.coupons : [],
+    orders: Array.isArray(raw?.orders) ? raw.orders : [],
+    vipProfiles: Array.isArray(raw?.vipProfiles) ? raw.vipProfiles : [],
+    auditLogs: Array.isArray(raw?.auditLogs) ? raw.auditLogs : [],
+  };
 }
 
 export async function updateKingShopAdminSettings(

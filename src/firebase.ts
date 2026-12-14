@@ -5,6 +5,8 @@ import {
   memoryLocalCache,
   doc,
   getDocFromServer,
+  disableNetwork,
+  enableNetwork,
 } from "firebase/firestore";
 import { getStorage } from "firebase/storage";
 import { getAuth, setPersistence, browserLocalPersistence } from "firebase/auth";
@@ -18,7 +20,7 @@ export const db = (() => {
       return initializeFirestore(
         app,
         {
-          experimentalAutoDetectLongPolling: true,
+          experimentalForceLongPolling: true,
           localCache: memoryLocalCache(),
         },
         firebaseConfig.firestoreDatabaseId
@@ -33,10 +35,23 @@ export const db = (() => {
 export const storage = getStorage(app);
 export const auth = getAuth(app);
 
-// Enable browserLocalPersistence so auth persists across sessions and reloads
+// Enable browserLocalPersistence and align Firestore network state with browser connectivity
 if (typeof window !== "undefined") {
   setPersistence(auth, browserLocalPersistence).catch((err) => {
     console.warn("Failed to set auth persistence:", err);
+  });
+
+  // Pause Firestore network attempts cleanly while device is known offline, and resume on reconnect
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    void disableNetwork(db).catch(() => {});
+  }
+
+  window.addEventListener("offline", () => {
+    void disableNetwork(db).catch(() => {});
+  });
+
+  window.addEventListener("online", () => {
+    void enableNetwork(db).catch(() => {});
   });
 
   // Startup Firestore connectivity validation per Firebase integration guidelines
@@ -50,12 +65,16 @@ if (typeof window !== "undefined") {
       }
       await getDocFromServer(doc(db, "test", "connection"));
     } catch (error: any) {
-      if (error?.code === 'not-found' || error?.code === 'permission-denied') {
+      if (error?.code === "not-found" || error?.code === "permission-denied") {
         return;
       }
       if (
-        error instanceof Error &&
-        (error.message.includes("the client is offline") || error.message.includes("unavailable") || error.message.includes("The operation could not be completed"))
+        error?.code === "unavailable" ||
+        error?.code === "deadline-exceeded" ||
+        (error instanceof Error &&
+          (error.message.includes("the client is offline") ||
+            error.message.includes("unavailable") ||
+            error.message.includes("The operation could not be completed")))
       ) {
         console.warn("[Firestore] Operating in offline mode / backend unreachable temporarily.");
         return;
