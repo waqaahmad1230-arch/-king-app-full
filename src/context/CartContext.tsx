@@ -3,6 +3,7 @@ import type { CatalogProduct } from '../types/catalog';
 
 export interface CartItem {
   productId: string;
+  variantId?: string;
   name: string;
   category: string;
   imageUrl: string;
@@ -18,15 +19,54 @@ export interface CartItem {
   ptaStatus?: 'official_pta_approved' | 'non_pta';
   condition?: 'new' | 'used';
   warranty?: string;
+  tradeInSelected?: boolean;
+}
+
+export interface CartSelectionOptions {
+  variant?: {
+    id: string;
+    ram: string;
+    storage: string;
+    price: number;
+    stock: number;
+    isActive?: boolean;
+    color?: string;
+  } | null;
+  color?: string;
+  ram?: string;
+  storage?: string;
+  condition?: 'new' | 'used';
+  tradeInSelected?: boolean;
+}
+
+export function getCartItemKey(
+  item: Pick<
+    CartItem,
+    'productId' | 'variantId' | 'color' | 'ram' | 'storage' | 'condition' | 'tradeInSelected'
+  >
+): string {
+  return [
+    item.productId,
+    item.variantId || '',
+    (item.color || '').trim().toLowerCase(),
+    (item.ram || '').trim().toLowerCase(),
+    (item.storage || '').trim().toLowerCase(),
+    (item.condition || '').trim().toLowerCase(),
+    item.tradeInSelected ? 'tradein' : '',
+  ].join('::');
 }
 
 interface CartContextValue {
   items: CartItem[];
   totalItemsCount: number;
   subtotal: number;
-  addItem: (product: CatalogProduct, quantity?: number) => { ok: boolean; reason?: string };
-  updateQuantity: (productId: string, quantity: number) => void;
-  removeItem: (productId: string) => void;
+  addItem: (
+    product: CatalogProduct,
+    quantity?: number,
+    selection?: CartSelectionOptions
+  ) => { ok: boolean; reason?: string };
+  updateQuantity: (productIdOrKey: string, quantity: number) => void;
+  removeItem: (productIdOrKey: string) => void;
   clearCart: () => void;
   syncWithCatalog: (products: CatalogProduct[]) => void;
 }
@@ -63,87 +103,121 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     }
   }, [items]);
 
-  const addItem = useCallback((product: CatalogProduct, quantity = 1): { ok: boolean; reason?: string } => {
-    const stock = Math.max(0, Math.floor(Number(product.stock) || 0));
-    if (stock <= 0 || product.isActive === false) {
-      return { ok: false, reason: 'This product is currently out of stock.' };
-    }
-    const maxAllowed = Math.min(20, stock);
-    const reqQty = Math.max(1, Math.floor(quantity || 1));
-    const unitPrice = resolveProductUnitPrice(product);
-    if (unitPrice <= 0) {
-      return { ok: false, reason: 'Invalid product pricing.' };
-    }
+  const addItem = useCallback(
+    (
+      product: CatalogProduct,
+      quantity = 1,
+      selection?: CartSelectionOptions
+    ): { ok: boolean; reason?: string } => {
+      if (product.isActive === false) {
+        return { ok: false, reason: 'This product is currently unavailable.' };
+      }
 
-    let cappedNotice: string | undefined;
-    setItems((prev) => {
-      const idx = prev.findIndex((entry) => entry.productId === product.id);
-      if (idx >= 0) {
-        const existing = prev[idx];
-        const nextQty = Math.min(maxAllowed, existing.quantity + reqQty);
-        if (existing.quantity + reqQty > maxAllowed) {
+      const activeVar = selection?.variant || null;
+      if (activeVar && activeVar.isActive === false) {
+        return { ok: false, reason: 'This selected combination is currently unavailable.' };
+      }
+
+      const rawStock = activeVar ? Number(activeVar.stock) : Number(product.stock);
+      const stock = Math.max(0, Math.floor(rawStock || 0));
+      if (stock <= 0) {
+        return { ok: false, reason: 'This selection is currently out of stock.' };
+      }
+
+      const maxAllowed = Math.min(20, stock);
+      const reqQty = Math.max(1, Math.floor(quantity || 1));
+      const unitPrice = activeVar
+        ? Math.round(Number(activeVar.price) || 0)
+        : resolveProductUnitPrice(product);
+      if (unitPrice <= 0) {
+        return { ok: false, reason: 'Invalid product pricing.' };
+      }
+
+      const resolvedOriginalPrice = activeVar
+        ? unitPrice
+        : Math.round(Number(product.originalPrice) || unitPrice);
+      const resolvedColor = (selection?.color || activeVar?.color || product.color || '').trim() || undefined;
+      const resolvedRam = (selection?.ram || activeVar?.ram || product.ram || '').trim() || undefined;
+      const resolvedStorage = (selection?.storage || activeVar?.storage || product.storage || '').trim() || undefined;
+      const resolvedCondition = selection?.condition || product.condition;
+      const resolvedTradeIn = Boolean(selection?.tradeInSelected && product.tradeInEligible);
+
+      const candidateEntry: CartItem = {
+        productId: product.id,
+        variantId: activeVar?.id,
+        name: product.name,
+        category: product.category,
+        imageUrl: product.imageUrls?.[0] || '',
+        unitPrice,
+        originalPrice: resolvedOriginalPrice,
+        quantity: Math.min(maxAllowed, reqQty),
+        maxStock: maxAllowed,
+        brand: product.brand,
+        model: product.model,
+        ram: resolvedRam,
+        storage: resolvedStorage,
+        color: resolvedColor,
+        ptaStatus: product.ptaStatus,
+        condition: resolvedCondition,
+        warranty: product.warranty,
+        ...(resolvedTradeIn ? { tradeInSelected: true } : {}),
+      };
+      const candidateKey = getCartItemKey(candidateEntry);
+
+      let cappedNotice: string | undefined;
+      setItems((prev) => {
+        const idx = prev.findIndex((entry) => getCartItemKey(entry) === candidateKey);
+        if (idx >= 0) {
+          const existing = prev[idx];
+          const nextQty = Math.min(maxAllowed, existing.quantity + reqQty);
+          if (existing.quantity + reqQty > maxAllowed) {
+            cappedNotice = `Only ${maxAllowed} units available right now.`;
+          }
+          const next = [...prev];
+          next[idx] = {
+            ...existing,
+            ...candidateEntry,
+            imageUrl: product.imageUrls?.[0] || existing.imageUrl || '',
+            quantity: nextQty,
+          };
+          return next;
+        }
+
+        if (reqQty > maxAllowed) {
           cappedNotice = `Only ${maxAllowed} units available right now.`;
         }
-        const next = [...prev];
-        next[idx] = {
-          ...existing,
-          name: product.name,
-          category: product.category,
-          imageUrl: product.imageUrls?.[0] || existing.imageUrl || '',
-          unitPrice,
-          originalPrice: Math.round(Number(product.originalPrice) || unitPrice),
-          quantity: nextQty,
-          maxStock: maxAllowed,
-        };
-        return next;
-      }
+        return [...prev, candidateEntry];
+      });
 
-      const initialQty = Math.min(maxAllowed, reqQty);
-      if (reqQty > maxAllowed) {
-        cappedNotice = `Only ${maxAllowed} units available right now.`;
-      }
-      return [
-        ...prev,
-        {
-          productId: product.id,
-          name: product.name,
-          category: product.category,
-          imageUrl: product.imageUrls?.[0] || '',
-          unitPrice,
-          originalPrice: Math.round(Number(product.originalPrice) || unitPrice),
-          quantity: initialQty,
-          maxStock: maxAllowed,
-          brand: product.brand,
-          model: product.model,
-          ram: product.ram,
-          storage: product.storage,
-          color: product.color,
-          ptaStatus: product.ptaStatus,
-          condition: product.condition,
-          warranty: product.warranty,
-        },
-      ];
-    });
+      return { ok: true, reason: cappedNotice };
+    },
+    []
+  );
 
-    return { ok: true, reason: cappedNotice };
-  }, []);
-
-  const updateQuantity = useCallback((productId: string, quantity: number) => {
+  const updateQuantity = useCallback((productIdOrKey: string, quantity: number) => {
     const qty = Math.floor(quantity);
     setItems((prev) => {
       if (qty <= 0) {
-        return prev.filter((item) => item.productId !== productId);
+        return prev.filter(
+          (item) => getCartItemKey(item) !== productIdOrKey && item.productId !== productIdOrKey
+        );
       }
       return prev.map((item) => {
-        if (item.productId !== productId) return item;
+        if (getCartItemKey(item) !== productIdOrKey && item.productId !== productIdOrKey) {
+          return item;
+        }
         const limit = Math.max(1, Math.min(20, item.maxStock || 20));
         return { ...item, quantity: Math.max(1, Math.min(limit, qty)) };
       });
     });
   }, []);
 
-  const removeItem = useCallback((productId: string) => {
-    setItems((prev) => prev.filter((item) => item.productId !== productId));
+  const removeItem = useCallback((productIdOrKey: string) => {
+    setItems((prev) =>
+      prev.filter(
+        (item) => getCartItemKey(item) !== productIdOrKey && item.productId !== productIdOrKey
+      )
+    );
   }, []);
 
   const clearCart = useCallback(() => {
@@ -159,25 +233,71 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       const next = prev.map((item) => {
         const live = byId.get(item.productId);
         if (!live) return item;
-        const stock = Math.max(0, Math.floor(Number(live.stock) || 0));
-        const unitPrice = resolveProductUnitPrice(live);
+
+        const liveVariants = Array.isArray(live.variants) ? live.variants : [];
+        let matchedVar: NonNullable<CatalogProduct['variants']>[number] | undefined;
+        let isVariantItem = false;
+
+        if (liveVariants.length > 0 && (item.variantId || item.ram || item.storage || item.color)) {
+          isVariantItem = true;
+          const hasColorVariants = liveVariants.some((v) => Boolean(v.color && v.color.trim()));
+          matchedVar =
+            (item.variantId ? liveVariants.find((v) => v.id === item.variantId) : undefined) ||
+            liveVariants.find((v) => {
+              const colorOk =
+                !hasColorVariants ||
+                !item.color ||
+                !v.color ||
+                v.color.trim().toLowerCase() === item.color.trim().toLowerCase();
+              const ramOk = !item.ram || v.ram.trim().toLowerCase() === item.ram.trim().toLowerCase();
+              const romOk =
+                !item.storage || v.storage.trim().toLowerCase() === item.storage.trim().toLowerCase();
+              return colorOk && ramOk && romOk;
+            });
+        }
+
+        const stock =
+          live.isActive === false
+            ? 0
+            : isVariantItem
+            ? matchedVar && matchedVar.isActive !== false
+              ? Math.max(0, Math.floor(Number(matchedVar.stock) || 0))
+              : 0
+            : Math.max(0, Math.floor(Number(live.stock) || 0));
+
+        const unitPrice =
+          isVariantItem && matchedVar
+            ? Math.round(Number(matchedVar.price) || 0)
+            : isVariantItem
+            ? item.unitPrice
+            : resolveProductUnitPrice(live);
+
+        const nextOriginalPrice = isVariantItem
+          ? unitPrice
+          : Math.round(Number(live.originalPrice) || unitPrice);
+
         const maxStock = Math.min(20, stock);
         const clampedQty = stock > 0 ? Math.min(item.quantity, maxStock) : item.quantity;
+        const nextVariantId = matchedVar?.id || item.variantId;
+
         if (
           live.name !== item.name ||
           unitPrice !== item.unitPrice ||
+          nextOriginalPrice !== item.originalPrice ||
           maxStock !== item.maxStock ||
           clampedQty !== item.quantity ||
+          nextVariantId !== item.variantId ||
           (live.imageUrls?.[0] || '') !== item.imageUrl
         ) {
           changed = true;
           return {
             ...item,
+            variantId: nextVariantId,
             name: live.name,
             category: live.category,
             imageUrl: live.imageUrls?.[0] || item.imageUrl,
             unitPrice,
-            originalPrice: Math.round(Number(live.originalPrice) || unitPrice),
+            originalPrice: nextOriginalPrice,
             maxStock,
             quantity: clampedQty,
           };

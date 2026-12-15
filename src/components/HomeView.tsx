@@ -959,20 +959,24 @@ export default function HomeView({
           </div>
 
           {/* Right Side: Compact Small Product Thumbnail */}
-          <div className="w-24 h-24 sm:w-28 sm:h-28 shrink-0 rounded-xl bg-slate-100 border border-slate-200 overflow-hidden flex items-center justify-center">
+          <div className="relative w-24 h-24 sm:w-28 sm:h-28 shrink-0 rounded-xl bg-[#F8FAFC] border border-slate-200 overflow-hidden">
             {thumb && !failedImages[cardKey] ? (
-              <img
-                src={thumb}
-                alt={product.name}
-                referrerPolicy="no-referrer"
-                onError={() =>
-                  setFailedImages((prev) => ({ ...prev, [cardKey]: true }))
-                }
-                className="w-full h-full object-cover"
-                loading="lazy"
-              />
+              <div className="absolute inset-0 p-1.5 flex items-center justify-center">
+                <img
+                  src={thumb}
+                  alt={product.name}
+                  referrerPolicy="no-referrer"
+                  onError={() =>
+                    setFailedImages((prev) => ({ ...prev, [cardKey]: true }))
+                  }
+                  className="block w-full h-full max-w-full max-h-full object-contain object-center"
+                  loading="lazy"
+                />
+              </div>
             ) : (
-              <ShoppingBag className="w-6 h-6 text-slate-400" />
+              <div className="w-full h-full flex items-center justify-center">
+                <ShoppingBag className="w-6 h-6 text-slate-400" />
+              </div>
             )}
           </div>
         </div>

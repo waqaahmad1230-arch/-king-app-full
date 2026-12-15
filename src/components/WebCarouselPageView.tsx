@@ -3,12 +3,9 @@ import {
   Check,
   GripHorizontal,
   Image as ImageIcon,
-  LogIn,
   Maximize2,
-  MoreVertical,
   Pause,
   Play,
-  Share2,
   Volume2,
   VolumeX,
   X,
@@ -17,6 +14,7 @@ import type {
   MiniGalleryPhotoItem,
   MiniPlayerSize,
   WebCarouselPage,
+  WebPageAnimationStyleId,
   WebPageDesignStyleId,
   WebVideoSection,
   WebVideoTextSection,
@@ -24,6 +22,7 @@ import type {
 import {
   clampMiniPlayerPosition,
   resolveActiveBrandBannerSlides,
+  resolveShowcaseAnimationStyle,
   sanitizeWebLinkUrl,
   sanitizeWebMediaUrl,
 } from '../utils/webCarousel';
@@ -31,6 +30,12 @@ import {
   getWebPageDesignTheme,
   type WebPageDesignTheme,
 } from '../utils/webDesignStyles';
+import {
+  attachAirborneParallax,
+  attachScrollRevealObserver,
+  getDesignMotionProfile,
+  getMotionCssVariables,
+} from '../utils/scrollReveal';
 import { openDirectWhatsAppChat } from '../utils/whatsappOrder';
 import { BuyNowAndMoreModelsButtons, WebPageStructuredRenderer } from './WebCarouselLayouts';
 
@@ -77,6 +82,7 @@ function CompactMiniPhotoGallery({
 
   const headingEl = title ? (
     <h3
+      data-reveal="text"
       style={
         themed && theme
           ? {
@@ -94,6 +100,7 @@ function CompactMiniPhotoGallery({
 
   const kickerEl = (
     <div
+      data-reveal="text"
       style={
         themed && theme
           ? {
@@ -114,6 +121,7 @@ function CompactMiniPhotoGallery({
 
   const mainStage = (aspectCls = 'aspect-[16/10] sm:aspect-[16/9]') => (
     <div
+      data-reveal="photo"
       style={
         themed && theme
           ? {
@@ -159,6 +167,8 @@ function CompactMiniPhotoGallery({
             <button
               key={img.id}
               type="button"
+              data-reveal="gallery-item"
+              data-reveal-delay={String(idx % 8)}
               aria-label={`Show ${img.title || `photo ${idx + 1}`}`}
               onClick={() => setSelectedIndex(idx)}
               style={
@@ -212,7 +222,7 @@ function CompactMiniPhotoGallery({
               </p>
             )}
           </div>
-          {mainStage('aspect-[16/10]')}
+          {mainStage('aspect-[4/3]')}
           <div className="flex flex-col items-center gap-3">
             {(activePhoto.title || activePhoto.description) && (
               <div className="max-w-lg space-y-0.5">
@@ -231,15 +241,15 @@ function CompactMiniPhotoGallery({
     );
   }
 
-  // 2. Premium Luxury — Obsidian & Gold 8/4 Atelier Plate Spread
+  // 2. Premium Luxury — Obsidian & Gold 6/6 Atelier Portrait Plate Spread
   if (arch === 'obsidian_atelier_split') {
     return (
       <div data-gallery-layout={arch} style={{ backgroundColor: '#161310', color: '#FAF7F2' }} className="w-full py-12 sm:py-16 border-t border-[#8C6226]/30">
         <div className="w-full max-w-6xl mx-auto px-4 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          <div className="lg:col-span-8 border border-[#8C6226]/40 p-1.5 bg-black">
-            {mainStage('aspect-[16/10]')}
+          <div className="lg:col-span-6 border border-[#8C6226]/40 p-1.5 bg-black">
+            {mainStage('aspect-[4/5] max-w-md mx-auto')}
           </div>
-          <div className="lg:col-span-4 space-y-4">
+          <div className="lg:col-span-6 space-y-4">
             <div className="w-10 h-px bg-[#D4A762]" />
             <div>
               {kickerEl}
@@ -290,7 +300,7 @@ function CompactMiniPhotoGallery({
           </div>
           <div className="lg:col-span-8">
             <div className="border border-[#111827] p-1.5 bg-[#F4EFE6]">
-              {mainStage('aspect-[16/10]')}
+              {mainStage('aspect-[3/2]')}
             </div>
             {activePhoto.title && <div className="text-xs font-bold mt-2">{activePhoto.title}</div>}
           </div>
@@ -315,7 +325,7 @@ function CompactMiniPhotoGallery({
                 SENSOR FRAME {String(selectedIndex + 1).padStart(2, '0')} / {String(images.length).padStart(2, '0')}
               </span>
             </div>
-            {mainStage('aspect-[16/9]')}
+            {mainStage('aspect-[4/3]')}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
               <div className="min-w-0">
                 {activePhoto.title && <div className="text-xs sm:text-sm font-bold text-white truncate">{activePhoto.title}</div>}
@@ -345,8 +355,8 @@ function CompactMiniPhotoGallery({
               </span>
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
-              <div className="lg:col-span-9 border-2 border-zinc-900">{mainStage('aspect-[16/10]')}</div>
-              <div className="lg:col-span-3 flex flex-col justify-between gap-3">
+              <div className="lg:col-span-7 border-2 border-zinc-900">{mainStage('aspect-square max-w-lg mx-auto')}</div>
+              <div className="lg:col-span-5 flex flex-col justify-between gap-3">
                 {description && <p className="text-xs text-zinc-700 leading-relaxed">{description}</p>}
                 {activePhoto.title && <div className="text-xs font-black uppercase">{activePhoto.title}</div>}
                 {thumbButtons(true)}
@@ -364,7 +374,7 @@ function CompactMiniPhotoGallery({
       <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-10 sm:py-14 border-t border-slate-200">
         <div className="w-full max-w-6xl mx-auto px-4 sm:px-8">
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-            <div className="lg:col-span-7">{mainStage('aspect-[16/10]')}</div>
+            <div className="lg:col-span-7">{mainStage('aspect-[4/3]')}</div>
             <div className="lg:col-span-5 space-y-3">
               <div className="w-8 h-1 rounded-full bg-[#1E40AF]" />
               {kickerEl}
@@ -384,28 +394,30 @@ function CompactMiniPhotoGallery({
     );
   }
 
-  // 7. Fashion Showcase — Runway Lookbook Gallery With Left Annotation Strip
+  // 7. Fashion Showcase — Tall Runway Lookbook Portrait With Side Rail
   if (arch === 'runway_lookbook') {
     return (
       <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-12 sm:py-16">
         <div className="w-full max-w-6xl mx-auto px-4 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-3 border-t border-neutral-400 pt-3 space-y-2">
+          <div className="lg:col-span-4 border-t border-neutral-400 pt-3 space-y-2.5">
             {kickerEl}
             {headingEl}
             {description && <p className="text-xs text-neutral-600 leading-relaxed">{description}</p>}
             <div className="pt-2 text-[10px] uppercase tracking-[0.24em] text-neutral-500 tabular-nums">
               Look {String(selectedIndex + 1).padStart(2, '0')} / {String(images.length).padStart(2, '0')}
             </div>
-          </div>
-          <div className="lg:col-span-9 space-y-3">
-            {mainStage('aspect-[16/10]')}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="text-xs font-medium text-neutral-700">
+            {(activePhoto.title || activePhoto.description) && (
+              <div className="text-xs font-medium text-neutral-700 pt-2 border-t border-neutral-200">
                 {activePhoto.title}
                 {activePhoto.description ? ` — ${activePhoto.description}` : ''}
               </div>
-              {thumbButtons(false)}
-            </div>
+            )}
+          </div>
+          <div className="lg:col-span-5">
+            {mainStage('aspect-[3/4] max-w-md mx-auto')}
+          </div>
+          <div className="lg:col-span-3 space-y-2">
+            {thumbButtons(true)}
           </div>
         </div>
       </div>
@@ -429,7 +441,7 @@ function CompactMiniPhotoGallery({
               </span>
             </div>
             <div className="rounded-xl overflow-hidden border border-indigo-500/30 bg-black">
-              {mainStage('aspect-[16/9]')}
+              {mainStage('aspect-[21/9] min-h-[190px]')}
             </div>
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
               <div className="min-w-0">
@@ -458,7 +470,7 @@ function CompactMiniPhotoGallery({
           </div>
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
             <div className="lg:col-span-7 space-y-2">
-              {mainStage('aspect-[16/10]')}
+              {mainStage('aspect-[5/4]')}
               {(activePhoto.title || activePhoto.description) && (
                 <div className="flex items-baseline justify-between gap-3 pt-1">
                   <span className="text-xs sm:text-sm font-bold">{activePhoto.title || 'Featured Plate'}</span>
@@ -474,6 +486,8 @@ function CompactMiniPhotoGallery({
                   <button
                     key={img.id}
                     type="button"
+                    data-reveal="gallery-item"
+                    data-reveal-delay={String(idx % 8)}
                     aria-label={`Show ${img.title || `photo ${idx + 1}`}`}
                     onClick={() => setSelectedIndex(idx)}
                     className={`group relative aspect-[4/3] rounded-lg overflow-hidden border-2 text-left transition cursor-pointer ${
@@ -491,12 +505,12 @@ function CompactMiniPhotoGallery({
     );
   }
 
-  // 10. Elegant Brand — Pearl-Framed Atelier Gallery With Centered Nameplate
+  // 10. Elegant Brand — Pearl-Arched Atelier Gallery With Centered Nameplate
   if (arch === 'pearl_arch_atelier') {
     return (
       <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-12 sm:py-16">
         <div className="w-full max-w-5xl mx-auto px-4 sm:px-8 space-y-5">
-          {mainStage('aspect-[16/9]')}
+          {mainStage('aspect-[4/5] max-w-md mx-auto rounded-t-[100px] rounded-b-xl')}
           <div
             style={{ backgroundColor: '#FDFCFB', borderColor: '#DDE3E0' }}
             className="relative z-10 -mt-6 sm:-mt-10 max-w-2xl mx-auto rounded-xl border p-5 sm:p-6 text-center space-y-3"
@@ -507,6 +521,258 @@ function CompactMiniPhotoGallery({
             {description && <p style={theme ? { color: theme.mutedInkColor } : undefined} className="text-xs sm:text-sm">{description}</p>}
             {activePhoto.title && <div className="text-xs font-bold text-slate-900">{activePhoto.title} ({selectedIndex + 1} / {images.length})</div>}
             <div className="flex justify-center pt-1">{thumbButtons(false)}</div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 11. Royal Atelier — Velvet Crest Folio Gallery
+  if (arch === 'royal_crest_atelier') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-12 sm:py-16 border-b border-[#9A6B27]/25">
+        <div className="w-full max-w-6xl mx-auto px-4 sm:px-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7 p-2 rounded-t-[94px] rounded-b-lg border border-[#9A6B27]/45">
+            {mainStage('aspect-[4/5] max-w-md mx-auto rounded-t-[90px] rounded-b-md')}
+          </div>
+          <div className="lg:col-span-5 space-y-4">
+            <div className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#9A6B27]">Royal Gallery Folio</div>
+            {headingEl}
+            <div className="w-10 h-px bg-[#9A6B27]" />
+            {description && <p style={theme ? { color: theme.mutedInkColor } : undefined} className="text-xs sm:text-sm">{description}</p>}
+            {activePhoto.title && <div className="text-xs font-bold">{activePhoto.title} · {selectedIndex + 1} / {images.length}</div>}
+            {thumbButtons(false)}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 12. Vogue Studio — Monochrome Runway Sheet
+  if (arch === 'vogue_runway_spread') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-12 px-4 sm:px-8 border-b border-neutral-300">
+        <div className="max-w-7xl mx-auto space-y-5">
+          <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#0A0A0A] pb-3">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-[0.28em] text-[#BE123C]">RUNWAY PLATES</div>
+              {headingEl}
+            </div>
+            <span className="text-xs font-bold tabular-nums">{selectedIndex + 1} / {images.length}</span>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+            <div className="lg:col-span-6">{mainStage('aspect-[3/4] max-w-md mx-auto')}</div>
+            <div className="lg:col-span-6 flex flex-col justify-between gap-4 border-t-2 lg:border-t-0 border-neutral-300 pt-2">
+              {description && <p style={theme ? { color: theme.mutedInkColor } : undefined} className="text-xs">{description}</p>}
+              {activePhoto.title && <div className="text-xs font-bold uppercase tracking-wider text-[#BE123C]">{activePhoto.title}</div>}
+              {thumbButtons(true)}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 13. Cinema Pro — Widescreen 21:9 Contact Sheet
+  if (arch === 'cinema_widescreen_reel') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-10 px-4 sm:px-8 border-b border-zinc-800">
+        <div className="max-w-7xl mx-auto space-y-4">
+          <div className="flex items-center justify-between text-[10px] font-mono uppercase tracking-widest text-amber-400">
+            <span>STILL FRAMES // 2.39:1</span>
+            <span>FRAME {selectedIndex + 1} OF {images.length}</span>
+          </div>
+          {mainStage('aspect-[21/9] min-h-[200px] border-y-2 border-amber-500/45')}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+            <div>
+              {headingEl}
+              {activePhoto.title && <div className="text-xs text-zinc-400 mt-0.5">{activePhoto.title}</div>}
+            </div>
+            {thumbButtons(false)}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 14. Editorial Pro — Swiss Monograph Gallery Index
+  if (arch === 'editorial_swiss_monograph') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-12 px-4 sm:px-8 border-b border-[#C9C2B4]">
+        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="lg:col-span-3 border-t-2 border-[#1B4332] pt-3 space-y-3">
+            <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#1B4332]">ARCHIVAL PLATES</div>
+            {headingEl}
+            {description && <p className="text-xs text-[#48594F]">{description}</p>}
+            <div className="text-[11px] font-bold text-[#14261C]">{selectedIndex + 1} / {images.length}</div>
+          </div>
+          <div className="lg:col-span-9 space-y-3">
+            {mainStage('aspect-[4/3] border border-[#14261C]')}
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {activePhoto.title && <span className="text-xs italic text-[#48594F]">{activePhoto.title}</span>}
+              {thumbButtons(false)}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 15. Tech Vision — Cyan Optical Inspection Matrix
+  if (arch === 'tech_vision_schematic') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-10 px-4 sm:px-8 border-b border-slate-800">
+        <div className="max-w-7xl mx-auto rounded-xl border border-cyan-500/30 bg-[#0E172A] p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-3">
+            <div>
+              <div className="text-[10px] font-mono text-cyan-300">OPTICAL GALLERY MATRIX</div>
+              {headingEl}
+            </div>
+            <span className="text-xs font-mono text-cyan-300">[{selectedIndex + 1}/{images.length}]</span>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+            <div className="lg:col-span-8">{mainStage('aspect-[5/4] rounded-lg border border-cyan-500/30')}</div>
+            <div className="lg:col-span-4 space-y-3">
+              {activePhoto.title && <div className="text-sm font-bold text-white">{activePhoto.title}</div>}
+              {activePhoto.description && <p className="text-xs text-slate-300">{activePhoto.description}</p>}
+              {thumbButtons(false)}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 16. Signature — Curved Salon Arch Gallery
+  if (arch === 'signature_monogram_salon') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-12 sm:py-16 px-4 sm:px-8 border-b border-[#E5DDD5]">
+        <div className="max-w-4xl mx-auto space-y-5 text-center">
+          <div className="space-y-1">
+            <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#8B6239]">SALON LOOKBOOK</div>
+            {headingEl}
+          </div>
+          <div className="max-w-md mx-auto rounded-t-[100px] rounded-b-2xl overflow-hidden border border-[#E5DDD5] p-1.5 bg-white">
+            {mainStage('aspect-[4/5] rounded-t-[94px] rounded-b-xl')}
+          </div>
+          {activePhoto.title && <div className="text-xs font-bold text-[#2C221E]">{activePhoto.title} · {selectedIndex + 1}/{images.length}</div>}
+          <div className="flex justify-center">{thumbButtons(false)}</div>
+        </div>
+      </div>
+    );
+  }
+
+  // 17. Creative Flow — Cobalt Cascade Strip Gallery
+  if (arch === 'creative_flow_cascade') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-10 px-4 sm:px-8 border-b border-slate-300">
+        <div className="max-w-7xl mx-auto rounded-xl bg-white border-2 border-[#1D4ED8] p-4 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="text-[10px] font-black uppercase tracking-widest text-[#1D4ED8]">CASCADE GALLERY</span>
+              {headingEl}
+            </div>
+            {thumbButtons(false)}
+          </div>
+          {mainStage('aspect-square max-w-lg mx-auto rounded-lg')}
+          {(activePhoto.title || description) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+              <span>{activePhoto.title || description}</span>
+              <span className="font-bold text-[#1D4ED8]">{selectedIndex + 1} / {images.length}</span>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // 18. Gallery Master — Museum Matte Wall Plates
+  if (arch === 'gallery_master_exhibition') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-14 px-4 sm:px-10 border-b border-[#D4D4D0]">
+        <div className="max-w-5xl mx-auto space-y-4">
+          <div className="bg-white p-5 sm:p-8 border border-[#D4D4D0]">
+            {mainStage('aspect-[5/4]')}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+            <div className="sm:col-span-6 bg-white border border-[#D4D4D0] p-4 space-y-1">
+              <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-neutral-500">GALLERY PLATE {selectedIndex + 1} / {images.length}</div>
+              {headingEl}
+              {activePhoto.title && <div className="text-xs text-[#575754]">{activePhoto.title}</div>}
+            </div>
+            <div className="sm:col-span-6 bg-white border border-[#D4D4D0] p-3 flex justify-center sm:justify-end">
+              {thumbButtons(false)}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 19. Immersive Pro — Edge-to-Edge Panoramic Glass Dock
+  if (arch === 'immersive_pro_parallax') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-10 px-2 sm:px-6">
+        <div className="max-w-7xl mx-auto space-y-4">
+          {mainStage('aspect-[21/9] min-h-[220px] rounded-2xl border border-sky-400/25')}
+          <div className="rounded-2xl bg-[#131826] border border-sky-400/20 px-4 sm:px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              {headingEl}
+              {activePhoto.title && <div className="text-xs text-sky-300 mt-0.5">{activePhoto.title} ({selectedIndex + 1}/{images.length})</div>}
+            </div>
+            {thumbButtons(false)}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 20. Prestige — Satin-Gold Pedestal Gallery
+  if (arch === 'prestige_obsidian_pedestal') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-12 px-4 sm:px-8 border-b border-[#30363D]">
+        <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-8 rounded-md border border-[#D4AF37]/40 bg-[#141920] p-2">
+            {mainStage('aspect-[16/10]')}
+          </div>
+          <div className="lg:col-span-4 space-y-3 border-t border-[#D4AF37]/40 pt-4">
+            <div className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#E6C65C]">EXECUTIVE GALLERY</div>
+            {headingEl}
+            {description && <p className="text-xs text-slate-400">{description}</p>}
+            {activePhoto.title && <div className="text-xs font-semibold text-white">{activePhoto.title} ({selectedIndex + 1}/{images.length})</div>}
+            {thumbButtons(false)}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 21. Airborne Reveal — Floating Aerial Layered Card Deck
+  if (arch === 'airborne_floating_canvas') {
+    return (
+      <div data-gallery-layout={arch} style={{ backgroundColor, color: textColor }} className="w-full py-12 sm:py-16 px-4 sm:px-8">
+        <div
+          data-airborne-parallax="true"
+          className="max-w-6xl mx-auto rounded-2xl bg-white p-4 sm:p-7 border border-sky-200/90 shadow-[0_28px_65px_-22px_rgba(2,132,199,0.28)] space-y-5"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 border-b border-sky-100 pb-3">
+            <div>
+              <span className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#0284C7]">AIRBORNE GALLERY</span>
+              {headingEl}
+            </div>
+            <span className="text-xs font-mono text-[#0284C7] tabular-nums">
+              {String(selectedIndex + 1).padStart(2, '0')} / {String(images.length).padStart(2, '0')}
+            </span>
+          </div>
+          {mainStage('aspect-[4/5] sm:aspect-[16/10] rounded-xl')}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1">
+            <div className="min-w-0">
+              {activePhoto.title && <div className="text-xs sm:text-sm font-bold text-[#0C192C] truncate">{activePhoto.title}</div>}
+              {(activePhoto.description || description) && (
+                <p className="text-xs text-[#475569]">{activePhoto.description || description}</p>
+              )}
+            </div>
+            {thumbButtons(false)}
           </div>
         </div>
       </div>
@@ -583,153 +849,6 @@ const MINI_PLAYER_DIMENSIONS: Record<MiniPlayerSize, { width: number; height: nu
   large: { width: 336, height: 234 },
 };
 
-interface ShowcaseTopCornerMenuProps {
-  page: WebCarouselPage;
-  isPreviewMode?: boolean;
-  onOpenAuth?: () => void;
-  onShowToast: (msg: string) => void;
-}
-
-function ShowcaseTopCornerMenu({
-  page,
-  isPreviewMode = false,
-  onOpenAuth,
-  onShowToast,
-}: ShowcaseTopCornerMenuProps) {
-  const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!isMenuOpen) return;
-    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setIsMenuOpen(false);
-      }
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('touchstart', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('touchstart', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [isMenuOpen]);
-
-  const handleShare = async () => {
-    setIsMenuOpen(false);
-    let shareUrl = '';
-    if (typeof window !== 'undefined') {
-      shareUrl = window.location.href;
-    }
-    if (!shareUrl || shareUrl.startsWith('about:') || shareUrl === 'blank') {
-      shareUrl = 'https://kingshop.pk';
-    }
-
-    const shareData = {
-      title: page.title || 'KING SHOP',
-      text: `${page.title ? `${page.title} — ` : ''}Explore KING SHOP online storefront!`,
-      url: shareUrl,
-    };
-
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try {
-        await navigator.share(shareData);
-        onShowToast('Shared successfully!');
-        return;
-      } catch (err: any) {
-        if (err?.name === 'AbortError') return;
-      }
-    }
-
-    // Fallback: Copy link
-    if (
-      typeof navigator !== 'undefined' &&
-      navigator.clipboard &&
-      typeof navigator.clipboard.writeText === 'function'
-    ) {
-      try {
-        await navigator.clipboard.writeText(shareUrl);
-        onShowToast('KING SHOP link copied to clipboard!');
-        return;
-      } catch {
-        // fallback to toast below
-      }
-    }
-
-    onShowToast(`Link: ${shareUrl}`);
-  };
-
-  const handleLogin = () => {
-    setIsMenuOpen(false);
-    if (onOpenAuth) {
-      onOpenAuth();
-      return;
-    }
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('king-shop-open-auth', { detail: 'login' }));
-    }
-    onShowToast('Opening KING SHOP Login...');
-  };
-
-  return (
-    <div
-      ref={menuRef}
-      data-showcase-corner-menu="true"
-      className={`fixed right-3 sm:right-6 z-[175] select-none ${
-        isPreviewMode ? 'top-14 sm:top-14' : 'top-3 sm:top-4'
-      } pt-[env(safe-area-inset-top,0px)] pr-[env(safe-area-inset-right,0px)]`}
-    >
-      <button
-        type="button"
-        onClick={() => setIsMenuOpen((prev) => !prev)}
-        aria-label="KING SHOP showcase menu"
-        aria-expanded={isMenuOpen}
-        className="w-9 h-9 rounded-full bg-slate-950/70 hover:bg-slate-900/90 text-white backdrop-blur-md border border-white/20 shadow-lg flex items-center justify-center transition active:scale-95 cursor-pointer drop-shadow-md"
-      >
-        <MoreVertical className="w-4 h-4 text-white" />
-      </button>
-
-      {isMenuOpen && (
-        <div
-          role="menu"
-          aria-label="Showcase page options"
-          className="absolute right-0 mt-2 w-48 rounded-2xl bg-slate-950/95 backdrop-blur-xl border border-white/15 text-white shadow-2xl py-1.5 z-[180] animate-in fade-in zoom-in-95 duration-150"
-        >
-          <button
-            type="button"
-            role="menuitem"
-            data-menu-item="login"
-            onClick={handleLogin}
-            className="w-full px-4 py-2.5 text-xs font-bold text-left flex items-center gap-2.5 hover:bg-white/10 transition cursor-pointer text-white"
-          >
-            <LogIn className="w-4 h-4 text-sky-400 shrink-0" />
-            <span>LOGIN</span>
-          </button>
-
-          <div className="my-1 border-t border-white/10" />
-
-          <button
-            type="button"
-            role="menuitem"
-            data-menu-item="share"
-            onClick={handleShare}
-            className="w-full px-4 py-2.5 text-xs font-bold text-left flex items-center gap-2.5 hover:bg-white/10 transition cursor-pointer text-white"
-          >
-            <Share2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>SHARE KING SHOP</span>
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export default function WebCarouselPageView({
   page,
   isPreviewMode = false,
@@ -744,6 +863,21 @@ export default function WebCarouselPageView({
     () => getWebPageDesignTheme(designStyleOverride ?? page.designStyle),
     [designStyleOverride, page.designStyle]
   );
+  const activeAnimationStyle = useMemo<WebPageAnimationStyleId>(() => {
+    if (designStyleOverride === 'airborne_reveal') return 'airborne_reveal';
+    if (page.animationStyle) return resolveShowcaseAnimationStyle(page);
+    if (designStyleOverride) return 'premium_scroll_reveal';
+    return resolveShowcaseAnimationStyle(page);
+  }, [designStyleOverride, page]);
+  const motionProfile = useMemo(
+    () =>
+      getDesignMotionProfile(
+        activeAnimationStyle === 'airborne_reveal' ? 'airborne_reveal' : theme.id
+      ),
+    [activeAnimationStyle, theme.id]
+  );
+  const motionCssVars = useMemo(() => getMotionCssVariables(motionProfile), [motionProfile]);
+  const pageRootRef = useRef<HTMLDivElement | null>(null);
   const sectionsContainerRef = useRef<HTMLDivElement | null>(null);
   const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
   const inlineVideoRefs = useRef<Record<string, HTMLVideoElement | null>>({});
@@ -1268,6 +1402,20 @@ export default function WebCarouselPageView({
     return () => window.clearInterval(timer);
   }, [bannerSlides.length, isPageVisible, prefersReducedMotion]);
 
+  useEffect(() => {
+    const attachment = attachScrollRevealObserver(pageRootRef.current, {
+      prefersReducedMotion,
+    });
+    const parallaxAttachment = attachAirborneParallax(pageRootRef.current, {
+      enabled: activeAnimationStyle === 'airborne_reveal',
+      prefersReducedMotion,
+    });
+    return () => {
+      attachment.disconnect();
+      parallaxAttachment.disconnect();
+    };
+  }, [page.id, theme.id, activeAnimationStyle, visibleSections.length, prefersReducedMotion]);
+
   const activeMiniDescriptor = activeVideoId ? videoDescriptorById.get(activeVideoId) || null : null;
   const miniDims = MINI_PLAYER_DIMENSIONS[miniSize];
 
@@ -1275,13 +1423,18 @@ export default function WebCarouselPageView({
 
   return (
     <div
+      ref={pageRootRef}
       data-design-style={theme.id}
+      data-animation-style={activeAnimationStyle}
+      data-motion-style={theme.id}
+      data-reveal-clip={motionProfile.clipReveal ? 'true' : 'false'}
       style={{
+        ...(motionCssVars as React.CSSProperties),
         backgroundColor: isThemed ? theme.canvasBg : page.pageBackgroundColor || '#FFFFFF',
         color: isThemed ? theme.inkColor : '#0F172A',
         fontFamily: theme.bodyFont,
       }}
-      className="min-h-screen w-full overflow-x-clip pb-36"
+      className={`ks-reveal-root w-full overflow-x-clip ${isThemed ? 'pb-0' : 'min-h-screen pb-36'}`}
     >
       {isPreviewMode && (
         <div className="bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-center justify-between gap-3 text-xs font-extrabold text-amber-900">
@@ -1301,14 +1454,6 @@ export default function WebCarouselPageView({
           </button>
         </div>
       )}
-
-      {/* TOP CORNER MENU: LOGIN & SHARE KING SHOP */}
-      <ShowcaseTopCornerMenu
-        page={page}
-        isPreviewMode={isPreviewMode}
-        onOpenAuth={onOpenAuth}
-        onShowToast={showToast}
-      />
 
       {toastMsg && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[180] bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2">
@@ -1334,6 +1479,7 @@ export default function WebCarouselPageView({
           onNavigateToCatalog,
           onBuyNow,
           onMoreModels,
+          onOpenAuth,
           onShowToast: showToast,
           onCtaAction: handleCtaAction,
           onInlineVideoPlay: handleInlineVideoPlay,
@@ -1345,15 +1491,19 @@ export default function WebCarouselPageView({
           <>
             <WebPageStructuredRenderer styleId={theme.id} layoutProps={layoutProps} />
 
-            {/* FIXED VIEWPORT BOTTOM ACTION BAR */}
-            <div
-              data-viewport-bottom-action-bar="true"
-              className="fixed bottom-0 left-0 right-0 z-[170] px-4 py-3 sm:py-3.5 backdrop-blur-md bg-black/60 border-t border-white/10 pb-[env(safe-area-inset-bottom,16px)]"
-            >
-              <div className="max-w-4xl mx-auto flex items-center justify-center">
-                <BuyNowAndMoreModelsButtons props={layoutProps} centered />
+            {/* FIXED VIEWPORT BOTTOM ACTIONS (Default layout only; omitted on all 10 website designs) */}
+            {!isThemed && (
+              <div
+                data-viewport-bottom-action-bar="true"
+                className="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-[170] w-auto max-w-[calc(100vw-24px)] pointer-events-none pb-[env(safe-area-inset-bottom,0px)]"
+              >
+                <BuyNowAndMoreModelsButtons
+                  props={layoutProps}
+                  centered
+                  className="pointer-events-auto"
+                />
               </div>
-            </div>
+            )}
           </>
         );
       })()}

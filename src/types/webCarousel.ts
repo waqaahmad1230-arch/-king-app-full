@@ -215,7 +215,20 @@ export type WebPageDesignStyleId =
   | 'fashion_showcase'
   | 'product_showcase'
   | 'modern_magazine'
-  | 'elegant_brand';
+  | 'elegant_brand'
+  | 'royal_atelier'
+  | 'vogue_studio'
+  | 'cinema_pro'
+  | 'editorial_pro'
+  | 'tech_vision'
+  | 'signature'
+  | 'creative_flow'
+  | 'gallery_master'
+  | 'immersive_pro'
+  | 'prestige'
+  | 'airborne_reveal';
+
+export type WebPageAnimationStyleId = 'premium_scroll_reveal' | 'airborne_reveal';
 
 export interface WebPageSocialLinks {
   facebook?: string;
@@ -234,6 +247,7 @@ export interface WebCarouselPage {
   brandName?: string;
   designStyle?: WebPageDesignStyleId;
   previousDesignStyle?: WebPageDesignStyleId;
+  animationStyle?: WebPageAnimationStyleId;
   brandCover: BrandCoverConfig;
   sections: WebPageSection[];
   miniPlayer: MiniPlayerConfig;

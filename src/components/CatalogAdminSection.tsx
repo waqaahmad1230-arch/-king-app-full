@@ -18,13 +18,19 @@ import {
   Clipboard,
   ShieldCheck,
 } from 'lucide-react';
-import { CatalogProduct } from '../types/catalog';
+import { CatalogProduct, CatalogProductVariant } from '../types/catalog';
 import { 
   subscribeCatalogProducts, 
   createCatalogProduct, 
   updateCatalogProduct, 
   deleteCatalogProduct, 
-  toggleProductActive 
+  toggleProductActive,
+  PRESET_VISUAL_COLORS,
+  normalizeHexColor,
+  inferColorNameFromHex,
+  resolveProductColorHex,
+  isLightColorHex,
+  sanitizeColorHexMap,
 } from '../services/catalogService';
 import { uploadFileToCloudinary, validateProductFile } from '../utils/cloudinaryUpload';
 import { parsePakistanModelCopyPayload, type MasterCatalogCopyPayload } from '../../server/pakistanMobileSeed';
@@ -78,10 +84,30 @@ export function CatalogAdminSection({
   const [mobileRam, setMobileRam] = useState('8GB');
   const [mobileStorage, setMobileStorage] = useState('256GB');
   const [mobileColor, setMobileColor] = useState('');
+  const [mobileColors, setMobileColors] = useState<string[]>([]);
+  const [mobileColorHexMap, setMobileColorHexMap] = useState<Record<string, string>>({});
+  const [newColorInput, setNewColorInput] = useState('');
+  const [pickerColorHex, setPickerColorHex] = useState<string>('#000000');
+  const [editingColorKey, setEditingColorKey] = useState<string | null>(null);
   const [mobileCondition, setMobileCondition] = useState<'new' | 'used' | ''>('new');
+  const [availableConditions, setAvailableConditions] = useState<Array<'new' | 'used'>>([]);
   const [mobilePtaStatus, setMobilePtaStatus] = useState<'official_pta_approved' | 'non_pta' | ''>('official_pta_approved');
   const [mobileWarranty, setMobileWarranty] = useState('1 Year Official Brand Warranty');
   const [mobileInstallmentEligible, setMobileInstallmentEligible] = useState(true);
+  const [tradeInEligible, setTradeInEligible] = useState(false);
+  const [tradeInEstimate, setTradeInEstimate] = useState('');
+
+  // Color + RAM + ROM Variants (Separate combinations & pricing)
+  const [variants, setVariants] = useState<CatalogProductVariant[]>([]);
+  const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
+  const [newVariantColor, setNewVariantColor] = useState('');
+  const [newVariantRam, setNewVariantRam] = useState('8GB');
+  const [customVariantRam, setCustomVariantRam] = useState('');
+  const [newVariantStorage, setNewVariantStorage] = useState('128GB');
+  const [customVariantStorage, setCustomVariantStorage] = useState('');
+  const [newVariantPrice, setNewVariantPrice] = useState('');
+  const [newVariantStock, setNewVariantStock] = useState('10');
+  const [newVariantActive, setNewVariantActive] = useState(true);
 
   // Existing Uploaded Media URLs (when editing)
   const [existingImageUrls, setExistingImageUrls] = useState<string[]>([]);
@@ -279,7 +305,10 @@ export function CatalogAdminSection({
         setMobileModel(scanned.model || '');
         setMobileRam(scanned.ram || '');
         setMobileStorage(scanned.storage || '');
-        setMobileColor(scanned.color || '');
+        const scannedCol = (scanned.color || '').trim();
+        setMobileColor(scannedCol);
+        setMobileColors(scannedCol ? [scannedCol] : []);
+        setMobileColorHexMap(scannedCol ? { [scannedCol]: resolveProductColorHex(scannedCol) } : {});
         setMobileWarranty(scanned.warranty || '');
         setMobileCondition(
           scanned.condition === 'new' || scanned.condition === 'used' ? scanned.condition : ''
@@ -364,7 +393,14 @@ export function CatalogAdminSection({
     setMobileModel(p.model);
     setMobileRam(primaryRam);
     setMobileStorage(primaryStorage);
-    setMobileColor(p.colors[0] || '');
+    const masterColors = Array.from(new Set((p.colors || []).map((c) => c.trim()).filter(Boolean)));
+    setMobileColor(masterColors[0] || '');
+    setMobileColors(masterColors);
+    const masterHexMap: Record<string, string> = {};
+    masterColors.forEach((col) => {
+      masterHexMap[col] = resolveProductColorHex(col);
+    });
+    setMobileColorHexMap(masterHexMap);
     setDescription(`[Master Catalog: ${p.referenceCatalogId}] Series: ${p.series} (${p.modelNumber}). Display: ${p.display.size} ${p.display.type} (${p.display.resolution}). Processor: ${p.processor} (GPU: ${p.gpu}). Rear Camera: ${p.rearCamera}. Front Camera: ${p.frontCamera}. Battery: ${p.battery} (${p.charging}). OS: ${p.os}. Network: ${p.network}. Dimensions: ${p.dimensions}, ${p.weight}. Colors: ${p.colors.join(', ')}. Verified Specs: ${p.sourceUrl} (${p.verificationDate}).`);
     
     // Load verified product image into existing photo gallery interface without re-uploading
@@ -437,10 +473,28 @@ export function CatalogAdminSection({
     setMobileRam('8GB');
     setMobileStorage('256GB');
     setMobileColor('');
+    setMobileColors([]);
+    setMobileColorHexMap({});
+    setNewColorInput('');
+    setPickerColorHex('#000000');
+    setEditingColorKey(null);
     setMobileCondition('new');
+    setAvailableConditions([]);
     setMobilePtaStatus('official_pta_approved');
     setMobileWarranty('1 Year Official Brand Warranty');
     setMobileInstallmentEligible(true);
+    setTradeInEligible(false);
+    setTradeInEstimate('');
+    setVariants([]);
+    setEditingVariantId(null);
+    setNewVariantColor('');
+    setNewVariantRam('8GB');
+    setCustomVariantRam('');
+    setNewVariantStorage('128GB');
+    setCustomVariantStorage('');
+    setNewVariantPrice('');
+    setNewVariantStock('10');
+    setNewVariantActive(true);
     setExistingImageUrls([]);
     setExistingVideoUrls([]);
     setSelectedPhotoFiles([]);
@@ -474,11 +528,65 @@ export function CatalogAdminSection({
     setMobileModel(product.model || '');
     setMobileRam(product.ram || '8GB');
     setMobileStorage(product.storage || '256GB');
-    setMobileColor(product.color || '');
+    const derivedColors = Array.from(
+      new Set([
+        ...(Array.isArray(product.colors) ? product.colors : []),
+        ...(product.color ? [product.color] : []),
+        ...((product.variants || []).map((v) => v.color).filter(Boolean) as string[]),
+      ].map((c) => c.trim()).filter(Boolean))
+    );
+    setMobileColor(product.color || derivedColors[0] || '');
+    setMobileColors(derivedColors);
+    const loadedHexMap: Record<string, string> = {};
+    if (product.colorHexMap) {
+      Object.entries(product.colorHexMap).forEach(([k, v]) => {
+        const cleanKey = k.trim();
+        const cleanHex = normalizeHexColor(v);
+        if (cleanKey && cleanHex) {
+          loadedHexMap[cleanKey] = cleanHex;
+        }
+      });
+    }
+    (product.variants || []).forEach((v) => {
+      const vc = (v.color || '').trim();
+      const vh = normalizeHexColor(v.colorHex);
+      if (vc && vh && !loadedHexMap[vc]) {
+        loadedHexMap[vc] = vh;
+      }
+    });
+    derivedColors.forEach((col) => {
+      if (!loadedHexMap[col]) {
+        loadedHexMap[col] = resolveProductColorHex(col, loadedHexMap);
+      }
+    });
+    setMobileColorHexMap(loadedHexMap);
+    setNewVariantColor(derivedColors[0] || '');
     setMobileCondition(product.condition || 'new');
+    const rawConds = Array.isArray((product as any).availableConditions)
+      ? ((product as any).availableConditions as Array<'new' | 'used'>)
+      : [];
+    setAvailableConditions(rawConds);
     setMobilePtaStatus(product.ptaStatus || 'official_pta_approved');
     setMobileWarranty(product.warranty || '1 Year Official Brand Warranty');
     setMobileInstallmentEligible(product.installmentEligible !== undefined ? product.installmentEligible : true);
+    setTradeInEligible(Boolean(product.tradeInEligible));
+    setTradeInEstimate(
+      product.tradeInEstimate !== undefined && product.tradeInEstimate > 0
+        ? String(product.tradeInEstimate)
+        : ''
+    );
+    setVariants(
+      (product.variants || []).map((v, idx) => {
+        const vc = (v.color || '').trim();
+        const vHex = normalizeHexColor(v.colorHex) || (vc ? loadedHexMap[vc] : undefined);
+        return {
+          ...v,
+          id: v.id || `var_${product.id}_${idx}`,
+          isActive: v.isActive !== false,
+          ...(vHex ? { colorHex: vHex } : {}),
+        };
+      })
+    );
     setExistingImageUrls(product.imageUrls || []);
     setExistingVideoUrls(product.videoUrls || []);
     setIsFormOpen(true);
@@ -648,32 +756,94 @@ export function CatalogAdminSection({
       setUploadStatusText('Saving product document to Firestore database...');
 
       const discPriceNum = discountPrice ? parseFloat(discountPrice) : undefined;
-      const stockNum = parseInt(stock, 10) || 0;
+      const baseStockNum = parseInt(stock, 10) || 0;
+      const variantStockTotal = variants
+        .filter((v) => v.isActive !== false)
+        .reduce((sum, v) => sum + Math.max(0, Math.floor(Number(v.stock) || 0)), 0);
+      const effectiveStock = variants.length > 0 ? variantStockTotal : baseStockNum;
+      const normalizedColors = Array.from(
+        new Set(
+          [
+            ...mobileColors,
+            ...(mobileColor.trim() ? [mobileColor.trim()] : []),
+            ...(variants.map((v) => v.color || '').filter(Boolean)),
+          ]
+            .map((c) => c.trim())
+            .filter(Boolean)
+        )
+      );
+      const primaryColor = mobileColor.trim() || normalizedColors[0] || '';
+      const rawColorHexMap: Record<string, string> = {};
+      normalizedColors.forEach((colName) => {
+        const variantExplicitHex = variants.find(
+          (v) =>
+            v.color &&
+            v.color.trim().toLowerCase() === colName.toLowerCase() &&
+            normalizeHexColor(v.colorHex)
+        )?.colorHex;
+        const resolved =
+          normalizeHexColor(mobileColorHexMap[colName]) ||
+          normalizeHexColor(variantExplicitHex) ||
+          resolveProductColorHex(colName, mobileColorHexMap);
+        if (resolved) {
+          rawColorHexMap[colName] = resolved;
+        }
+      });
+      const colorHexMapToSave = sanitizeColorHexMap(rawColorHexMap);
+      const variantsToSave = variants.map((v) => {
+        const vc = (v.color || '').trim();
+        const mappedHex =
+          normalizeHexColor(v.colorHex) ||
+          (vc && colorHexMapToSave ? colorHexMapToSave[vc] || resolveProductColorHex(vc, colorHexMapToSave) : undefined);
+        return {
+          ...v,
+          ...(vc ? { color: vc } : {}),
+          ...(vc && mappedHex ? { colorHex: mappedHex } : {}),
+        };
+      });
+      const estNum = tradeInEstimate ? parseFloat(tradeInEstimate) : 0;
 
       const productPayload: Record<string, any> = {
         name: name.trim(),
         description: description.trim(),
         originalPrice: origPriceNum,
         discountPrice: discPriceNum && !isNaN(discPriceNum) ? discPriceNum : undefined,
-        stock: stockNum,
+        stock: effectiveStock,
         category: category.trim() || 'General',
         imageUrls: currentImages.slice(0, 4),
         videoUrls: currentVideos.slice(0, 4),
-        isActive: Boolean(isActive)
+        isActive: Boolean(isActive),
+        tradeInEligible: Boolean(tradeInEligible),
+        tradeInEstimate: tradeInEligible && !isNaN(estNum) && estNum > 0 ? Math.round(estNum) : 0,
       };
+
+      if (normalizedColors.length > 0 || editingProductId) {
+        productPayload.colors = normalizedColors;
+        productPayload.colorHexMap = colorHexMapToSave || {};
+      }
+      if (primaryColor) {
+        productPayload.color = primaryColor;
+      }
+      if (availableConditions.length > 0 || editingProductId) {
+        productPayload.availableConditions = availableConditions;
+      }
 
       if (category.trim().toLowerCase() === 'mobiles') {
         productPayload.brand = mobileBrand.trim();
         productPayload.model = mobileModel.trim();
         productPayload.ram = mobileRam.trim();
         productPayload.storage = mobileStorage.trim();
-        productPayload.color = mobileColor.trim();
+        productPayload.color = primaryColor;
         productPayload.condition = mobileCondition;
         productPayload.ptaStatus = mobilePtaStatus;
         productPayload.warranty = mobileWarranty.trim();
         productPayload.installmentEligible = Boolean(mobileInstallmentEligible);
         productPayload.minDownPaymentPercent = 25;
         productPayload.allowedTenures = [3, 6, 9, 12];
+      }
+
+      if (variantsToSave.length > 0 || editingProductId) {
+        productPayload.variants = variantsToSave;
       }
 
       if (editingProductId) {
@@ -1115,14 +1285,35 @@ export function CatalogAdminSection({
                   {/* Color & Warranty */}
                   <div className="grid grid-cols-2 gap-2">
                     <div className="space-y-1">
-                      <label className="text-[10px] font-bold text-slate-300">Color Variant</label>
-                      <input
-                        type="text"
-                        value={mobileColor}
-                        onChange={(e) => setMobileColor(e.target.value)}
-                        placeholder="e.g. Natural Titanium, Black"
-                        className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
-                      />
+                      <label className="text-[10px] font-bold text-slate-300">Primary / Default Color</label>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="color"
+                          title="Pick primary color swatch"
+                          value={
+                            mobileColor.trim()
+                              ? resolveProductColorHex(mobileColor, mobileColorHexMap)
+                              : '#000000'
+                          }
+                          onChange={(e) => {
+                            const hex = normalizeHexColor(e.target.value) || '#000000';
+                            const currentName = mobileColor.trim() || inferColorNameFromHex(hex);
+                            setMobileColor(currentName);
+                            setMobileColorHexMap((prev) => ({ ...prev, [currentName]: hex }));
+                            if (!mobileColors.some((c) => c.toLowerCase() === currentName.toLowerCase())) {
+                              setMobileColors((prev) => [...prev, currentName]);
+                            }
+                          }}
+                          className="w-8 h-8 rounded-lg bg-[#0a1222] border border-slate-700 p-0.5 cursor-pointer shrink-0"
+                        />
+                        <input
+                          type="text"
+                          value={mobileColor}
+                          onChange={(e) => setMobileColor(e.target.value)}
+                          placeholder="Auto from swatch or custom label"
+                          className="w-full min-w-0 bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
+                        />
+                      </div>
                     </div>
 
                     <div className="space-y-1">
@@ -1134,6 +1325,295 @@ export function CatalogAdminSection({
                         placeholder="Needs verification (if not on box)"
                         className="w-full bg-[#0a1222] border border-slate-700 focus:border-amber-400 text-white text-xs rounded-xl px-2.5 py-2 focus:outline-none"
                       />
+                    </div>
+                  </div>
+
+                  {/* Visual Color Picker & Multi-Color Manager */}
+                  <div className="p-2.5 rounded-xl bg-[#0a1222] border border-slate-700/80 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold text-slate-300">
+                        Visual Color Options ({mobileColors.length})
+                      </span>
+                      <span className="text-[9px] text-slate-400">
+                        Pick color swatches &amp; save HEX values
+                      </span>
+                    </div>
+
+                    {/* Selected Color Swatches List */}
+                    {mobileColors.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {mobileColors.map((col) => {
+                          const swatchHex = resolveProductColorHex(col, mobileColorHexMap);
+                          const isLight = isLightColorHex(swatchHex);
+                          const isEditingCol = editingColorKey === col;
+                          return (
+                            <div
+                              key={`admin-col-${col}`}
+                              className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] font-bold text-white ${
+                                isEditingCol
+                                  ? 'bg-amber-500/15 border-amber-400'
+                                  : 'bg-slate-900 border-slate-700'
+                              }`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className={`w-4 h-4 rounded-full shrink-0 ${
+                                  isLight ? 'border border-slate-400' : 'border border-white/25'
+                                }`}
+                                style={{ backgroundColor: swatchHex }}
+                              />
+                              <span>{col}</span>
+                              <span className="text-[9px] font-mono text-slate-400">{swatchHex}</span>
+                              <button
+                                type="button"
+                                title={`Edit ${col} color`}
+                                onClick={() => {
+                                  setEditingColorKey(col);
+                                  setNewColorInput(col);
+                                  setPickerColorHex(swatchHex);
+                                }}
+                                className="text-slate-400 hover:text-amber-300 cursor-pointer ml-0.5"
+                              >
+                                <Edit3 className="w-3 h-3" />
+                              </button>
+                              <button
+                                type="button"
+                                title={`Remove ${col}`}
+                                onClick={() => {
+                                  const remainingColors = mobileColors.filter((c) => c !== col);
+                                  setMobileColors(remainingColors);
+                                  setMobileColorHexMap((prev) => {
+                                    const next = { ...prev };
+                                    delete next[col];
+                                    return next;
+                                  });
+                                  if (mobileColor.trim().toLowerCase() === col.toLowerCase()) {
+                                    setMobileColor(remainingColors[0] || '');
+                                  }
+                                  if (newVariantColor === col) setNewVariantColor('');
+                                  if (editingColorKey === col) {
+                                    setEditingColorKey(null);
+                                    setNewColorInput('');
+                                  }
+                                }}
+                                className="text-slate-400 hover:text-rose-400 cursor-pointer"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* Quick Visual Palette */}
+                    <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[9px] font-bold text-slate-400 uppercase tracking-wide">
+                          Quick Palette Swatches
+                        </span>
+                        {editingColorKey && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingColorKey(null);
+                              setNewColorInput('');
+                              setPickerColorHex('#000000');
+                            }}
+                            className="text-[9px] text-amber-300 hover:underline cursor-pointer"
+                          >
+                            Cancel Edit
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {PRESET_VISUAL_COLORS.map((preset) => {
+                          const isSelectedPreset =
+                            pickerColorHex.toUpperCase() === preset.hex.toUpperCase();
+                          const isLight = isLightColorHex(preset.hex);
+                          return (
+                            <button
+                              key={`preset-${preset.hex}`}
+                              type="button"
+                              title={`${preset.name} (${preset.hex})`}
+                              aria-label={`Select ${preset.name} (${preset.hex})`}
+                              onClick={() => {
+                                setPickerColorHex(preset.hex);
+                                setNewColorInput(preset.name);
+                              }}
+                              className={`w-7 h-7 rounded-full flex items-center justify-center transition cursor-pointer ${
+                                isSelectedPreset
+                                  ? 'ring-2 ring-amber-400 ring-offset-2 ring-offset-[#0a1222] scale-110'
+                                  : 'hover:scale-105'
+                              } ${isLight ? 'border-2 border-slate-400' : 'border border-white/25'}`}
+                              style={{ backgroundColor: preset.hex }}
+                            >
+                              {isSelectedPreset && (
+                                <Check
+                                  className={`w-3.5 h-3.5 stroke-[3] ${
+                                    isLight ? 'text-slate-900' : 'text-white'
+                                  }`}
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* Native Visual Color Input + Label + Add/Save */}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#050a14] border border-slate-700 cursor-pointer shrink-0">
+                        <input
+                          type="color"
+                          aria-label="Custom visual color picker"
+                          value={normalizeHexColor(pickerColorHex) || '#000000'}
+                          onChange={(e) => {
+                            const hex = normalizeHexColor(e.target.value) || '#000000';
+                            setPickerColorHex(hex);
+                            if (!editingColorKey) {
+                              setNewColorInput(inferColorNameFromHex(hex));
+                            } else if (!newColorInput.trim()) {
+                              setNewColorInput(inferColorNameFromHex(hex));
+                            }
+                          }}
+                          className="w-6 h-6 rounded border-0 bg-transparent p-0 cursor-pointer"
+                        />
+                        <span className="text-[10px] font-mono font-bold text-slate-200">
+                          {normalizeHexColor(pickerColorHex) || '#000000'}
+                        </span>
+                      </label>
+
+                      <input
+                        type="text"
+                        value={newColorInput}
+                        onChange={(e) => setNewColorInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            const resolvedHex = normalizeHexColor(pickerColorHex) || '#000000';
+                            const finalName = newColorInput.trim() || inferColorNameFromHex(resolvedHex);
+                            if (!finalName) return;
+
+                            if (editingColorKey) {
+                              const prevKey = editingColorKey;
+                              setMobileColors((prev) =>
+                                prev.map((c) => (c === prevKey ? finalName : c))
+                              );
+                              setMobileColorHexMap((prev) => {
+                                const next = { ...prev };
+                                if (prevKey !== finalName) delete next[prevKey];
+                                next[finalName] = resolvedHex;
+                                return next;
+                              });
+                              if (mobileColor.trim().toLowerCase() === prevKey.toLowerCase()) {
+                                setMobileColor(finalName);
+                              }
+                              if (newVariantColor.trim().toLowerCase() === prevKey.toLowerCase()) {
+                                setNewVariantColor(finalName);
+                              }
+                              setVariants((prev) =>
+                                prev.map((v) =>
+                                  v.color && v.color.trim().toLowerCase() === prevKey.toLowerCase()
+                                    ? { ...v, color: finalName, colorHex: resolvedHex }
+                                    : v
+                                )
+                              );
+                              setEditingColorKey(null);
+                              setNewColorInput('');
+                              return;
+                            }
+
+                            if (!mobileColors.some((c) => c.toLowerCase() === finalName.toLowerCase())) {
+                              setMobileColors((prev) => [...prev, finalName]);
+                            }
+                            setMobileColorHexMap((prev) => ({ ...prev, [finalName]: resolvedHex }));
+                            if (!mobileColor.trim()) setMobileColor(finalName);
+                            if (!newVariantColor) setNewVariantColor(finalName);
+                            setNewColorInput('');
+                          }
+                        }}
+                        placeholder="Color label (auto from picker or custom)"
+                        className="flex-1 min-w-[140px] bg-[#050a14] border border-slate-700 text-white text-[11px] rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-amber-400"
+                      />
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const resolvedHex = normalizeHexColor(pickerColorHex) || '#000000';
+                          const finalName = newColorInput.trim() || inferColorNameFromHex(resolvedHex);
+                          if (!finalName) {
+                            showToast('Pick a color swatch or enter a color label');
+                            return;
+                          }
+
+                          if (editingColorKey) {
+                            const prevKey = editingColorKey;
+                            const duplicateOther = mobileColors.some(
+                              (c) => c !== prevKey && c.toLowerCase() === finalName.toLowerCase()
+                            );
+                            if (duplicateOther) {
+                              showToast(`Color "${finalName}" already exists`);
+                              return;
+                            }
+                            setMobileColors((prev) =>
+                              prev.map((c) => (c === prevKey ? finalName : c))
+                            );
+                            setMobileColorHexMap((prev) => {
+                              const next = { ...prev };
+                              if (prevKey !== finalName) delete next[prevKey];
+                              next[finalName] = resolvedHex;
+                              return next;
+                            });
+                            if (mobileColor.trim().toLowerCase() === prevKey.toLowerCase()) {
+                              setMobileColor(finalName);
+                            }
+                            if (newVariantColor.trim().toLowerCase() === prevKey.toLowerCase()) {
+                              setNewVariantColor(finalName);
+                            }
+                            setVariants((prev) =>
+                              prev.map((v) =>
+                                v.color && v.color.trim().toLowerCase() === prevKey.toLowerCase()
+                                  ? { ...v, color: finalName, colorHex: resolvedHex }
+                                  : v
+                              )
+                            );
+                            setEditingColorKey(null);
+                            setNewColorInput('');
+                            showToast(`Updated color "${finalName}" (${resolvedHex})`);
+                            return;
+                          }
+
+                          const existingMatch = mobileColors.find(
+                            (c) => c.toLowerCase() === finalName.toLowerCase()
+                          );
+                          if (existingMatch) {
+                            setMobileColorHexMap((prev) => ({
+                              ...prev,
+                              [existingMatch]: resolvedHex,
+                            }));
+                            setVariants((prev) =>
+                              prev.map((v) =>
+                                v.color && v.color.trim().toLowerCase() === existingMatch.toLowerCase()
+                                  ? { ...v, colorHex: resolvedHex }
+                                  : v
+                              )
+                            );
+                            showToast(`Updated "${existingMatch}" swatch to ${resolvedHex}`);
+                            setNewColorInput('');
+                            return;
+                          }
+
+                          setMobileColors((prev) => [...prev, finalName]);
+                          setMobileColorHexMap((prev) => ({ ...prev, [finalName]: resolvedHex }));
+                          if (!mobileColor.trim()) setMobileColor(finalName);
+                          if (!newVariantColor) setNewVariantColor(finalName);
+                          setNewColorInput('');
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-[11px] cursor-pointer shrink-0"
+                      >
+                        {editingColorKey ? 'Save Color' : '+ Add Color'}
+                      </button>
                     </div>
                   </div>
 
@@ -1155,7 +1635,7 @@ export function CatalogAdminSection({
                     </div>
 
                     <div className="space-y-1">
-                      <label className="text-[10px] font-bold text-slate-300">Condition *</label>
+                      <label className="text-[10px] font-bold text-slate-300">Default Condition *</label>
                       <select
                         value={mobileCondition}
                         onChange={(e) => setMobileCondition(e.target.value as any)}
@@ -1167,6 +1647,64 @@ export function CatalogAdminSection({
                         <option value="new">Brand New (Box Pack / Sealed)</option>
                         <option value="used">Used / Pre-Owned</option>
                       </select>
+                    </div>
+                  </div>
+
+                  {/* Selectable Customer Condition & Trade-in Settings */}
+                  <div className="p-2.5 rounded-xl bg-[#0a1222] border border-slate-700/80 space-y-2">
+                    <div className="space-y-1">
+                      <span className="text-[10px] font-bold text-slate-300 block">
+                        Customer-Selectable Condition Options (Shown only if checked)
+                      </span>
+                      <div className="flex flex-wrap gap-3 text-[11px] text-slate-200">
+                        {(['new', 'used'] as const).map((condKey) => {
+                          const checked = availableConditions.includes(condKey);
+                          return (
+                            <label key={condKey} className="inline-flex items-center gap-1.5 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setAvailableConditions((prev) => Array.from(new Set([...prev, condKey])));
+                                  } else {
+                                    setAvailableConditions((prev) => prev.filter((c) => c !== condKey));
+                                  }
+                                }}
+                                className="w-3.5 h-3.5 rounded border-slate-600 text-amber-500 cursor-pointer"
+                              />
+                              <span>{condKey === 'new' ? 'Brand New (Box Pack)' : 'Used / Pre-Owned'}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="pt-1.5 border-t border-slate-800 space-y-1.5">
+                      <label className="inline-flex items-center gap-2 text-[11px] font-bold text-slate-200 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={tradeInEligible}
+                          onChange={(e) => setTradeInEligible(e.target.checked)}
+                          className="w-3.5 h-3.5 rounded border-slate-600 text-amber-500 cursor-pointer"
+                        />
+                        <span>Enable Trade-in Option for Customers</span>
+                      </label>
+                      {tradeInEligible && (
+                        <div>
+                          <label className="text-[10px] text-slate-400 block mb-0.5">
+                            Estimated Trade-in Value Note (Rs., optional)
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            value={tradeInEstimate}
+                            onChange={(e) => setTradeInEstimate(e.target.value)}
+                            placeholder="e.g. 25000 (informational estimate only)"
+                            className="w-full bg-[#050a14] border border-slate-700 text-white text-[11px] rounded-lg px-2.5 py-1.5"
+                          />
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1202,6 +1740,353 @@ export function CatalogAdminSection({
                     placeholder="Optional e.g. 8999"
                     className="w-full bg-[#050a14] border border-amber-500/40 focus:border-amber-400 text-amber-300 font-bold text-xs rounded-xl px-3 py-2 focus:outline-none"
                   />
+                </div>
+              </div>
+
+              {/* Color + RAM + ROM Combinations Manager */}
+              <div className="p-3 bg-[#060c18] border border-blue-500/30 rounded-2xl space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black text-amber-300">
+                    Color + RAM + ROM Variants &amp; Pricing
+                  </span>
+                  <span className="text-[10px] text-slate-400">{variants.length} combination(s)</span>
+                </div>
+                <p className="text-[10px] text-slate-400">
+                  Configure independent selling prices, stock, and availability for each valid Color + RAM + ROM combination. Only configured combinations are selectable by customers.
+                </p>
+
+                {variants.length > 0 && (
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                    {variants.map((v) => {
+                      const isInactive = v.isActive === false;
+                      const isEditingThis = editingVariantId === v.id;
+                      return (
+                        <div
+                          key={v.id}
+                          className={`p-2 rounded-xl border flex items-center justify-between gap-2 text-xs ${
+                            isEditingThis
+                              ? 'bg-amber-500/10 border-amber-500/50'
+                              : isInactive
+                              ? 'bg-slate-950/80 border-slate-800/60 opacity-70'
+                              : 'bg-slate-900 border-slate-800'
+                          }`}
+                        >
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="text-white font-bold flex flex-wrap items-center gap-1.5">
+                              {v.color && (() => {
+                                const vHex = resolveProductColorHex(v.color, mobileColorHexMap, v.colorHex);
+                                return (
+                                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-blue-500/20 border border-blue-500/30 text-blue-200 text-[10px]">
+                                    <span
+                                      aria-hidden="true"
+                                      className={`w-2.5 h-2.5 rounded-full inline-block shrink-0 ${
+                                        isLightColorHex(vHex)
+                                          ? 'border border-slate-400'
+                                          : 'border border-white/25'
+                                      }`}
+                                      style={{ backgroundColor: vHex }}
+                                    />
+                                    <span>{v.color}</span>
+                                  </span>
+                                );
+                              })()}
+                              <span>
+                                {v.ram} RAM + {v.storage} ROM
+                              </span>
+                              <span className="text-amber-400">Rs. {v.price.toLocaleString()}</span>
+                            </div>
+                            <div className="text-[10px] text-slate-400 flex items-center gap-2">
+                              <span>Stock: {v.stock}</span>
+                              <span className={isInactive ? 'text-rose-400 font-bold' : 'text-emerald-400 font-bold'}>
+                                {isInactive ? 'Disabled / Unavailable' : 'Available'}
+                              </span>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              title={isInactive ? 'Enable variant' : 'Disable variant'}
+                              onClick={() =>
+                                setVariants((prev) =>
+                                  prev.map((item) =>
+                                    item.id === v.id ? { ...item, isActive: item.isActive === false } : item
+                                  )
+                                )
+                              }
+                              className={`p-1 rounded-lg border cursor-pointer ${
+                                isInactive
+                                  ? 'bg-slate-800 border-slate-700 text-slate-400'
+                                  : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
+                              }`}
+                            >
+                              {isInactive ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              title="Edit combination"
+                              onClick={() => {
+                                setEditingVariantId(v.id);
+                                setNewVariantColor(v.color || '');
+                                const ramPresets = ['2GB', '3GB', '4GB', '6GB', '8GB', '12GB', '16GB', '24GB'];
+                                if (ramPresets.includes(v.ram)) {
+                                  setNewVariantRam(v.ram);
+                                  setCustomVariantRam('');
+                                } else {
+                                  setNewVariantRam('CUSTOM');
+                                  setCustomVariantRam(v.ram);
+                                }
+                                const romPresets = ['16GB', '32GB', '64GB', '128GB', '256GB', '512GB', '1TB'];
+                                if (romPresets.includes(v.storage)) {
+                                  setNewVariantStorage(v.storage);
+                                  setCustomVariantStorage('');
+                                } else {
+                                  setNewVariantStorage('CUSTOM');
+                                  setCustomVariantStorage(v.storage);
+                                }
+                                setNewVariantPrice(String(v.price));
+                                setNewVariantStock(String(v.stock));
+                                setNewVariantActive(v.isActive !== false);
+                              }}
+                              className="p-1 rounded-lg bg-slate-800 border border-slate-700 text-slate-300 hover:text-amber-300 cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Delete combination"
+                              onClick={() => {
+                                setVariants((prev) => prev.filter((item) => item.id !== v.id));
+                                if (editingVariantId === v.id) setEditingVariantId(null);
+                              }}
+                              className="text-red-400 hover:text-red-300 p-1 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Add / Edit Combination Inputs */}
+                <div className="p-2 rounded-xl bg-[#050a14] border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[10px] font-black text-slate-300 uppercase">
+                      {editingVariantId ? 'Editing Selected Variant' : 'Add Variant Combination'}
+                    </span>
+                    {editingVariantId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingVariantId(null);
+                          setNewVariantPrice('');
+                          setNewVariantStock('10');
+                          setNewVariantActive(true);
+                        }}
+                        className="text-[10px] text-slate-400 hover:text-white cursor-pointer"
+                      >
+                        Cancel Edit
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400 flex items-center gap-1.5">
+                        <span>Color (Optional)</span>
+                        {newVariantColor.trim() && (
+                          <span
+                            aria-hidden="true"
+                            className="w-2.5 h-2.5 rounded-full inline-block border border-white/30"
+                            style={{
+                              backgroundColor: resolveProductColorHex(
+                                newVariantColor,
+                                mobileColorHexMap
+                              ),
+                            }}
+                          />
+                        )}
+                      </label>
+                      {mobileColors.length > 0 ? (
+                        <select
+                          value={newVariantColor}
+                          onChange={(e) => setNewVariantColor(e.target.value)}
+                          className="w-full bg-[#0a1222] border border-slate-700 text-white text-[11px] rounded-lg px-2 py-1.5"
+                        >
+                          <option value="">All / No Specific Color</option>
+                          {mobileColors.map((col) => (
+                            <option key={`vcol-${col}`} value={col}>
+                              {col} ({resolveProductColorHex(col, mobileColorHexMap)})
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={newVariantColor}
+                          onChange={(e) => setNewVariantColor(e.target.value)}
+                          placeholder="Add color swatch above or label"
+                          className="w-full bg-[#0a1222] border border-slate-700 text-white text-[11px] rounded-lg px-2 py-1.5"
+                        />
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400">RAM</label>
+                      <select
+                        value={newVariantRam}
+                        onChange={(e) => setNewVariantRam(e.target.value)}
+                        className="w-full bg-[#0a1222] border border-slate-700 text-white text-[11px] rounded-lg px-2 py-1.5"
+                      >
+                        <option value="2GB">2GB</option>
+                        <option value="3GB">3GB</option>
+                        <option value="4GB">4GB</option>
+                        <option value="6GB">6GB</option>
+                        <option value="8GB">8GB</option>
+                        <option value="12GB">12GB</option>
+                        <option value="16GB">16GB</option>
+                        <option value="24GB">24GB</option>
+                        <option value="CUSTOM">Custom RAM...</option>
+                      </select>
+                      {newVariantRam === 'CUSTOM' && (
+                        <input
+                          type="text"
+                          value={customVariantRam}
+                          onChange={(e) => setCustomVariantRam(e.target.value)}
+                          placeholder="e.g. 48MB"
+                          className="w-full mt-1 bg-[#0a1222] border border-slate-700 text-white text-[11px] rounded-lg px-2 py-1"
+                        />
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400">ROM / Storage</label>
+                      <select
+                        value={newVariantStorage}
+                        onChange={(e) => setNewVariantStorage(e.target.value)}
+                        className="w-full bg-[#0a1222] border border-slate-700 text-white text-[11px] rounded-lg px-2 py-1.5"
+                      >
+                        <option value="16GB">16GB</option>
+                        <option value="32GB">32GB</option>
+                        <option value="64GB">64GB</option>
+                        <option value="128GB">128GB</option>
+                        <option value="256GB">256GB</option>
+                        <option value="512GB">512GB</option>
+                        <option value="1TB">1TB</option>
+                        <option value="CUSTOM">Custom ROM...</option>
+                      </select>
+                      {newVariantStorage === 'CUSTOM' && (
+                        <input
+                          type="text"
+                          value={customVariantStorage}
+                          onChange={(e) => setCustomVariantStorage(e.target.value)}
+                          placeholder="e.g. 2TB"
+                          className="w-full mt-1 bg-[#0a1222] border border-slate-700 text-white text-[11px] rounded-lg px-2 py-1"
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 items-end">
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400">Price (Rs.)</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={newVariantPrice}
+                        onChange={(e) => setNewVariantPrice(e.target.value)}
+                        placeholder="e.g. 52999"
+                        className="w-full bg-[#0a1222] border border-slate-700 text-white text-[11px] rounded-lg px-2 py-1.5"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[10px] font-bold text-slate-400">Stock</label>
+                      <input
+                        type="number"
+                        min="0"
+                        value={newVariantStock}
+                        onChange={(e) => setNewVariantStock(e.target.value)}
+                        placeholder="10"
+                        className="w-full bg-[#0a1222] border border-slate-700 text-white text-[11px] rounded-lg px-2 py-1.5"
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <label className="inline-flex items-center gap-1 text-[10px] text-slate-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={newVariantActive}
+                          onChange={(e) => setNewVariantActive(e.target.checked)}
+                          className="w-3 h-3 rounded border-slate-600 text-amber-500"
+                        />
+                        <span>Available</span>
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const effRam = (newVariantRam === 'CUSTOM' ? customVariantRam : newVariantRam).trim();
+                          const effStorage = (newVariantStorage === 'CUSTOM' ? customVariantStorage : newVariantStorage).trim();
+                          const effColor = newVariantColor.trim();
+                          if (!effRam || !effStorage) {
+                            showToast('Select or enter valid RAM and ROM');
+                            return;
+                          }
+                          const p = parseFloat(newVariantPrice);
+                          if (isNaN(p) || p <= 0) {
+                            showToast('Enter valid price for combination');
+                            return;
+                          }
+                          const parsedStock = parseInt(newVariantStock, 10);
+                          const s = isNaN(parsedStock) || parsedStock < 0 ? 0 : parsedStock;
+                          const effColorHex = effColor
+                            ? resolveProductColorHex(effColor, mobileColorHexMap)
+                            : undefined;
+                          if (effColor && !mobileColors.some((c) => c.toLowerCase() === effColor.toLowerCase())) {
+                            setMobileColors((prev) => [...prev, effColor]);
+                            if (effColorHex) {
+                              setMobileColorHexMap((prev) => ({ ...prev, [effColor]: effColorHex }));
+                            }
+                            if (!mobileColor.trim()) setMobileColor(effColor);
+                          }
+
+                          const nextVariant: CatalogProductVariant = {
+                            id:
+                              editingVariantId ||
+                              `var_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                            ram: effRam,
+                            storage: effStorage,
+                            price: Math.round(p),
+                            stock: s,
+                            isActive: Boolean(newVariantActive),
+                            ...(effColor ? { color: effColor } : {}),
+                            ...(effColor && effColorHex ? { colorHex: effColorHex } : {}),
+                          };
+
+                          const matchesTuple = (item: CatalogProductVariant) =>
+                            (item.color || '').trim().toLowerCase() === effColor.toLowerCase() &&
+                            item.ram.trim().toLowerCase() === effRam.toLowerCase() &&
+                            item.storage.trim().toLowerCase() === effStorage.toLowerCase();
+
+                          if (editingVariantId) {
+                            setVariants((prev) =>
+                              prev
+                                .filter((item) => item.id === editingVariantId || !matchesTuple(item))
+                                .map((item) => (item.id === editingVariantId ? nextVariant : item))
+                            );
+                            setEditingVariantId(null);
+                            showToast(`Updated ${[effColor, effRam, effStorage].filter(Boolean).join(' + ')}`);
+                          } else {
+                            setVariants((prev) => [...prev.filter((v) => !matchesTuple(v)), nextVariant]);
+                            showToast(`Added ${[effColor, effRam, effStorage].filter(Boolean).join(' + ')}`);
+                          }
+                          setNewVariantPrice('');
+                        }}
+                        className="w-full py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-black text-[11px] transition cursor-pointer whitespace-nowrap"
+                      >
+                        {editingVariantId ? 'Save Edit' : '+ Add Comb.'}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
 
@@ -1619,11 +2504,33 @@ export function CatalogAdminSection({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 text-[10px] text-slate-400">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-400">
                     <span className="text-amber-400 font-bold">
-                      Rs. {(product.discountPrice || product.originalPrice).toLocaleString()}
+                      {product.variants && product.variants.length > 0
+                        ? (() => {
+                            const activePrices = product.variants
+                              .filter((v) => v.isActive !== false && v.price > 0)
+                              .map((v) => v.price);
+                            const prices = activePrices.length > 0 ? activePrices : product.variants.map((v) => v.price);
+                            const minP = Math.min(...prices);
+                            const maxP = Math.max(...prices);
+                            return minP === maxP
+                              ? `Rs. ${minP.toLocaleString()}`
+                              : `Rs. ${minP.toLocaleString()} – Rs. ${maxP.toLocaleString()}`;
+                          })()
+                        : `Rs. ${(product.discountPrice || product.originalPrice).toLocaleString()}`}
                     </span>
-                    <span>• Stock: {product.stock}</span>
+                    <span>
+                      • Stock:{' '}
+                      {product.variants && product.variants.length > 0
+                        ? product.variants
+                            .filter((v) => v.isActive !== false)
+                            .reduce((s, v) => s + Math.max(0, Number(v.stock) || 0), 0)
+                        : product.stock}
+                    </span>
+                    {product.variants && product.variants.length > 0 && (
+                      <span className="text-cyan-300 font-semibold">• {product.variants.length} Variants</span>
+                    )}
                     <span>• {product.imageUrls.length} Photos, {product.videoUrls.length} Videos</span>
                   </div>
                 </div>

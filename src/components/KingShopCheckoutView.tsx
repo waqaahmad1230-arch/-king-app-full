@@ -19,7 +19,7 @@ import {
   Truck,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
-import type { CartItem } from "../context/CartContext";
+import { getCartItemKey, type CartItem } from "../context/CartContext";
 import {
   createCodOrder,
   createVerifiedWhatsAppCheckout,
@@ -76,7 +76,17 @@ export default function KingShopCheckoutView({
   } | null>(null);
 
   const lineInputs = useMemo(
-    () => items.map((item) => ({ productId: item.productId, quantity: item.quantity })),
+    () =>
+      items.map((item) => ({
+        productId: item.productId,
+        quantity: item.quantity,
+        ...(item.variantId ? { variantId: item.variantId } : {}),
+        ...(item.color ? { color: item.color } : {}),
+        ...(item.ram ? { ram: item.ram } : {}),
+        ...(item.storage ? { storage: item.storage } : {}),
+        ...(item.condition ? { condition: item.condition } : {}),
+        ...(item.tradeInSelected ? { tradeInSelected: true } : {}),
+      })),
     [items]
   );
 
@@ -148,20 +158,43 @@ export default function KingShopCheckoutView({
     }
   };
 
+  const formatItemConfigParts = (it: {
+    color?: string;
+    ram?: string;
+    storage?: string;
+    condition?: string;
+    tradeInSelected?: boolean;
+  }) => {
+    const parts: string[] = [];
+    if (it.color) parts.push(`Color: ${it.color}`);
+    if (it.ram || it.storage) {
+      parts.push([it.ram ? `${it.ram} RAM` : "", it.storage ? `${it.storage} ROM` : ""].filter(Boolean).join(" / "));
+    }
+    if (it.condition) {
+      parts.push(it.condition === "used" ? "Used" : "Brand New (Box Pack)");
+    }
+    if (it.tradeInSelected) {
+      parts.push("Trade-in Requested");
+    }
+    return parts;
+  };
+
   const buildPlainCartWhatsAppMessage = () => {
     const lines = [
       "Hello KING SHOP! 👑",
       "I want to place an order:",
-      ...items.map(
-        (it) =>
-          `🛍️ ${it.name} (x${it.quantity}) — Rs. ${(it.unitPrice * it.quantity).toLocaleString()}`
-      ),
-      `💰 Total: Rs. ${subtotal.toLocaleString()}`,
+      ...items.map((it) => {
+        const specs = formatItemConfigParts(it);
+        const specLine = specs.length > 0 ? `\n  📱 ${specs.join(" | ")}` : "";
+        return `🛍️ ${it.name} (x${it.quantity} @ Rs. ${it.unitPrice.toLocaleString()}) — Rs. ${(it.unitPrice * it.quantity).toLocaleString()}${specLine}`;
+      }),
+      `💰 Total: Rs. ${finalTotal.toLocaleString()}`,
       ...(fullName.trim() ? [`👤 Name: ${fullName.trim()}`] : []),
       ...(phone.trim() ? [`📞 Phone: ${phone.trim()}`] : []),
       ...(city.trim() || address.trim()
         ? [`📍 Address: ${[address.trim(), city.trim()].filter(Boolean).join(", ")}`]
         : []),
+      ...(deliveryNotes.trim() ? [`📝 Notes: ${deliveryNotes.trim()}`] : []),
       "Please confirm my order!",
     ];
     return lines.join("\n");
@@ -174,25 +207,26 @@ export default function KingShopCheckoutView({
 
     if (paymentMethod === "whatsapp") {
       const activeCode = (appliedQuote?.coupon.code || couponInput).trim().toUpperCase();
-      if (!activeCode) {
+      if (!user) {
+        if (activeCode) {
+          setSubmitError("Please sign in to attach a KING Coins voucher to your order.");
+          openAuthModal("login");
+          return;
+        }
         openDirectWhatsAppChat({
           message: buildPlainCartWhatsAppMessage(),
           phoneNumber: "923258448284",
         });
         return;
       }
-      if (!user) {
-        setSubmitError("Please sign in to attach a KING Coins voucher to your order.");
-        openAuthModal("login");
-        return;
-      }
+
       setIsSubmitting(true);
       try {
         const key = idempKey || `wa_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
         if (!idempKey) setIdempKey(key);
         const res = await createVerifiedWhatsAppCheckout({
           items: lineInputs,
-          couponCode: activeCode,
+          couponCode: activeCode || undefined,
           idempotencyKey: key,
         });
         setWhatsappPendingRef({
@@ -200,9 +234,23 @@ export default function KingShopCheckoutView({
           finalTotal: res.finalTotal,
           couponCode: res.couponCode,
         });
+        const customerInfoLines = [
+          ...(fullName.trim() ? [`👤 Name: ${fullName.trim()}`] : []),
+          ...(phone.trim() ? [`📞 Phone: ${phone.trim()}`] : []),
+          ...(city.trim() || address.trim()
+            ? [`📍 Address: ${[address.trim(), city.trim()].filter(Boolean).join(", ")}`]
+            : []),
+          ...(deliveryNotes.trim() ? [`📝 Notes: ${deliveryNotes.trim()}`] : []),
+        ];
+        const baseMsg = res.whatsappMessage || buildPlainCartWhatsAppMessage();
+        const finalMsg =
+          customerInfoLines.length > 0 && res.whatsappMessage
+            ? `${baseMsg}\n${customerInfoLines.join("\n")}`
+            : baseMsg;
+        const updatedFallbackUrl = `https://wa.me/923258448284?text=${encodeURIComponent(finalMsg)}`;
         openDirectWhatsAppChat({
-          message: res.whatsappMessage || buildPlainCartWhatsAppMessage(),
-          fallbackWebUrl: res.whatsappUrl,
+          message: finalMsg,
+          fallbackWebUrl: updatedFallbackUrl,
           phoneNumber: "923258448284",
         });
       } catch (err: any) {
@@ -295,6 +343,43 @@ export default function KingShopCheckoutView({
             </span>
           </div>
 
+          {/* Ordered Items Breakdown */}
+          <div className="space-y-2 border-b border-slate-100 pb-3">
+            <div className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
+              Ordered Items
+            </div>
+            {(confirmedOrder.items || []).map((rawIt, idx) => {
+              const it = rawIt as any;
+              const specs = formatItemConfigParts({
+                color: it.color || it.mobileSpecs?.color,
+                ram: it.ram || it.mobileSpecs?.ram,
+                storage: it.storage || it.mobileSpecs?.storage,
+                condition: it.condition || it.mobileSpecs?.condition,
+                tradeInSelected: Boolean(it.tradeInSelected),
+              });
+              return (
+                <div
+                  key={`${confirmedOrder.orderRef}-${it.productId}-${idx}`}
+                  className="p-2.5 rounded-xl bg-slate-50 border border-slate-100 space-y-1 text-xs"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="font-bold text-slate-900">
+                      {it.name} × {it.quantity}
+                    </span>
+                    <span className="font-extrabold text-[#1D4ED8] tabular-nums shrink-0">
+                      Rs. {Number(it.lineTotal || 0).toLocaleString()}
+                    </span>
+                  </div>
+                  {specs.length > 0 && (
+                    <div className="text-[11px] font-semibold text-slate-600">
+                      {specs.join(" • ")}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
           <div className="space-y-2 text-xs">
             <div className="flex justify-between gap-2">
               <span className="text-slate-500">Customer</span>
@@ -310,6 +395,14 @@ export default function KingShopCheckoutView({
                 {[confirmedOrder.deliveryAddress, confirmedOrder.city].filter(Boolean).join(", ")}
               </span>
             </div>
+            {confirmedOrder.deliveryNotes && (
+              <div className="flex justify-between gap-2">
+                <span className="text-slate-500">Notes</span>
+                <span className="font-medium text-slate-700 text-right max-w-[65%]">
+                  {confirmedOrder.deliveryNotes}
+                </span>
+              </div>
+            )}
             {confirmedOrder.discountAmount > 0 && (
               <div className="flex justify-between gap-2 text-emerald-700">
                 <span>Voucher Discount ({confirmedOrder.couponCode})</span>
@@ -374,29 +467,41 @@ export default function KingShopCheckoutView({
 
       {/* Item Summary Card */}
       <div className="bg-white border border-slate-200 rounded-2xl p-3.5 shadow-sm space-y-2.5">
-        {items.map((item) => (
-          <div key={item.productId} className="flex items-center gap-3">
-            <div className="w-16 h-16 rounded-xl bg-slate-50 border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
-              {item.imageUrl ? (
-                <img
-                  src={item.imageUrl}
-                  alt={item.name}
-                  loading="lazy"
-                  className="w-full h-full object-contain"
-                />
-              ) : (
-                <Package className="w-6 h-6 text-slate-400" />
-              )}
-            </div>
-            <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-extrabold text-slate-900 line-clamp-1">{item.name}</h3>
-              <div className="text-sm font-extrabold text-[#1D4ED8] tabular-nums">
-                Rs. {(item.unitPrice * item.quantity).toLocaleString()}
+        {items.map((item) => {
+          const specParts = formatItemConfigParts(item);
+          return (
+            <div key={getCartItemKey(item)} className="flex items-center gap-3">
+              <div className="w-16 h-16 rounded-xl bg-slate-50 border border-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
+                {item.imageUrl ? (
+                  <img
+                    src={item.imageUrl}
+                    alt={item.name}
+                    loading="lazy"
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <Package className="w-6 h-6 text-slate-400" />
+                )}
               </div>
-              <div className="text-xs text-slate-500">Qty: {item.quantity}</div>
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <h3 className="text-sm font-extrabold text-slate-900 line-clamp-1">{item.name}</h3>
+                {specParts.length > 0 && (
+                  <div className="text-[11px] font-bold text-[#1D4ED8] leading-snug">
+                    {specParts.join(" • ")}
+                  </div>
+                )}
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <span className="text-xs text-slate-500 tabular-nums">
+                    Rs. {item.unitPrice.toLocaleString()} × {item.quantity}
+                  </span>
+                  <span className="text-sm font-extrabold text-[#1D4ED8] tabular-nums">
+                    Rs. {(item.unitPrice * item.quantity).toLocaleString()}
+                  </span>
+                </div>
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Your Details Form Card */}

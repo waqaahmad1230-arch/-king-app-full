@@ -12,6 +12,8 @@ import {
 import type { WebCarouselPage, WebPageDesignStyleId } from '../types/webCarousel';
 import {
   DEFAULT_WEB_DESIGN_THEME,
+  ORIGINAL_WEB_PAGE_DESIGN_STYLES,
+  PRO_WEB_PAGE_DESIGN_STYLES,
   WEB_PAGE_DESIGN_STYLES,
   buildSampleShowcasePreviewPage,
   getWebPageDesignTheme,
@@ -381,6 +383,313 @@ function ElegantBrandThumb({ theme }: { theme: WebPageDesignTheme }) {
   );
 }
 
+function RoyalAtelierThumb({ theme }: { theme: WebPageDesignTheme }) {
+  return (
+    <div
+      data-design-thumbnail={theme.id}
+      data-thumb-layout="royal_crest_atelier"
+      style={{ backgroundColor: '#1D0F14', color: '#FAF6F0', fontFamily: theme.bodyFont }}
+      className="w-full aspect-[16/10] overflow-hidden border border-[#9A6B27]/50 flex flex-col select-none"
+    >
+      <div className="bg-[#1D0F14] border-b border-[#9A6B27]/40 px-2.5 py-0.5 flex justify-between text-[4.5px] uppercase tracking-[0.22em] text-[#E8D8C3]">
+        <span>Royal Atelier</span>
+        <span>Crest</span>
+      </div>
+      <div className="flex-1 grid grid-cols-12 gap-2 p-2 items-center min-h-0">
+        <div className="col-span-6 space-y-1">
+          <div style={{ fontFamily: theme.headingFont }} className="text-[9px] font-bold leading-tight text-[#FAF6F0]">
+            Sovereign Velvet Craft
+          </div>
+          <div className="w-5 h-px bg-[#9A6B27]" />
+          <span className="inline-block px-1.5 py-0.5 bg-[#9A6B27] text-white text-[4.5px] font-bold">EXPLORE</span>
+        </div>
+        <div className="col-span-6 h-full rounded-t-[20px] rounded-b border border-[#9A6B27]/60 p-0.5 bg-[#2A161D] overflow-hidden">
+          <img src={theme.sampleHeroImage} alt="Royal Atelier preview" className="w-full h-full object-cover rounded-t-[16px]" />
+        </div>
+      </div>
+      <div className="bg-[#FAF6F0] text-[#1D0F14] px-2.5 py-0.5 text-[4px] uppercase tracking-[0.2em] flex justify-between">
+        <span>Folio 01</span>
+        <span>Maison Footer</span>
+      </div>
+    </div>
+  );
+}
+
+function VogueStudioThumb({ theme }: { theme: WebPageDesignTheme }) {
+  return (
+    <div
+      data-design-thumbnail={theme.id}
+      data-thumb-layout="vogue_runway_spread"
+      style={{ backgroundColor: '#FFFFFF', color: '#0A0A0A', fontFamily: theme.bodyFont }}
+      className="w-full aspect-[16/10] overflow-hidden border border-neutral-300 flex flex-col px-2 py-1 select-none"
+    >
+      <div className="text-center border-b border-neutral-300 pb-0.5">
+        <span className="text-[4px] uppercase tracking-[0.3em] text-[#BE123C] font-bold block">VOGUE STUDIO</span>
+        <div style={{ fontFamily: theme.headingFont }} className="text-[10px] font-bold leading-none">
+          MASTHEAD EDITION
+        </div>
+      </div>
+      <div className="grid grid-cols-12 gap-1.5 flex-1 min-h-0 py-1">
+        <div className="col-span-8 border border-[#0A0A0A] overflow-hidden">
+          <img src={theme.sampleHeroImage} alt="Vogue Studio preview" className="w-full h-full object-cover object-top" />
+        </div>
+        <div className="col-span-4 bg-[#F9F8F6] p-1 flex flex-col justify-between">
+          <span className="text-[4px] font-bold text-[#BE123C]">ISSUE 01</span>
+          <span className="px-1 py-0.5 bg-[#0A0A0A] text-white text-[4px] font-bold text-center">RUNWAY</span>
+        </div>
+      </div>
+      <div className="border-t-2 border-[#0A0A0A] pt-0.5 flex justify-between text-[4px] uppercase tracking-widest">
+        <span>Spread 02</span>
+        <span className="text-[#BE123C]">Editorial</span>
+      </div>
+    </div>
+  );
+}
+
+function CinemaProThumb({ theme }: { theme: WebPageDesignTheme }) {
+  return (
+    <div
+      data-design-thumbnail={theme.id}
+      data-thumb-layout="cinema_widescreen_reel"
+      style={{ backgroundColor: '#070709', color: '#F4F4F5', fontFamily: theme.bodyFont }}
+      className="w-full aspect-[16/10] overflow-hidden border border-zinc-800 p-1.5 flex flex-col justify-between select-none"
+    >
+      <div className="flex justify-between text-[4px] font-mono text-amber-400 uppercase tracking-widest">
+        <span>2.39:1 ANAMORPHIC</span>
+        <span>SCENE 01</span>
+      </div>
+      <div className="w-full aspect-[21/9] border-y border-amber-500/60 bg-black overflow-hidden">
+        <img src={theme.sampleHeroImage} alt="Cinema Pro preview" className="w-full h-full object-cover" />
+      </div>
+      <div className="flex items-center justify-between gap-2 bg-[#141419] px-1.5 py-1 rounded-[2px]">
+        <div style={{ fontFamily: theme.headingFont }} className="text-[7.5px] font-bold text-white truncate">
+          Widescreen Director Cut
+        </div>
+        <span className="px-1.5 py-0.5 bg-[#D97706] text-zinc-950 text-[4px] font-black rounded-[2px]">WATCH</span>
+      </div>
+    </div>
+  );
+}
+
+function EditorialProThumb({ theme }: { theme: WebPageDesignTheme }) {
+  return (
+    <div
+      data-design-thumbnail={theme.id}
+      data-thumb-layout="editorial_swiss_monograph"
+      style={{ backgroundColor: '#F4F2ED', color: '#14261C', fontFamily: theme.bodyFont }}
+      className="w-full aspect-[16/10] overflow-hidden border border-[#C9C2B4] px-2 py-1 flex flex-col select-none"
+    >
+      <div className="border-b-2 border-[#14261C] pb-0.5 flex justify-between text-[4.5px] uppercase tracking-widest text-[#1B4332] font-bold">
+        <span>Monograph</span>
+        <span>01 — Index</span>
+      </div>
+      <div className="grid grid-cols-12 gap-1.5 flex-1 min-h-0 py-1">
+        <div className="col-span-3 border-t border-[#1B4332] pt-0.5 space-y-0.5 text-[4px] text-[#48594F]">
+          <div className="font-bold text-[#1B4332]">INDEX</div>
+          <div className="h-0.5 bg-[#C9C2B4] w-full" />
+          <div className="h-0.5 bg-[#C9C2B4] w-3/4" />
+        </div>
+        <div className="col-span-5 border-t border-[#14261C] pt-0.5 flex flex-col justify-between">
+          <div style={{ fontFamily: theme.headingFont }} className="text-[8px] font-bold leading-tight">
+            Swiss Archival Study
+          </div>
+          <span className="px-1 py-0.5 bg-[#1B4332] text-white text-[4px] font-bold w-fit">READ PLATE</span>
+        </div>
+        <div className="col-span-4 border border-[#14261C] overflow-hidden">
+          <img src={theme.sampleHeroImage} alt="Editorial Pro preview" className="w-full h-full object-cover" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function TechVisionThumb({ theme }: { theme: WebPageDesignTheme }) {
+  return (
+    <div
+      data-design-thumbnail={theme.id}
+      data-thumb-layout="tech_vision_schematic"
+      style={{ backgroundColor: '#050A14', color: '#E2E8F0', fontFamily: theme.bodyFont }}
+      className="w-full aspect-[16/10] overflow-hidden border border-cyan-500/35 p-1.5 flex flex-col gap-1 select-none"
+    >
+      <div className="flex justify-between text-[4px] font-mono text-cyan-300 border-b border-slate-800 pb-0.5">
+        <span>VISION // OPT_01</span>
+        <span>SCHEMATIC</span>
+      </div>
+      <div className="grid grid-cols-12 gap-1.5 flex-1 min-h-0">
+        <div className="col-span-5 rounded bg-[#0B1324] border border-cyan-500/25 p-1 flex flex-col justify-between">
+          <div style={{ fontFamily: theme.headingFont }} className="text-[8px] font-bold text-white leading-tight">
+            Optical Blueprint
+          </div>
+          <span className="px-1 py-0.5 rounded bg-[#06B6D4] text-[#04121A] text-[4px] font-black w-fit">SPEC</span>
+        </div>
+        <div className="col-span-7 rounded bg-[#0B1324] border border-cyan-500/35 p-0.5 overflow-hidden">
+          <img src={theme.sampleHeroImage} alt="Tech Vision preview" className="w-full h-full object-cover rounded-[2px]" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SignatureThumb({ theme }: { theme: WebPageDesignTheme }) {
+  return (
+    <div
+      data-design-thumbnail={theme.id}
+      data-thumb-layout="signature_monogram_salon"
+      style={{ backgroundColor: '#FCFBF9', color: '#2C221E', fontFamily: theme.bodyFont }}
+      className="w-full aspect-[16/10] overflow-hidden border border-[#E5DDD5] p-1.5 flex flex-col items-center justify-between select-none"
+    >
+      <div className="w-3.5 h-3.5 rounded-full border border-[#A67C52] bg-[#F4EFEA] flex items-center justify-center text-[5.5px] font-bold text-[#8B6239]">
+        S
+      </div>
+      <div className="w-[78%] flex-1 rounded-t-[28px] rounded-b border border-[#E5DDD5] overflow-hidden bg-[#2C221E] mt-0.5">
+        <img src={theme.sampleHeroImage} alt="Signature preview" className="w-full h-full object-cover" />
+      </div>
+      <div className="-mt-2 relative z-10 w-[72%] rounded bg-[#2C221E] border border-[#A67C52]/50 px-2 py-0.5 text-center">
+        <div style={{ fontFamily: theme.headingFont }} className="text-[7px] font-bold text-[#FCFBF9]">
+          Maison Signature
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CreativeFlowThumb({ theme }: { theme: WebPageDesignTheme }) {
+  return (
+    <div
+      data-design-thumbnail={theme.id}
+      data-thumb-layout="creative_flow_cascade"
+      style={{ backgroundColor: '#ECEEF6', color: '#0F172A', fontFamily: theme.bodyFont }}
+      className="w-full aspect-[16/10] overflow-hidden border border-slate-300 flex flex-col select-none"
+    >
+      <div className="bg-[#1D4ED8] text-white px-2 py-0.5 flex justify-between text-[4px] font-bold uppercase tracking-widest">
+        <span>CREATIVE FLOW</span>
+        <span>CASCADE</span>
+      </div>
+      <div className="p-1.5 grid grid-cols-12 gap-1.5 flex-1 min-h-0 items-center">
+        <div className="col-span-7 h-full rounded bg-[#1D4ED8] p-0.5 overflow-hidden">
+          <img src={theme.sampleHeroImage} alt="Creative Flow preview" className="w-full h-full object-cover rounded-[2px]" />
+        </div>
+        <div className="col-span-5 rounded bg-white border border-slate-300 p-1 space-y-1">
+          <div style={{ fontFamily: theme.headingFont }} className="text-[8px] font-extrabold leading-none">
+            Stepped Drop
+          </div>
+          <span className="inline-block px-1 py-0.5 rounded bg-[#1D4ED8] text-white text-[4px] font-bold">OPEN</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function GalleryMasterThumb({ theme }: { theme: WebPageDesignTheme }) {
+  return (
+    <div
+      data-design-thumbnail={theme.id}
+      data-thumb-layout="gallery_master_exhibition"
+      style={{ backgroundColor: '#F3F3F1', color: '#111111', fontFamily: theme.bodyFont }}
+      className="w-full aspect-[16/10] overflow-hidden border border-[#D4D4D0] p-2 flex flex-col justify-between gap-1 select-none"
+    >
+      <div className="bg-white p-1.5 border border-[#D4D4D0] flex-1 min-h-0 overflow-hidden">
+        <img src={theme.sampleHeroImage} alt="Gallery Master preview" className="w-full h-full object-cover" />
+      </div>
+      <div className="grid grid-cols-12 gap-1.5 items-center">
+        <div className="col-span-8 bg-white border border-[#D4D4D0] px-1.5 py-0.5">
+          <div className="text-[4px] uppercase tracking-[0.2em] text-neutral-500">EXHIBITION 01</div>
+          <div style={{ fontFamily: theme.headingFont }} className="text-[7px] font-semibold">Museum Wall Plate</div>
+        </div>
+        <div className="col-span-4 bg-[#111111] text-white text-[4.5px] font-bold py-1 text-center">ENTER</div>
+      </div>
+    </div>
+  );
+}
+
+function ImmersiveProThumb({ theme }: { theme: WebPageDesignTheme }) {
+  return (
+    <div
+      data-design-thumbnail={theme.id}
+      data-thumb-layout="immersive_pro_parallax"
+      style={{ backgroundColor: '#090B10', color: '#F1F5F9', fontFamily: theme.bodyFont }}
+      className="w-full aspect-[16/10] overflow-hidden border border-sky-400/25 relative flex flex-col justify-end p-1.5 select-none"
+    >
+      <img src={theme.sampleHeroImage} alt="Immersive Pro preview" className="absolute inset-0 w-full h-full object-cover" />
+      <div className="absolute inset-0 bg-gradient-to-t from-[#090B10] via-[#090B10]/35 to-black/20" />
+      <div className="relative z-10 grid grid-cols-12 gap-1 items-end">
+        <div className="col-span-8 rounded bg-[#131826]/90 border border-sky-400/30 p-1">
+          <div style={{ fontFamily: theme.headingFont }} className="text-[8px] font-bold text-white leading-tight">
+            Spatial Horizon
+          </div>
+          <span className="inline-block mt-0.5 px-1 py-0.5 rounded bg-[#38BDF8] text-[#07131D] text-[4px] font-black">EXPLORE</span>
+        </div>
+        <div className="col-span-4 rounded bg-[#111520]/90 border border-slate-700 p-1 text-[4px] text-sky-300 space-y-0.5">
+          <div>01 Intro</div>
+          <div>02 Film</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PrestigeThumb({ theme }: { theme: WebPageDesignTheme }) {
+  return (
+    <div
+      data-design-thumbnail={theme.id}
+      data-thumb-layout="prestige_obsidian_pedestal"
+      style={{ backgroundColor: '#0D1117', color: '#F8FAFC', fontFamily: theme.bodyFont }}
+      className="w-full aspect-[16/10] overflow-hidden border border-[#D4AF37]/40 p-1.5 flex flex-col justify-between select-none"
+    >
+      <div className="grid grid-cols-12 gap-1.5 flex-1 min-h-0 items-center">
+        <div className="col-span-5 space-y-0.5">
+          <div className="text-[4px] uppercase tracking-[0.2em] text-[#E6C65C] font-bold">EXECUTIVE</div>
+          <div style={{ fontFamily: theme.headingFont }} className="text-[8.5px] font-bold text-white leading-tight">
+            Obsidian Pedestal
+          </div>
+          <span className="inline-block px-1 py-0.5 rounded bg-[#D4AF37] text-[#0D1117] text-[4px] font-black">DISCOVER</span>
+        </div>
+        <div className="col-span-7 h-full rounded border border-[#D4AF37]/45 bg-[#161B22] p-0.5 overflow-hidden">
+          <img src={theme.sampleHeroImage} alt="Prestige preview" className="w-full h-full object-cover rounded-[2px]" />
+        </div>
+      </div>
+      <div className="grid grid-cols-3 border-t border-[#D4AF37]/30 pt-0.5 text-[4px] text-[#E6C65C] text-center uppercase">
+        <span>Suite 01</span>
+        <span>Catalog</span>
+        <span>Official</span>
+      </div>
+    </div>
+  );
+}
+
+function AirborneRevealThumb({ theme }: { theme: WebPageDesignTheme }) {
+  return (
+    <div
+      data-design-thumbnail={theme.id}
+      data-thumb-layout="airborne_floating_canvas"
+      style={{ backgroundColor: '#F3F7FB', color: '#0C192C', fontFamily: theme.bodyFont }}
+      className="w-full aspect-[16/10] overflow-hidden border border-sky-200 bg-gradient-to-b from-[#EEF6FF] to-[#F8FAFC] p-2 flex flex-col justify-between select-none"
+    >
+      <div className="flex items-center justify-between text-[4px] font-bold uppercase tracking-[0.2em] text-[#0284C7]">
+        <span>AIRBORNE</span>
+        <span>3D FLOAT</span>
+      </div>
+      <div className="grid grid-cols-12 gap-1.5 items-center flex-1 min-h-0 py-0.5">
+        <div className="col-span-5 space-y-0.5">
+          <div style={{ fontFamily: theme.headingFont }} className="text-[8px] font-bold text-[#0C192C] leading-tight">
+            Weightless Layers
+          </div>
+          <div className="text-[4.5px] text-slate-600">Elevated scroll depth</div>
+          <span className="inline-block px-1 py-0.5 rounded bg-[#0284C7] text-white text-[4px] font-bold">LAUNCH</span>
+        </div>
+        <div className="col-span-7 relative h-full flex items-center justify-end">
+          <div className="w-[82%] h-[82%] rounded-md overflow-hidden bg-white p-0.5 border border-sky-200 shadow-sm">
+            <img src={theme.sampleHeroImage} alt="Airborne Reveal preview" className="w-full h-full object-cover rounded-[3px]" />
+          </div>
+          <div className="absolute -bottom-0.5 left-0 w-7 h-7 rounded overflow-hidden bg-white p-0.5 border border-sky-200 shadow">
+            <img src={theme.sampleSecondaryImage} alt="Airborne secondary card" className="w-full h-full object-cover rounded-[2px]" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function WebDesignStyleThumbnail({ theme }: { theme: WebPageDesignTheme }) {
   switch (theme.id) {
     case 'modern_minimal':
@@ -403,6 +712,28 @@ export function WebDesignStyleThumbnail({ theme }: { theme: WebPageDesignTheme }
       return <ModernMagazineThumb theme={theme} />;
     case 'elegant_brand':
       return <ElegantBrandThumb theme={theme} />;
+    case 'royal_atelier':
+      return <RoyalAtelierThumb theme={theme} />;
+    case 'vogue_studio':
+      return <VogueStudioThumb theme={theme} />;
+    case 'cinema_pro':
+      return <CinemaProThumb theme={theme} />;
+    case 'editorial_pro':
+      return <EditorialProThumb theme={theme} />;
+    case 'tech_vision':
+      return <TechVisionThumb theme={theme} />;
+    case 'signature':
+      return <SignatureThumb theme={theme} />;
+    case 'creative_flow':
+      return <CreativeFlowThumb theme={theme} />;
+    case 'gallery_master':
+      return <GalleryMasterThumb theme={theme} />;
+    case 'immersive_pro':
+      return <ImmersiveProThumb theme={theme} />;
+    case 'prestige':
+      return <PrestigeThumb theme={theme} />;
+    case 'airborne_reveal':
+      return <AirborneRevealThumb theme={theme} />;
     default:
       return <ModernMinimalThumb theme={theme} />;
   }
@@ -599,7 +930,7 @@ export default function WebDesignGalleryModal({
       {/* Main Content Area */}
       {!focusedTheme ? (
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          <div className="max-w-6xl mx-auto space-y-5">
+          <div className="max-w-6xl mx-auto space-y-8">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
               <div>
                 <h2 className="text-base sm:text-lg font-black text-white tracking-tight">
@@ -614,72 +945,99 @@ export default function WebDesignGalleryModal({
               </span>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {WEB_PAGE_DESIGN_STYLES.map((style) => {
-                const isActive = currentStyleId === style.id;
-                return (
-                  <button
-                    key={style.id}
-                    type="button"
-                    data-design-style-card={style.id}
-                    onClick={() => {
-                      setConfirmPendingStyleId(null);
-                      setFocusedStyleId(style.id);
-                    }}
-                    className={`group text-left rounded-2xl overflow-hidden border transition cursor-pointer flex flex-col bg-[#0b1222] ${
-                      isActive
-                        ? 'border-indigo-400 ring-2 ring-indigo-500/40'
-                        : 'border-slate-800 hover:border-slate-600'
-                    }`}
-                  >
-                    <div className="p-2.5 bg-slate-950/80 border-b border-slate-800/80">
-                      <div className="rounded-lg overflow-hidden shadow-md group-hover:scale-[1.01] transition-transform duration-200">
-                        <WebDesignStyleThumbnail theme={style} />
-                      </div>
-                    </div>
+            {([
+              {
+                key: 'original',
+                heading: 'Original Designs',
+                subtitle: 'The 10 foundational KING SHOP Showcase website designs (preserved unchanged)',
+                items: ORIGINAL_WEB_PAGE_DESIGN_STYLES,
+              },
+              {
+                key: 'pro',
+                heading: 'Pro Designs',
+                subtitle: '11 new architectural, editorial, cinematic & motion Showcase page designs',
+                items: PRO_WEB_PAGE_DESIGN_STYLES,
+              },
+            ] as const).map((group) => (
+              <section key={group.key} data-design-group={group.key} className="space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 border-b border-slate-800 pb-2">
+                  <div>
+                    <h3 className="text-sm font-black text-white tracking-tight flex items-center gap-2">
+                      <span>{group.heading}</span>
+                      <span className="text-[11px] font-bold text-indigo-300">({group.items.length})</span>
+                    </h3>
+                    <p className="text-[11px] text-slate-400">{group.subtitle}</p>
+                  </div>
+                </div>
 
-                    <div className="p-3.5 space-y-1.5 flex-1 flex flex-col justify-between">
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-extrabold text-white truncate">
-                            {style.name}
-                          </span>
-                          {isActive && (
-                            <span className="text-[11px] font-bold text-indigo-300 shrink-0 inline-flex items-center gap-1">
-                              <Check className="w-3.5 h-3.5" />
-                              <span>Applied</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {group.items.map((style) => {
+                    const isActive = currentStyleId === style.id;
+                    return (
+                      <button
+                        key={style.id}
+                        type="button"
+                        data-design-style-card={style.id}
+                        onClick={() => {
+                          setConfirmPendingStyleId(null);
+                          setFocusedStyleId(style.id);
+                        }}
+                        className={`group text-left rounded-2xl overflow-hidden border transition cursor-pointer flex flex-col bg-[#0b1222] ${
+                          isActive
+                            ? 'border-indigo-400 ring-2 ring-indigo-500/40'
+                            : 'border-slate-800 hover:border-slate-600'
+                        }`}
+                      >
+                        <div className="p-2.5 bg-slate-950/80 border-b border-slate-800/80">
+                          <div className="rounded-lg overflow-hidden shadow-md group-hover:scale-[1.01] transition-transform duration-200">
+                            <WebDesignStyleThumbnail theme={style} />
+                          </div>
+                        </div>
+
+                        <div className="p-3.5 space-y-1.5 flex-1 flex flex-col justify-between">
+                          <div>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm font-extrabold text-white truncate">
+                                {style.name}
+                              </span>
+                              {isActive && (
+                                <span className="text-[11px] font-bold text-indigo-300 shrink-0 inline-flex items-center gap-1">
+                                  <Check className="w-3.5 h-3.5" />
+                                  <span>Applied</span>
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-300 mt-0.5 font-medium">
+                              {style.heroArrangement}
+                            </div>
+                            <div className="text-[11px] text-slate-400 mt-0.5">
+                              <span>{style.category}</span>
+                              <span aria-hidden="true"> · </span>
+                              <span>{style.sectionComposition}</span>
+                            </div>
+                          </div>
+
+                          <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-800/80">
+                            <div className="flex items-center gap-1.5" aria-hidden="true">
+                              {style.swatches.map((hex) => (
+                                <span
+                                  key={hex}
+                                  style={{ backgroundColor: hex }}
+                                  className="w-3.5 h-3.5 rounded-sm border border-white/20"
+                                />
+                              ))}
+                            </div>
+                            <span className="text-[11px] font-bold text-indigo-300 group-hover:text-indigo-200">
+                              Inspect Full Layout →
                             </span>
-                          )}
+                          </div>
                         </div>
-                        <div className="text-[11px] text-slate-300 mt-0.5 font-medium">
-                          {style.heroArrangement}
-                        </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">
-                          <span>{style.category}</span>
-                          <span aria-hidden="true"> · </span>
-                          <span>{style.sectionComposition}</span>
-                        </div>
-                      </div>
-
-                      <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-800/80">
-                        <div className="flex items-center gap-1.5" aria-hidden="true">
-                          {style.swatches.map((hex) => (
-                            <span
-                              key={hex}
-                              style={{ backgroundColor: hex }}
-                              className="w-3.5 h-3.5 rounded-sm border border-white/20"
-                            />
-                          ))}
-                        </div>
-                        <span className="text-[11px] font-bold text-indigo-300 group-hover:text-indigo-200">
-                          Inspect Full Layout →
-                        </span>
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ))}
           </div>
         </div>
       ) : (

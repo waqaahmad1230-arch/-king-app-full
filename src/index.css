@@ -49,3 +49,169 @@ video::-webkit-media-controls-options-button {
   width: 0 !important;
   pointer-events: none !important;
 }
+
+/* ============================================================================
+ * KING SHOP — Progressive Scroll Reveal Motion System
+ * Visible by default (opacity: 1) unless JS sets data-reveal-state="pending".
+ * ============================================================================ */
+.ks-reveal-root [data-reveal] {
+  transition-property: opacity, transform, clip-path;
+  transition-duration: var(--ks-reveal-duration, 600ms);
+  transition-timing-function: var(--ks-reveal-ease, cubic-bezier(0.22, 1, 0.36, 1));
+  transition-delay: calc(var(--ks-reveal-index, 0) * var(--ks-reveal-stagger, 75ms));
+}
+
+.ks-reveal-root [data-reveal='photo'],
+.ks-reveal-root [data-reveal='hero-media'],
+.ks-reveal-root [data-reveal='full-screen'],
+.ks-reveal-root [data-reveal='video'] {
+  transition-duration: var(--ks-reveal-media-duration, 740ms);
+}
+
+.ks-reveal-root [data-reveal-delay='1'] { --ks-reveal-index: 1; }
+.ks-reveal-root [data-reveal-delay='2'] { --ks-reveal-index: 2; }
+.ks-reveal-root [data-reveal-delay='3'] { --ks-reveal-index: 3; }
+.ks-reveal-root [data-reveal-delay='4'] { --ks-reveal-index: 4; }
+.ks-reveal-root [data-reveal-delay='5'] { --ks-reveal-index: 5; }
+.ks-reveal-root [data-reveal-delay='6'] { --ks-reveal-index: 6; }
+.ks-reveal-root [data-reveal-delay='7'] { --ks-reveal-index: 7; }
+
+.ks-reveal-root [data-reveal][data-reveal-state='pending'] {
+  opacity: 0;
+  transform: translate3d(0, var(--ks-reveal-y, 20px), 0);
+  will-change: opacity, transform;
+}
+
+.ks-reveal-root [data-reveal='directional'][data-reveal-state='pending'] {
+  opacity: 0;
+  transform: translate3d(var(--ks-reveal-x, 0px), var(--ks-reveal-y, 20px), 0);
+}
+
+.ks-reveal-root [data-reveal='photo'][data-reveal-state='pending'],
+.ks-reveal-root [data-reveal='hero-media'][data-reveal-state='pending'],
+.ks-reveal-root [data-reveal='full-screen'][data-reveal-state='pending'] {
+  opacity: 0;
+  transform: translate3d(0, var(--ks-reveal-y, 20px), 0) scale(var(--ks-reveal-photo-scale, 1.02));
+}
+
+.ks-reveal-root[data-reveal-clip='true'] [data-reveal='photo'][data-reveal-state='pending'],
+.ks-reveal-root[data-reveal-clip='true'] [data-reveal='hero-media'][data-reveal-state='pending'],
+.ks-reveal-root[data-reveal-clip='true'] [data-reveal='full-screen'][data-reveal-state='pending'] {
+  clip-path: inset(8% 0 0 0);
+}
+
+.ks-reveal-root[data-reveal-clip='true'] [data-reveal='photo'][data-reveal-state='visible'],
+.ks-reveal-root[data-reveal-clip='true'] [data-reveal='hero-media'][data-reveal-state='visible'],
+.ks-reveal-root[data-reveal-clip='true'] [data-reveal='full-screen'][data-reveal-state='visible'] {
+  clip-path: inset(0 0 0 0);
+}
+
+.ks-reveal-root [data-reveal='video'][data-reveal-state='pending'] {
+  opacity: 0;
+  transform: translate3d(0, var(--ks-reveal-y, 20px), 0) scale(0.985);
+}
+
+.ks-reveal-root [data-reveal='card'][data-reveal-state='pending'],
+.ks-reveal-root [data-reveal='gallery-item'][data-reveal-state='pending'] {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0) scale(0.96);
+}
+
+.ks-reveal-root [data-reveal][data-reveal-state='visible'] {
+  opacity: 1;
+  transform: translate3d(0, 0, 0) scale(1);
+  will-change: auto;
+}
+
+/* ============================================================================
+ * KING SHOP — Airborne Reveal (3D Floating Ascent + Subtle Parallax Depth)
+ * Scoped strictly to [data-animation-style='airborne_reveal'] so
+ * Premium Scroll Reveal stays completely independent on existing designs.
+ * ============================================================================ */
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal] {
+  transition-property: opacity, transform, filter;
+  transition-duration: 940ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  transition-delay: calc(var(--ks-reveal-index, 0) * 105ms);
+}
+
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='photo'],
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='hero-media'],
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='full-screen'],
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='video'] {
+  transition-duration: 1180ms;
+}
+
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='photo']:nth-of-type(even),
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='gallery-item']:nth-of-type(even),
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='card']:nth-of-type(even) {
+  --ks-air-tilt: 1.35deg;
+  --ks-air-y: 60px;
+  --ks-air-x: 6px;
+}
+
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='photo']:nth-of-type(3n),
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='gallery-item']:nth-of-type(3n),
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='card']:nth-of-type(3n) {
+  --ks-air-tilt: -1.7deg;
+  --ks-air-y: 44px;
+  --ks-air-x: -6px;
+}
+
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal][data-reveal-state='pending'] {
+  opacity: 0;
+  transform: translate3d(0, 30px, 0) scale(0.985);
+}
+
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='photo'][data-reveal-state='pending'],
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='hero-media'][data-reveal-state='pending'],
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='full-screen'][data-reveal-state='pending'] {
+  opacity: 0;
+  transform: perspective(1200px)
+    translate3d(var(--ks-air-x, 0px), var(--ks-air-y, 52px), -42px)
+    rotateX(6deg)
+    rotateZ(var(--ks-air-tilt, -1.2deg))
+    scale(0.935);
+}
+
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='video'][data-reveal-state='pending'] {
+  opacity: 0;
+  transform: perspective(1200px) translate3d(0, 48px, -34px) rotateX(4.5deg) scale(0.945);
+}
+
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='card'][data-reveal-state='pending'],
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='gallery-item'][data-reveal-state='pending'] {
+  opacity: 0;
+  transform: perspective(1000px)
+    translate3d(var(--ks-air-x, 0px), var(--ks-air-y, 38px), -24px)
+    rotateX(5deg)
+    rotateZ(var(--ks-air-tilt, -0.85deg))
+    scale(0.92);
+}
+
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal][data-reveal-state='visible'] {
+  opacity: 1;
+  transform: perspective(1200px) translate3d(0, 0, 0) rotateX(0deg) rotateZ(0deg) scale(1);
+}
+
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='photo'][data-reveal-state='visible'],
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='hero-media'][data-reveal-state='visible'],
+.ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal='full-screen'][data-reveal-state='visible'] {
+  opacity: 1;
+  transform: perspective(1200px) translate3d(0, var(--ks-air-parallax-y, 0px), 0) rotateX(0deg) rotateZ(0deg) scale(1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ks-reveal-root [data-reveal],
+  .ks-reveal-root [data-reveal][data-reveal-state='pending'],
+  .ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal],
+  .ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal][data-reveal-state='pending'],
+  .ks-reveal-root[data-animation-style='airborne_reveal'] [data-reveal][data-reveal-state='visible'] {
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+    transition: none !important;
+  }
+}
+
+

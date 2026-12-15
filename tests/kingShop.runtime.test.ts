@@ -2535,4 +2535,252 @@ describe('KING SHOP Phase 10 Isolated Express Runtime Verification (In-Memory Tr
     const playWalletCheck = await memDb.collection('king_play_profiles').doc('bob_uid_456').get();
     assert.equal(playWalletCheck.exists, false, 'KING PLAY profiles must remain completely untouched');
   });
+
+  it('28. KING MOBILE: Separate RAM and ROM variant pricing, independent combinations, server stock & WhatsApp number 923258448284', async () => {
+    // 1. Seed smartphone with 3 distinct Admin-configured RAM + ROM combinations
+    await memDb.collection('catalog_products').doc('mobile_samsung_s24').set({
+      name: 'Samsung Galaxy S24 Ultra 5G',
+      category: 'Mobiles',
+      brand: 'Samsung',
+      model: 'Galaxy S24 Ultra',
+      color: 'Titanium Gray',
+      condition: 'new',
+      ptaStatus: 'official_pta_approved',
+      warranty: '1 Year Samsung Official Brand Warranty',
+      originalPrice: 289999,
+      stock: 11,
+      isActive: true,
+      variants: [
+        {
+          id: 'var_s24_8_128',
+          ram: '8GB',
+          storage: '128GB',
+          price: 219999,
+          stock: 5,
+          isActive: true,
+        },
+        {
+          id: 'var_s24_8_256',
+          ram: '8GB',
+          storage: '256GB',
+          price: 239999,
+          stock: 4,
+          isActive: true,
+        },
+        {
+          id: 'var_s24_12_512',
+          ram: '12GB',
+          storage: '512GB',
+          price: 279999,
+          stock: 2,
+          isActive: true,
+        },
+      ],
+    });
+
+    // 2. Combination 1 (8GB + 128GB): Verified priced at Rs. 219,999
+    const resComb1 = await api('POST', '/api/shop/checkout/whatsapp', 'token-bob', {
+      items: [{ productId: 'mobile_samsung_s24', ram: '8GB', storage: '128GB', quantity: 1 }],
+      idempotencyKey: 'comb1_8_128_test',
+    });
+    assert.equal(resComb1.status, 200);
+    assert.equal(resComb1.data.subtotal, 219999, 'Combination 1 (8GB+128GB) must be exactly Rs. 219,999');
+    assert.equal(resComb1.data.finalTotal, 219999);
+    assert.ok(resComb1.data.whatsappUrl.startsWith('https://wa.me/923258448284?text='), 'Target must be official admin number 923258448284');
+    assert.ok(resComb1.data.whatsappAppUrl.startsWith('whatsapp://send?phone=923258448284&text='));
+    const msg1 = decodeURIComponent(resComb1.data.whatsappUrl.split('?text=')[1]);
+    assert.ok(msg1.includes('Samsung Galaxy S24 Ultra 5G (8GB + 128GB)'));
+    assert.ok(msg1.includes('8GB/128GB'));
+    assert.ok(msg1.includes('Rs. 219,999'));
+
+    // 3. Combination 2 (8GB + 256GB): Verified priced at Rs. 239,999
+    const resComb2 = await api('POST', '/api/shop/checkout/whatsapp', 'token-bob', {
+      items: [{ productId: 'mobile_samsung_s24', ram: '8GB', storage: '256GB', quantity: 1 }],
+      idempotencyKey: 'comb2_8_256_test',
+    });
+    assert.equal(resComb2.status, 200);
+    assert.equal(resComb2.data.subtotal, 239999, 'Combination 2 (8GB+256GB) must be exactly Rs. 239,999');
+    assert.equal(resComb2.data.finalTotal, 239999);
+    const msg2 = decodeURIComponent(resComb2.data.whatsappUrl.split('?text=')[1]);
+    assert.ok(msg2.includes('Samsung Galaxy S24 Ultra 5G (8GB + 256GB)'));
+    assert.ok(msg2.includes('8GB/256GB'));
+    assert.ok(msg2.includes('Rs. 239,999'));
+
+    // 4. Combination 3 (12GB + 512GB): Verified priced at Rs. 279,999
+    const resComb3 = await api('POST', '/api/shop/checkout/whatsapp', 'token-bob', {
+      items: [{ productId: 'mobile_samsung_s24', ram: '12GB', storage: '512GB', quantity: 1 }],
+      idempotencyKey: 'comb3_12_512_test',
+    });
+    assert.equal(resComb3.status, 200);
+    assert.equal(resComb3.data.subtotal, 279999, 'Combination 3 (12GB+512GB) must be exactly Rs. 279,999');
+    assert.equal(resComb3.data.finalTotal, 279999);
+    const msg3 = decodeURIComponent(resComb3.data.whatsappUrl.split('?text=')[1]);
+    assert.ok(msg3.includes('Samsung Galaxy S24 Ultra 5G (12GB + 512GB)'));
+    assert.ok(msg3.includes('12GB/512GB'));
+    assert.ok(msg3.includes('Rs. 279,999'));
+
+    // 5. Test Cash on Delivery (COD) order with Combination 2 (8GB + 256GB)
+    const codRes = await api('POST', '/api/shop/checkout/cod', 'token-bob', {
+      customerName: 'Bob Khan',
+      customerPhone: '03258448284',
+      deliveryAddress: 'House 42, Street 7, Block B, Gulberg III',
+      city: 'Lahore',
+      items: [{ productId: 'mobile_samsung_s24', ram: '8GB', storage: '256GB', quantity: 1 }],
+      idempotencyKey: 'cod_s24_var_01',
+    });
+    assert.equal(codRes.status, 200);
+    assert.equal(codRes.data.success, true);
+    assert.equal(codRes.data.order.finalTotal, 239999);
+    assert.equal(codRes.data.order.items[0].ram, '8GB');
+    assert.equal(codRes.data.order.items[0].storage, '256GB');
+    assert.equal(codRes.data.order.items[0].unitPrice, 239999);
+    assert.equal(codRes.data.order.items[0].mobileSpecs.ram, '8GB');
+    assert.equal(codRes.data.order.items[0].mobileSpecs.storage, '256GB');
+
+    // 6. Verify variant stock decreased from 4 to 3
+    const updatedProdSnap = await memDb.collection('catalog_products').doc('mobile_samsung_s24').get();
+    const v256 = updatedProdSnap.data()?.variants.find((v: any) => v.storage === '256GB');
+    assert.equal(v256.stock, 3, 'Variant stock must decrement on order');
+
+    // 7. Verify unconfigured combination (e.g. 16GB + 1TB) is rejected
+    const invalidCombRes = await api('POST', '/api/shop/checkout/whatsapp', 'token-bob', {
+      items: [{ productId: 'mobile_samsung_s24', ram: '16GB', storage: '1TB', quantity: 1 }],
+      idempotencyKey: 'invalid_comb_test',
+    });
+    assert.equal(invalidCombRes.status, 400);
+    assert.ok(invalidCombRes.data.error.message.includes('not available'));
+
+    // 8. Verify cancelling the order restores variant stock back to 4
+    const cancelRes = await api('POST', `/api/shop/orders/${codRes.data.order.orderRef}/cancel`, 'token-bob', {});
+    assert.equal(cancelRes.status, 200);
+    const restoredProdSnap = await memDb.collection('catalog_products').doc('mobile_samsung_s24').get();
+    const v256Restored = restoredProdSnap.data()?.variants.find((v: any) => v.storage === '256GB');
+    assert.equal(v256Restored.stock, 4, 'Variant stock must restore on cancellation');
+  });
+
+  it('29. KING MOBILE: Product Details cardless layout, single price display & no duplicate prices in order form', async () => {
+    // 0. Seed product with 3 variants
+    await memDb.collection('catalog_products').doc('mobile_samsung_s24').set({
+      name: 'Samsung Galaxy S24 Ultra 5G',
+      category: 'Mobiles',
+      brand: 'Samsung',
+      model: 'Galaxy S24 Ultra',
+      color: 'Titanium Gray',
+      condition: 'new',
+      ptaStatus: 'official_pta_approved',
+      warranty: '1 Year Samsung Official Brand Warranty',
+      originalPrice: 289999,
+      stock: 11,
+      isActive: true,
+      variants: [
+        {
+          id: 'var_s24_8_128',
+          ram: '8GB',
+          storage: '128GB',
+          price: 219999,
+          stock: 5,
+          isActive: true,
+        },
+        {
+          id: 'var_s24_8_256',
+          ram: '8GB',
+          storage: '256GB',
+          price: 239999,
+          stock: 4,
+          isActive: true,
+        },
+        {
+          id: 'var_s24_12_512',
+          ram: '12GB',
+          storage: '512GB',
+          price: 279999,
+          stock: 2,
+          isActive: true,
+        },
+      ],
+    });
+
+    const fs = await import('fs');
+    const catalogViewSource = fs.readFileSync('src/components/CatalogView.tsx', 'utf-8');
+
+    // 1. Verify Card-based containers are removed from product details content
+    assert.ok(
+      !catalogViewSource.includes('{/* Product Details Card */}'),
+      'Must remove card-based product details card comment/container'
+    );
+    assert.ok(
+      catalogViewSource.includes('{/* PRODUCT DETAILS (Full-screen, cardless, compact typography) */}'),
+      'Must present product details in cardless full-screen typography container'
+    );
+    assert.ok(
+      !catalogViewSource.includes('bg-[#F8FAFC] border border-slate-200 rounded-2xl p-4'),
+      'Must not wrap RAM/ROM in a nested rounded-2xl card panel'
+    );
+    assert.ok(
+      !catalogViewSource.includes('bg-[#F8FAFC] border border-slate-200 rounded-2xl p-3.5 space-y-2.5'),
+      'Must not wrap specifications in a nested rounded-2xl card panel'
+    );
+
+    // 2. Verify Upper image preview & gallery are preserved
+    assert.ok(
+      catalogViewSource.includes('{/* Gallery Card */}'),
+      'Upper gallery preview card must be preserved'
+    );
+    assert.ok(
+      catalogViewSource.includes('selectedProduct.imageUrls[activeMediaIndex] || selectedProduct.imageUrls[0]'),
+      'Main product image preview logic must be preserved'
+    );
+
+    // 3. Verify single price display logic (no base price strikethrough or secondary price when variants exist)
+    assert.ok(
+      catalogViewSource.includes('Rs. {activeUnitPrice.toLocaleString()}'),
+      'Single final price must be displayed with activeUnitPrice'
+    );
+    assert.ok(
+      catalogViewSource.includes('!selectedProduct.variants?.length &&'),
+      'Discount pill or comparison must only render when no variant pricing exists'
+    );
+
+    // 4. Verify toCartItem sets unitPrice and originalPrice equal for variants (preventing duplicate price in order form)
+    assert.ok(
+      catalogViewSource.includes('originalPrice: unitPrice'),
+      'toCartItem must set originalPrice to unitPrice to avoid duplicate prices'
+    );
+
+    // 5. Verify server checkout for combination 1 gives exact single price
+    const resV1 = await api('POST', '/api/shop/checkout/cod', 'token-bob', {
+      customerName: 'Ahmad Khan',
+      customerPhone: '03258448284',
+      deliveryAddress: 'House 10, Model Town',
+      city: 'Lahore',
+      items: [{ productId: 'mobile_samsung_s24', ram: '8GB', storage: '128GB', quantity: 1 }],
+      idempotencyKey: 'cod_comb1_single_price',
+    });
+    if (resV1.status !== 200) {
+      console.error('resV1 debug:', resV1.status, resV1.data);
+    }
+    assert.equal(resV1.status, 200);
+    assert.equal(resV1.data.order.finalTotal, 219999);
+    assert.equal(resV1.data.order.subtotal, 219999);
+    assert.equal(resV1.data.order.items[0].unitPrice, 219999);
+    assert.equal(resV1.data.order.items[0].ram, '8GB');
+    assert.equal(resV1.data.order.items[0].storage, '128GB');
+
+    // 6. Verify server checkout for combination 3 gives exact single price
+    const resV3 = await api('POST', '/api/shop/checkout/cod', 'token-bob', {
+      customerName: 'Ahmad Khan',
+      customerPhone: '03258448284',
+      deliveryAddress: 'House 10, Model Town',
+      city: 'Lahore',
+      items: [{ productId: 'mobile_samsung_s24', ram: '12GB', storage: '512GB', quantity: 1 }],
+      idempotencyKey: 'cod_comb3_single_price',
+    });
+    assert.equal(resV3.status, 200);
+    assert.equal(resV3.data.order.finalTotal, 279999);
+    assert.equal(resV3.data.order.subtotal, 279999);
+    assert.equal(resV3.data.order.items[0].unitPrice, 279999);
+    assert.equal(resV3.data.order.items[0].ram, '12GB');
+    assert.equal(resV3.data.order.items[0].storage, '512GB');
+  });
 });
+

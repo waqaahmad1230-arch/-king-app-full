@@ -3696,6 +3696,13 @@ export function registerKingShopRoutes(
     unitPrice: number;
     quantity: number;
     lineTotal: number;
+    variantId?: string;
+    color?: string;
+    ram?: string;
+    storage?: string;
+    condition?: 'new' | 'used';
+    tradeInSelected?: boolean;
+    tradeInEstimate?: string;
     mobileSpecs?: {
       brand?: string;
       model?: string;
@@ -3708,6 +3715,60 @@ export function registerKingShopRoutes(
     };
   }
 
+  function findVariantForProduct(
+    variants: any[],
+    opts: { variantId?: string; color?: string; ram?: string; storage?: string }
+  ): { variant: any | null; reason?: string } {
+    const hasColorVariants = variants.some((v) => Boolean(String(v?.color || '').trim()));
+    const normColor = (opts.color || '').trim().toLowerCase();
+    const normRam = (opts.ram || '').trim().toLowerCase();
+    const normStorage = (opts.storage || '').trim().toLowerCase();
+
+    if (opts.variantId) {
+      const byId = variants.find((v) => v?.id === opts.variantId);
+      if (!byId) {
+        return { variant: null, reason: 'variant_not_found' };
+      }
+      if (normColor && byId.color && String(byId.color).trim().toLowerCase() !== normColor) {
+        return { variant: null, reason: 'variant_color_mismatch' };
+      }
+      if (normRam && String(byId.ram || '').trim().toLowerCase() !== normRam) {
+        return { variant: null, reason: 'variant_ram_mismatch' };
+      }
+      if (normStorage && String(byId.storage || '').trim().toLowerCase() !== normStorage) {
+        return { variant: null, reason: 'variant_storage_mismatch' };
+      }
+      return { variant: byId };
+    }
+
+    if (normRam || normStorage || (hasColorVariants && normColor)) {
+      const matches = variants.filter((v) => {
+        const vColor = String(v?.color || '').trim().toLowerCase();
+        const vRam = String(v?.ram || '').trim().toLowerCase();
+        const vStorage = String(v?.storage || '').trim().toLowerCase();
+        const colorOk = !hasColorVariants || !normColor || vColor === normColor;
+        const ramOk = !normRam || vRam === normRam;
+        const storageOk = !normStorage || vStorage === normStorage;
+        return colorOk && ramOk && storageOk;
+      });
+      if (matches.length === 0) {
+        return { variant: null, reason: 'combination_not_found' };
+      }
+      const preferred =
+        matches.find((v) => v.isActive !== false && (Number(v.stock) || 0) > 0) ||
+        matches.find((v) => v.isActive !== false) ||
+        matches[0];
+      return { variant: preferred };
+    }
+
+    const fallback =
+      variants.find((v) => v.isActive !== false && (Number(v.stock) || 0) > 0) ||
+      variants.find((v) => v.isActive !== false) ||
+      variants[0] ||
+      null;
+    return { variant: fallback };
+  }
+
   async function resolveTrustedCheckoutItems(
     db: Firestore,
     rawItems: unknown
@@ -3716,7 +3777,20 @@ export function registerKingShopRoutes(
       throw Object.assign(new Error('At least 1 valid catalog product item is required.'), { statusCode: 400 });
     }
 
-    const aggregatedQty = new Map<string, number>();
+    const aggregated = new Map<
+      string,
+      {
+        productId: string;
+        quantity: number;
+        color?: string;
+        ram?: string;
+        storage?: string;
+        variantId?: string;
+        condition?: 'new' | 'used';
+        tradeInSelected?: boolean;
+      }
+    >();
+
     for (const entry of rawItems) {
       const productId = sanitizeSafeId((entry as any)?.productId, 128);
       if (!productId) {
@@ -3726,17 +3800,43 @@ export function registerKingShopRoutes(
       if (typeof rawQty !== 'number' || !Number.isInteger(rawQty) || rawQty < 1 || rawQty > 20) {
         throw Object.assign(new Error('Item quantity must be a whole number between 1 and 20.'), { statusCode: 400 });
       }
-      const nextQty = (aggregatedQty.get(productId) || 0) + rawQty;
-      if (nextQty > 20) {
-        throw Object.assign(new Error('Maximum 20 units per product per WhatsApp order.'), { statusCode: 400 });
+      const color = typeof (entry as any)?.color === 'string' ? (entry as any).color.trim().slice(0, 60) : undefined;
+      const ram = typeof (entry as any)?.ram === 'string' ? (entry as any).ram.trim() : undefined;
+      const storage = typeof (entry as any)?.storage === 'string' ? (entry as any).storage.trim() : undefined;
+      const variantId = typeof (entry as any)?.variantId === 'string' ? (entry as any).variantId.trim() : undefined;
+      const rawCond = typeof (entry as any)?.condition === 'string' ? (entry as any).condition.trim().toLowerCase() : '';
+      let condition: 'new' | 'used' | undefined = undefined;
+      if (rawCond) {
+        if (rawCond !== 'new' && rawCond !== 'used') {
+          throw Object.assign(new Error('Invalid product condition option.'), { statusCode: 400 });
+        }
+        condition = rawCond;
       }
-      aggregatedQty.set(productId, nextQty);
+      const tradeInSelected = (entry as any)?.tradeInSelected === true ? true : undefined;
+
+      const aggKey = `${productId}__${variantId || ''}__${(color || '').toLowerCase()}__${(ram || '').toLowerCase()}__${(storage || '').toLowerCase()}__${condition || ''}__${tradeInSelected ? '1' : '0'}`;
+      const existing = aggregated.get(aggKey);
+      const nextQty = (existing ? existing.quantity : 0) + rawQty;
+      if (nextQty > 20) {
+        throw Object.assign(new Error('Maximum 20 units per product per order.'), { statusCode: 400 });
+      }
+      aggregated.set(aggKey, {
+        productId,
+        quantity: nextQty,
+        ...(color ? { color } : {}),
+        ...(ram ? { ram } : {}),
+        ...(storage ? { storage } : {}),
+        ...(variantId ? { variantId } : {}),
+        ...(condition ? { condition } : {}),
+        ...(tradeInSelected ? { tradeInSelected } : {}),
+      });
     }
 
     const items: ResolvedCheckoutItem[] = [];
     let subtotal = 0;
 
-    for (const [productId, quantity] of aggregatedQty.entries()) {
+    for (const itemReq of aggregated.values()) {
+      const { productId, quantity, color, ram, storage, variantId, condition, tradeInSelected } = itemReq;
       const snap = await db.collection('catalog_products').doc(productId).get();
       if (!snap.exists) {
         throw Object.assign(
@@ -3753,10 +3853,80 @@ export function registerKingShopRoutes(
       }
       const name = String(data.name || 'KING Product').trim();
       const category = String(data.category || 'General').trim();
-      const orig = Number(data.originalPrice) || 0;
-      const disc = Number(data.discountPrice);
-      const unitPrice = Number.isFinite(disc) && disc > 0 && disc < orig ? Math.round(disc) : Math.round(orig);
-      const stock = Math.max(0, Math.floor(Number(data.stock) || 0));
+
+      const configuredColors: string[] = Array.isArray(data.colors)
+        ? data.colors.map((c: any) => String(c || '').trim()).filter(Boolean)
+        : [];
+      const fallbackColor = typeof data.color === 'string' ? data.color.trim() : '';
+      const validColorsSet = Array.from(new Set([...configuredColors, ...(fallbackColor ? [fallbackColor] : [])]));
+
+      if (condition && Array.isArray(data.availableConditions) && data.availableConditions.length > 0) {
+        const allowedConds = data.availableConditions.map((c: any) => String(c || '').trim().toLowerCase());
+        if (!allowedConds.includes(condition)) {
+          throw Object.assign(new Error(`Condition "${condition}" is not available for "${name}".`), {
+            statusCode: 400,
+          });
+        }
+      }
+
+      if (tradeInSelected && data.tradeInEligible !== true) {
+        throw Object.assign(new Error(`Trade-in option is not available for "${name}".`), {
+          statusCode: 400,
+        });
+      }
+
+      const variants: any[] = Array.isArray(data.variants) ? data.variants : [];
+      let matchedVariant: any = null;
+      if (variants.length > 0) {
+        const resMatch = findVariantForProduct(variants, { variantId, color, ram, storage });
+        matchedVariant = resMatch.variant;
+
+        if (!matchedVariant) {
+          throw Object.assign(
+            new Error(
+              `Variant combination ${[color, ram, storage].filter(Boolean).join('/') || variantId || 'selected'} is not available for "${name}".`
+            ),
+            { statusCode: 400 }
+          );
+        }
+
+        if (matchedVariant.isActive === false) {
+          throw Object.assign(
+            new Error(
+              `The selected variant (${[matchedVariant.color, matchedVariant.ram, matchedVariant.storage].filter(Boolean).join('/')}) is currently unavailable.`
+            ),
+            { statusCode: 400 }
+          );
+        }
+        const vStock = Math.max(0, Math.floor(Number(matchedVariant.stock) || 0));
+        if (vStock <= 0 || quantity > vStock) {
+          throw Object.assign(
+            new Error(
+              `The selected variant (${[matchedVariant.color, matchedVariant.ram, matchedVariant.storage].filter(Boolean).join('/')}) does not have enough stock (${vStock} available).`
+            ),
+            { statusCode: 400 }
+          );
+        }
+      } else if (color && validColorsSet.length > 0) {
+        const matchedClr = validColorsSet.find((c) => c.toLowerCase() === color.toLowerCase());
+        if (!matchedClr) {
+          throw Object.assign(new Error(`Color "${color}" is not available for "${name}".`), {
+            statusCode: 400,
+          });
+        }
+      }
+
+      let unitPrice = 0;
+      let stock = 0;
+      if (matchedVariant) {
+        unitPrice = Math.round(Number(matchedVariant.price) || 0);
+        stock = Math.max(0, Math.floor(Number(matchedVariant.stock) || 0));
+      } else {
+        const orig = Number(data.originalPrice) || 0;
+        const disc = Number(data.discountPrice);
+        unitPrice = Number.isFinite(disc) && disc > 0 && disc < orig ? Math.round(disc) : Math.round(orig);
+        stock = Math.max(0, Math.floor(Number(data.stock) || 0));
+      }
 
       if (unitPrice <= 0) {
         throw Object.assign(new Error(`Invalid catalog pricing for "${name}".`), { statusCode: 400 });
@@ -3767,29 +3937,77 @@ export function registerKingShopRoutes(
         });
       }
 
+      const canonicalColor = color
+        ? validColorsSet.find((c) => c.toLowerCase() === color.toLowerCase()) || color
+        : undefined;
+      const variantColor =
+        typeof matchedVariant?.color === 'string' && matchedVariant.color.trim()
+          ? matchedVariant.color.trim()
+          : undefined;
+      const explicitSelectedColor = variantColor || canonicalColor;
+      const effectiveColor = explicitSelectedColor || (fallbackColor || undefined);
+      const effectiveRam =
+        (typeof matchedVariant?.ram === 'string' && matchedVariant.ram.trim()) ||
+        (typeof data.ram === 'string' ? data.ram.trim() : undefined);
+      const effectiveStorage =
+        (typeof matchedVariant?.storage === 'string' && matchedVariant.storage.trim()) ||
+        (typeof data.storage === 'string' ? data.storage.trim() : undefined);
+      const effectiveCondition: 'new' | 'used' | undefined =
+        condition ||
+        (data.condition === 'used' ? 'used' : data.condition === 'new' ? 'new' : undefined);
+      const tradeInEstimate =
+        tradeInSelected && typeof data.tradeInEstimate === 'string' && data.tradeInEstimate.trim()
+          ? data.tradeInEstimate.trim()
+          : undefined;
+
       let mobileSpecs: ResolvedCheckoutItem['mobileSpecs'] = undefined;
       if (
         category.toLowerCase() === 'mobiles' ||
         data.brand ||
         data.model ||
-        data.ram ||
-        data.storage
+        effectiveRam ||
+        effectiveStorage ||
+        effectiveColor ||
+        effectiveCondition
       ) {
         mobileSpecs = {
           brand: typeof data.brand === 'string' ? data.brand.trim() : undefined,
           model: typeof data.model === 'string' ? data.model.trim() : undefined,
-          ram: typeof data.ram === 'string' ? data.ram.trim() : undefined,
-          storage: typeof data.storage === 'string' ? data.storage.trim() : undefined,
-          color: typeof data.color === 'string' ? data.color.trim() : undefined,
+          ram: effectiveRam,
+          storage: effectiveStorage,
+          color: effectiveColor,
           ptaStatus: typeof data.ptaStatus === 'string' ? data.ptaStatus.trim() : undefined,
-          condition: typeof data.condition === 'string' ? data.condition.trim() : undefined,
+          condition: effectiveCondition,
           warranty: typeof data.warranty === 'string' ? data.warranty.trim() : undefined,
         };
       }
 
+      const bracketParts: string[] = [];
+      if (explicitSelectedColor) bracketParts.push(explicitSelectedColor);
+      if (matchedVariant) bracketParts.push(`${matchedVariant.ram} + ${matchedVariant.storage}`);
+      if (condition) bracketParts.push(condition === 'used' ? 'Used' : 'Box Pack');
+      if (tradeInSelected) bracketParts.push('Trade-in');
+
+      const displayName = bracketParts.length > 0 ? `${name} (${bracketParts.join(' • ')})` : name;
+
       const lineTotal = unitPrice * quantity;
       subtotal += lineTotal;
-      items.push({ productId, name, category, unitPrice, quantity, lineTotal, mobileSpecs });
+      items.push({
+        productId,
+        name: displayName,
+        category,
+        unitPrice,
+        quantity,
+        lineTotal,
+        ...(matchedVariant?.id ? { variantId: matchedVariant.id } : {}),
+        ...(explicitSelectedColor ? { color: explicitSelectedColor } : effectiveColor ? { color: effectiveColor } : {}),
+        ...(effectiveRam ? { ram: effectiveRam } : {}),
+        ...(effectiveStorage ? { storage: effectiveStorage } : {}),
+        ...(effectiveCondition ? { condition: effectiveCondition } : {}),
+        ...(tradeInSelected ? { tradeInSelected: true } : {}),
+        ...(tradeInEstimate ? { tradeInEstimate } : {}),
+        ...(mobileSpecs ? { mobileSpecs } : {}),
+      });
     }
 
     return { items, subtotal };
@@ -3897,27 +4115,32 @@ export function registerKingShopRoutes(
     const itemsText = params.items
       .map((item) => {
         let text = `• ${item.name} x${item.quantity} — Rs. ${item.lineTotal.toLocaleString()}`;
-        if (item.mobileSpecs) {
-          const specParts: string[] = [];
-          if (item.mobileSpecs.brand || item.mobileSpecs.model) {
-            specParts.push([item.mobileSpecs.brand, item.mobileSpecs.model].filter(Boolean).join(' '));
-          }
-          if (item.mobileSpecs.ram || item.mobileSpecs.storage) {
-            specParts.push([item.mobileSpecs.ram, item.mobileSpecs.storage].filter(Boolean).join('/'));
-          }
-          if (item.mobileSpecs.color) specParts.push(item.mobileSpecs.color);
-          if (item.mobileSpecs.ptaStatus) {
-            specParts.push(item.mobileSpecs.ptaStatus === 'official_pta_approved' ? 'PTA Approved' : 'Non-PTA');
-          }
-          if (item.mobileSpecs.condition) {
-            specParts.push(item.mobileSpecs.condition === 'used' ? 'Used' : 'Brand New');
-          }
-          if (specParts.length > 0) {
-            text += `\n  📱 Specs: ${specParts.join(' | ')}`;
-          }
-          if (item.mobileSpecs.warranty) {
-            text += `\n  🛡️ Warranty: ${item.mobileSpecs.warranty}`;
-          }
+        const specParts: string[] = [];
+        if (item.mobileSpecs?.brand || item.mobileSpecs?.model) {
+          specParts.push([item.mobileSpecs.brand, item.mobileSpecs.model].filter(Boolean).join(' '));
+        }
+        const ramVal = item.ram || item.mobileSpecs?.ram;
+        const romVal = item.storage || item.mobileSpecs?.storage;
+        if (ramVal || romVal) {
+          specParts.push([ramVal, romVal].filter(Boolean).join('/'));
+        }
+        const colorVal = item.color || item.mobileSpecs?.color;
+        if (colorVal) specParts.push(colorVal);
+        if (item.mobileSpecs?.ptaStatus) {
+          specParts.push(item.mobileSpecs.ptaStatus === 'official_pta_approved' ? 'PTA Approved' : 'Non-PTA');
+        }
+        const condVal = item.condition || item.mobileSpecs?.condition;
+        if (condVal) {
+          specParts.push(condVal === 'used' ? 'Used' : 'Brand New');
+        }
+        if (item.tradeInSelected) {
+          specParts.push(item.tradeInEstimate ? `Trade-in: Yes (${item.tradeInEstimate})` : 'Trade-in: Yes');
+        }
+        if (specParts.length > 0) {
+          text += `\n  📱 Specs: ${specParts.join(' | ')}`;
+        }
+        if (item.mobileSpecs?.warranty) {
+          text += `\n  🛡️ Warranty: ${item.mobileSpecs.warranty}`;
         }
         return text;
       })
@@ -4039,7 +4262,13 @@ export function registerKingShopRoutes(
         }
 
         const { items, subtotal } = await resolveTrustedCheckoutItems(db, req.body?.items);
-        const itemsSignature = items.map((i) => `${i.productId}:${i.quantity}`).sort().join('|');
+        const itemsSignature = items
+          .map(
+            (i) =>
+              `${i.productId}:${i.variantId || ''}:${i.color || ''}:${i.ram || ''}:${i.storage || ''}:${i.condition || ''}:${i.tradeInSelected ? '1' : '0'}:${i.quantity}`
+          )
+          .sort()
+          .join('|');
 
         let preFoundCouponId = '';
         if (rawCode) {
@@ -4161,6 +4390,8 @@ export function registerKingShopRoutes(
             discountAmount,
             freeDelivery,
             finalTotal,
+            paymentMethod: 'whatsapp',
+            customerName: user.name || '',
             status: 'pending_whatsapp',
             paymentStatus: 'unpaid',
             verificationMethod: 'unverified_whatsapp_pending',
@@ -4179,6 +4410,21 @@ export function registerKingShopRoutes(
             ],
             createdAt: nowIso,
             updatedAt: nowIso,
+          });
+
+          const adminNotifRef = db.collection('king_shop_admin_notifications').doc(candidateOrderRef);
+          tx.set(adminNotifRef, {
+            id: candidateOrderRef,
+            orderRef: candidateOrderRef,
+            type: 'whatsapp_order',
+            uid: user.uid,
+            customerName: user.name || '',
+            itemSummary: items.map((it) => `${it.name} x${it.quantity}`).join(', '),
+            items,
+            finalTotal,
+            couponCode: rawCode || '',
+            read: false,
+            createdAt: nowIso,
           });
 
           const responsePayload = {
@@ -4374,7 +4620,13 @@ export function registerKingShopRoutes(
         }
 
         const { items, subtotal } = await resolveTrustedCheckoutItems(db, req.body?.items);
-        const itemsSignature = items.map((i) => `${i.productId}:${i.quantity}`).sort().join('|');
+        const itemsSignature = items
+          .map(
+            (i) =>
+              `${i.productId}:${i.variantId || ''}:${i.color || ''}:${i.ram || ''}:${i.storage || ''}:${i.condition || ''}:${i.tradeInSelected ? '1' : '0'}:${i.quantity}`
+          )
+          .sort()
+          .join('|');
 
         let preFoundCouponId = '';
         if (rawCode) {
@@ -4419,7 +4671,11 @@ export function registerKingShopRoutes(
           }
 
           // Re-verify real stock inside transaction before any writes
-          const stockUpdates: Array<{ ref: FirebaseFirestore.DocumentReference; nextStock: number }> = [];
+          const stockUpdates = new Map<
+            string,
+            { ref: FirebaseFirestore.DocumentReference; nextStock: number; nextVariants?: any[] }
+          >();
+
           for (let i = 0; i < items.length; i++) {
             const item = items[i];
             const pSnap = productSnaps[i];
@@ -4430,17 +4686,70 @@ export function registerKingShopRoutes(
             if (pData.isActive === false) {
               throw Object.assign(new Error(`Product "${item.name}" is currently unavailable.`), { statusCode: 400 });
             }
-            const currentStock = Math.max(0, Math.floor(Number(pData.stock) || 0));
-            if (currentStock < item.quantity) {
-              throw Object.assign(
-                new Error(`Insufficient stock for "${item.name}" (${currentStock} left).`),
-                { statusCode: 409 }
+
+            const existingUpdate = stockUpdates.get(item.productId);
+            const rawVariants: any[] = existingUpdate?.nextVariants || (Array.isArray(pData.variants) ? [...pData.variants] : []);
+
+            if (rawVariants.length > 0) {
+              const resMatch = findVariantForProduct(rawVariants, {
+                variantId: item.variantId,
+                color: item.color,
+                ram: item.ram,
+                storage: item.storage,
+              });
+              const matchedIdx = resMatch.variant
+                ? rawVariants.findIndex((v) => v === resMatch.variant || (v?.id && v.id === resMatch.variant.id))
+                : -1;
+              if (matchedIdx < 0) {
+                throw Object.assign(
+                  new Error(`Selected variant for "${item.name}" is no longer available.`),
+                  { statusCode: 409 }
+                );
+              }
+              const v = rawVariants[matchedIdx];
+              if (v.isActive === false) {
+                throw Object.assign(
+                  new Error(`Variant "${[v.color, v.ram, v.storage].filter(Boolean).join('/')}" is unavailable.`),
+                  { statusCode: 400 }
+                );
+              }
+              const vStock = Math.max(0, Math.floor(Number(v.stock) || 0));
+              if (vStock < item.quantity) {
+                throw Object.assign(
+                  new Error(
+                    `Insufficient stock for variant "${[v.color, v.ram, v.storage].filter(Boolean).join('/')}" (${vStock} left).`
+                  ),
+                  { statusCode: 409 }
+                );
+              }
+              const nextVariants = [...rawVariants];
+              nextVariants[matchedIdx] = { ...v, stock: vStock - item.quantity };
+              const nextTotalStock = nextVariants.reduce(
+                (sum: number, entry: any) => sum + Math.max(0, Math.floor(Number(entry?.stock) || 0)),
+                0
               );
+              stockUpdates.set(item.productId, {
+                ref: existingUpdate?.ref || productRefs[i],
+                nextStock: nextTotalStock,
+                nextVariants,
+              });
+            } else {
+              const currentStock = existingUpdate
+                ? existingUpdate.nextStock
+                : Math.max(0, Math.floor(Number(pData.stock) || 0));
+
+              if (currentStock < item.quantity) {
+                throw Object.assign(
+                  new Error(`Insufficient stock for "${item.name}" (${currentStock} left).`),
+                  { statusCode: 409 }
+                );
+              }
+
+              stockUpdates.set(item.productId, {
+                ref: existingUpdate?.ref || productRefs[i],
+                nextStock: currentStock - item.quantity,
+              });
             }
-            stockUpdates.push({
-              ref: productRefs[i],
-              nextStock: currentStock - item.quantity,
-            });
           }
 
           let discountAmount = 0;
@@ -4510,9 +4819,10 @@ export function registerKingShopRoutes(
           };
 
           // Perform all writes after reads
-          for (const upd of stockUpdates) {
+          for (const upd of stockUpdates.values()) {
             tx.update(upd.ref, {
               stock: upd.nextStock,
+              ...(upd.nextVariants ? { variants: upd.nextVariants } : {}),
               updatedAt: nowIso,
             });
           }
@@ -4531,6 +4841,23 @@ export function registerKingShopRoutes(
           }
 
           tx.set(orderDocRef, orderPayload);
+
+          const adminNotifRef = db.collection('king_shop_admin_notifications').doc(candidateOrderRef);
+          tx.set(adminNotifRef, {
+            id: candidateOrderRef,
+            orderRef: candidateOrderRef,
+            type: 'cod_order',
+            uid: user.uid,
+            customerName,
+            customerPhone: rawPhone,
+            deliveryAddress: city ? `${deliveryAddress}, ${city}` : deliveryAddress,
+            itemSummary: items.map((it) => `${it.name} x${it.quantity}`).join(', '),
+            items,
+            finalTotal,
+            couponCode: rawCode || '',
+            read: false,
+            createdAt: nowIso,
+          });
 
           if (idempRef) {
             tx.set(idempRef, {
@@ -4704,19 +5031,64 @@ export function registerKingShopRoutes(
           ]);
 
           if (shouldRestoreStock) {
+            const restoreUpdates = new Map<
+              string,
+              { ref: FirebaseFirestore.DocumentReference; nextStock: number; nextVariants?: any[] }
+            >();
             for (let i = 0; i < productRefs.length; i++) {
               const pSnap = productSnaps[i];
-              if (pSnap && pSnap.exists) {
-                const pData = pSnap.data() || {};
-                const qty = Math.max(0, Math.floor(Number(items[i]?.quantity) || 0));
-                if (qty > 0) {
-                  const curStock = Math.max(0, Math.floor(Number(pData.stock) || 0));
-                  tx.update(productRefs[i], {
-                    stock: curStock + qty,
-                    updatedAt: nowIso,
+              if (!pSnap || !pSnap.exists) continue;
+              const pData = pSnap.data() || {};
+              const it = items[i];
+              const productId = sanitizeSafeId(it?.productId, 128);
+              const qty = Math.max(0, Math.floor(Number(it?.quantity) || 0));
+              if (!productId || qty <= 0) continue;
+
+              const existing = restoreUpdates.get(productId);
+              const rawVariants: any[] | undefined =
+                existing?.nextVariants || (Array.isArray(pData.variants) && pData.variants.length > 0 ? [...pData.variants] : undefined);
+
+              if (rawVariants && rawVariants.length > 0) {
+                const resMatch = findVariantForProduct(rawVariants, {
+                  variantId: typeof it?.variantId === 'string' ? it.variantId : undefined,
+                  color: typeof it?.color === 'string' ? it.color : typeof it?.mobileSpecs?.color === 'string' ? it.mobileSpecs.color : undefined,
+                  ram: typeof it?.ram === 'string' ? it.ram : undefined,
+                  storage: typeof it?.storage === 'string' ? it.storage : undefined,
+                });
+                const matchedIdx = resMatch.variant
+                  ? rawVariants.findIndex((v) => v === resMatch.variant || (v?.id && v.id === resMatch.variant.id))
+                  : -1;
+                if (matchedIdx >= 0) {
+                  const nextVariants = [...rawVariants];
+                  const v = nextVariants[matchedIdx];
+                  nextVariants[matchedIdx] = { ...v, stock: Math.max(0, Math.floor(Number(v.stock) || 0)) + qty };
+                  const nextTotalStock = nextVariants.reduce(
+                    (sum: number, entry: any) => sum + Math.max(0, Math.floor(Number(entry?.stock) || 0)),
+                    0
+                  );
+                  restoreUpdates.set(productId, {
+                    ref: existing?.ref || productRefs[i],
+                    nextStock: nextTotalStock,
+                    nextVariants,
                   });
+                  continue;
                 }
               }
+
+              const curStock = existing ? existing.nextStock : Math.max(0, Math.floor(Number(pData.stock) || 0));
+              restoreUpdates.set(productId, {
+                ref: existing?.ref || productRefs[i],
+                nextStock: curStock + qty,
+                ...(rawVariants ? { nextVariants: rawVariants } : {}),
+              });
+            }
+
+            for (const upd of restoreUpdates.values()) {
+              tx.update(upd.ref, {
+                stock: upd.nextStock,
+                ...(upd.nextVariants ? { variants: upd.nextVariants } : {}),
+                updatedAt: nowIso,
+              });
             }
           }
 
@@ -4856,26 +5228,30 @@ export function registerKingShopRoutes(
         let orders: any[] = [];
         let vipProfilesRaw: any[] = [];
         let auditLogs: any[] = [];
+        let adminNotifications: any[] = [];
         try {
-          const [txSnap, couponSnap, orderSnap, vipSnap, auditSnap] = await Promise.all([
+          const [txSnap, couponSnap, orderSnap, vipSnap, auditSnap, notifSnap] = await Promise.all([
             db.collection('king_shop_transactions').orderBy('createdAt', 'desc').limit(50).get(),
             db.collection('king_shop_coupons').orderBy('createdAt', 'desc').limit(50).get(),
             db.collection('king_shop_orders').orderBy('createdAt', 'desc').limit(50).get(),
             db.collection('king_shop_vip_profiles').limit(50).get(),
             db.collection('king_shop_admin_audit').orderBy('createdAt', 'desc').limit(30).get(),
+            db.collection('king_shop_admin_notifications').orderBy('createdAt', 'desc').limit(30).get(),
           ]);
           transactions = txSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
           coupons = couponSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
           orders = orderSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
           vipProfilesRaw = vipSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
           auditLogs = auditSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          adminNotifications = notifSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
         } catch {
-          const [txSnap, couponSnap, orderSnap, vipSnap, auditSnap] = await Promise.all([
+          const [txSnap, couponSnap, orderSnap, vipSnap, auditSnap, notifSnap] = await Promise.all([
             db.collection('king_shop_transactions').limit(50).get(),
             db.collection('king_shop_coupons').limit(50).get(),
             db.collection('king_shop_orders').limit(50).get(),
             db.collection('king_shop_vip_profiles').limit(50).get(),
             db.collection('king_shop_admin_audit').limit(30).get(),
+            db.collection('king_shop_admin_notifications').limit(30).get(),
           ]);
           transactions = txSnap.docs
             .map((d) => ({ id: d.id, ...d.data() }))
@@ -4890,6 +5266,9 @@ export function registerKingShopRoutes(
           auditLogs = auditSnap.docs
             .map((d) => ({ id: d.id, ...d.data() }))
             .sort((a: any, b: any) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+          adminNotifications = notifSnap.docs
+            .map((d) => ({ id: d.id, ...d.data() }))
+            .sort((a: any, b: any) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
         }
 
         const nowMs = getNow().getTime();
@@ -4899,6 +5278,10 @@ export function registerKingShopRoutes(
           uidPrefix: typeof o.uid === 'string' ? o.uid.slice(0, 8) : '',
           paymentMethod: o.paymentMethod || 'whatsapp',
           customerName: typeof o.customerName === 'string' ? o.customerName : '',
+          customerPhone: typeof o.customerPhone === 'string' ? o.customerPhone : '',
+          deliveryAddress: typeof o.deliveryAddress === 'string' ? o.deliveryAddress : '',
+          city: typeof o.city === 'string' ? o.city : '',
+          deliveryNotes: typeof o.deliveryNotes === 'string' ? o.deliveryNotes : '',
           couponCode: o.couponCode || '',
           subtotal: Number(o.subtotal) || 0,
           discountAmount: Number(o.discountAmount) || 0,
@@ -4917,6 +5300,7 @@ export function registerKingShopRoutes(
             nowMs >= Number(o.reservationExpiresAtMs)
               ? 'reservation_expired'
               : o.status || 'pending_whatsapp',
+          items: Array.isArray(o.items) ? o.items : [],
           itemSummary: Array.isArray(o.items)
             ? o.items.map((it: any) => `${it.name || 'Item'} x${it.quantity || 1}`).join(', ')
             : '',
@@ -4946,9 +5330,45 @@ export function registerKingShopRoutes(
           orders: sanitizedOrders,
           vipProfiles,
           auditLogs,
+          adminNotifications,
         });
       } catch (err: any) {
         return res.status(500).json({ error: { message: 'Failed to load KING Shop admin overview.' } });
+      }
+    }
+  );
+
+  app.post(
+    '/api/shop/admin/notifications/read',
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    jsonParser,
+    async (req: Request, res: Response) => {
+      try {
+        const db = getDb();
+        const nowIso = getNow().toISOString();
+        const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : typeof req.body?.id === 'string' ? [req.body.id] : [];
+        const cleanIds = rawIds.map((id: any) => sanitizeSafeId(id, 128)).filter(Boolean);
+
+        if (cleanIds.length > 0) {
+          await Promise.all(
+            cleanIds.map((id: string) =>
+              db.collection('king_shop_admin_notifications').doc(id).set({ read: true, readAt: nowIso }, { merge: true })
+            )
+          );
+          return res.json({ success: true, markedCount: cleanIds.length });
+        }
+
+        const unreadSnap = await db.collection('king_shop_admin_notifications').where('read', '==', false).limit(50).get();
+        await Promise.all(
+          unreadSnap.docs.map((d) =>
+            db.collection('king_shop_admin_notifications').doc(d.id).set({ read: true, readAt: nowIso }, { merge: true })
+          )
+        );
+        return res.json({ success: true, markedCount: unreadSnap.docs.length });
+      } catch (err: any) {
+        return res.status(500).json({ error: { message: err?.message || 'Failed to mark notifications read.' } });
       }
     }
   );
@@ -5492,19 +5912,64 @@ export function registerKingShopRoutes(
             }
 
             if (shouldRestoreStockOnCancel) {
+              const adminRestoreUpdates = new Map<
+                string,
+                { ref: FirebaseFirestore.DocumentReference; nextStock: number; nextVariants?: any[] }
+              >();
               for (let i = 0; i < cancelProductRefs.length; i++) {
                 const pSnap = cancelProductSnaps[i];
-                if (pSnap && pSnap.exists) {
-                  const pData = pSnap.data() || {};
-                  const qty = Math.max(0, Math.floor(Number(orderItems[i]?.quantity) || 0));
-                  if (qty > 0) {
-                    const curStock = Math.max(0, Math.floor(Number(pData.stock) || 0));
-                    tx.update(cancelProductRefs[i], {
-                      stock: curStock + qty,
-                      updatedAt: nowIso,
+                if (!pSnap || !pSnap.exists) continue;
+                const pData = pSnap.data() || {};
+                const it = orderItems[i];
+                const productId = sanitizeSafeId(it?.productId, 128);
+                const qty = Math.max(0, Math.floor(Number(it?.quantity) || 0));
+                if (!productId || qty <= 0) continue;
+
+                const existing = adminRestoreUpdates.get(productId);
+                const rawVariants: any[] | undefined =
+                  existing?.nextVariants || (Array.isArray(pData.variants) && pData.variants.length > 0 ? [...pData.variants] : undefined);
+
+                if (rawVariants && rawVariants.length > 0) {
+                  const resMatch = findVariantForProduct(rawVariants, {
+                    variantId: typeof it?.variantId === 'string' ? it.variantId : undefined,
+                    color: typeof it?.color === 'string' ? it.color : typeof it?.mobileSpecs?.color === 'string' ? it.mobileSpecs.color : undefined,
+                    ram: typeof it?.ram === 'string' ? it.ram : undefined,
+                    storage: typeof it?.storage === 'string' ? it.storage : undefined,
+                  });
+                  const matchedIdx = resMatch.variant
+                    ? rawVariants.findIndex((v) => v === resMatch.variant || (v?.id && v.id === resMatch.variant.id))
+                    : -1;
+                  if (matchedIdx >= 0) {
+                    const nextVariants = [...rawVariants];
+                    const v = nextVariants[matchedIdx];
+                    nextVariants[matchedIdx] = { ...v, stock: Math.max(0, Math.floor(Number(v.stock) || 0)) + qty };
+                    const nextTotalStock = nextVariants.reduce(
+                      (sum: number, entry: any) => sum + Math.max(0, Math.floor(Number(entry?.stock) || 0)),
+                      0
+                    );
+                    adminRestoreUpdates.set(productId, {
+                      ref: existing?.ref || cancelProductRefs[i],
+                      nextStock: nextTotalStock,
+                      nextVariants,
                     });
+                    continue;
                   }
                 }
+
+                const curStock = existing ? existing.nextStock : Math.max(0, Math.floor(Number(pData.stock) || 0));
+                adminRestoreUpdates.set(productId, {
+                  ref: existing?.ref || cancelProductRefs[i],
+                  nextStock: curStock + qty,
+                  ...(rawVariants ? { nextVariants: rawVariants } : {}),
+                });
+              }
+
+              for (const upd of adminRestoreUpdates.values()) {
+                tx.update(upd.ref, {
+                  stock: upd.nextStock,
+                  ...(upd.nextVariants ? { variants: upd.nextVariants } : {}),
+                  updatedAt: nowIso,
+                });
               }
             }
             tx.update(orderDocRef, {

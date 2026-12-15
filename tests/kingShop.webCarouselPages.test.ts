@@ -11,8 +11,13 @@ import { registerKingShopRoutes, type VerifiedUser } from '../server/kingShopBac
 import WebCarouselPageView from '../src/components/WebCarouselPageView.tsx';
 import WebDesignGalleryModal, { WebDesignStyleThumbnail } from '../src/components/WebDesignGalleryModal.tsx';
 import {
+  PhotoUploadStudioPanel,
+  VideoUploadStudioPanel,
+} from '../src/components/WebCarouselMediaStudios.tsx';
+import {
   MAX_COMPANY_BRAND_BANNER_PHOTOS,
   MAX_FULL_IMAGE_SCREEN_ITEMS,
+  applyWebPageAnimationStyle,
   applyWebPageDesignStyle,
   clampMiniPlayerPosition,
   createDefaultWebCarouselSystemState,
@@ -22,21 +27,39 @@ import {
   getMoreModelsForShowcase,
   resolveActiveBrandBannerSlides,
   resolveLinkedShowcaseProduct,
+  resolveShowcaseAnimationStyle,
   resolveShowcaseBrandName,
   resolveShowcaseOrderDestination,
   restorePreviousWebPageDesignStyle,
   sanitizeBrandCover,
   sanitizeWebCarouselPage,
   sanitizeWebCarouselSystemState,
+  sanitizeWebPageAnimationStyleId,
   sanitizeWebPageSocialLinks,
   sanitizeWebSocialUrl,
 } from '../src/utils/webCarousel.ts';
 import {
+  ORIGINAL_WEB_PAGE_DESIGN_STYLES,
+  PRO_WEB_PAGE_DESIGN_STYLES,
   WEB_PAGE_DESIGN_STYLES,
   buildSampleShowcasePreviewPage,
   getWebPageDesignTheme,
 } from '../src/utils/webDesignStyles.ts';
-import type { WebFullImageScreenSection, WebPageSectionType } from '../src/types/webCarousel.ts';
+import { validateShowcaseMediaFile } from '../src/utils/cloudinaryUpload.ts';
+import {
+  WEB_DESIGN_MOTION_PROFILES,
+  attachAirborneParallax,
+  attachScrollRevealObserver,
+  getDesignMotionProfile,
+  getMotionCssVariables,
+  resolveRevealBehavior,
+} from '../src/utils/scrollReveal.ts';
+import type {
+  WebFullImageScreenSection,
+  WebPageAnimationStyleId,
+  WebPageSectionType,
+  WebVideoSection,
+} from '../src/types/webCarousel.ts';
 import type { CatalogProduct } from '../src/types/catalog.ts';
 
 const SUPER_ADMIN_EMAIL = 'waqaahmad1230@gmail.com';
@@ -1070,8 +1093,10 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
     assert.match(catalogSource, /doesProductMatchShowcaseBrand/);
   });
 
-  it('renders WEB DESIGN GALLERY with all 10 selectable website design style visual previews inside the existing page editor', () => {
-    assert.equal(WEB_PAGE_DESIGN_STYLES.length, 10);
+  it('renders WEB DESIGN GALLERY with all 21 selectable website design styles grouped into Original Designs (10) and Pro Designs (11)', () => {
+    assert.equal(ORIGINAL_WEB_PAGE_DESIGN_STYLES.length, 10);
+    assert.equal(PRO_WEB_PAGE_DESIGN_STYLES.length, 11);
+    assert.equal(WEB_PAGE_DESIGN_STYLES.length, 21);
     const expectedStyleNames = [
       'Modern Minimal',
       'Premium Luxury',
@@ -1083,6 +1108,17 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
       'Product Showcase',
       'Modern Magazine',
       'Elegant Brand Website',
+      'Royal Atelier',
+      'Vogue Studio',
+      'Cinema Pro',
+      'Editorial Pro',
+      'Tech Vision',
+      'Signature',
+      'Creative Flow',
+      'Gallery Master',
+      'Immersive Pro',
+      'Prestige',
+      'Airborne Reveal',
     ];
     for (const expectedName of expectedStyleNames) {
       assert.ok(
@@ -1103,6 +1139,10 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
     );
 
     assert.match(galleryMarkup, /WEB DESIGN GALLERY/);
+    assert.match(galleryMarkup, /data-design-group="original"/);
+    assert.match(galleryMarkup, />Original Designs</);
+    assert.match(galleryMarkup, /data-design-group="pro"/);
+    assert.match(galleryMarkup, />Pro Designs</);
     for (const style of WEB_PAGE_DESIGN_STYLES) {
       assert.match(galleryMarkup, new RegExp(`data-design-style-card="${style.id}"`));
       assert.match(galleryMarkup, new RegExp(`data-design-thumbnail="${style.id}"`));
@@ -1219,8 +1259,9 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
     assert.match(editorialMarkup, /data-design-style="editorial_magazine"/);
     assert.match(editorialMarkup, new RegExp(editorialTheme.canvasBg.replace('#', '#'), 'i'));
     assert.match(editorialMarkup, /Precision Sound &amp; Everyday Tech/);
-    assert.match(editorialMarkup, />BUY NOW</);
-    assert.match(editorialMarkup, />MORE MODELS</);
+    assert.doesNotMatch(editorialMarkup, /data-viewport-bottom-action-bar="true"/);
+    assert.doesNotMatch(editorialMarkup, />BUY NOW</);
+    assert.doesNotMatch(editorialMarkup, />MORE MODELS</);
 
     // Live non-destructive preview override renders dark Modern Technology without changing page object
     const techPreviewMarkup = renderToStaticMarkup(
@@ -1235,7 +1276,7 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
     assert.match(techPreviewMarkup, /Precision Sound &amp; Everyday Tech/);
   });
 
-  it('renders 10 structurally distinct thumbnail layouts with real sample assets in WEB DESIGN GALLERY', () => {
+  it('renders 21 structurally distinct thumbnail layouts with real sample assets in WEB DESIGN GALLERY', () => {
     const thumbStructuralSignatures = new Set<string>();
 
     for (const style of WEB_PAGE_DESIGN_STYLES) {
@@ -1269,10 +1310,10 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
       thumbStructuralSignatures.add(structuralFingerprint);
     }
 
-    assert.equal(thumbStructuralSignatures.size, 10);
+    assert.equal(thumbStructuralSignatures.size, 21);
   });
 
-  it('renders all 10 live website layout templates with the same sample page content and proves structurally different layouts while preserving all media, sections, and non-sticky actions', () => {
+  it('renders all 21 live website layout templates with the same sample page content and proves structurally different layouts while preserving all media, sections, and non-sticky actions', () => {
     const baseState = createDefaultWebCarouselSystemState();
     const richSamplePage = structuredClone(baseState.pages[0]);
     richSamplePage.linkedProductId = 'prod_flagship_aura';
@@ -1339,16 +1380,18 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
       assert.match(markup, /object-contain object-center/);
       assert.match(markup, /Studio Lookbook Gallery/);
 
-      // Preserves BUY NOW and MORE MODELS in a fixed-position viewport bottom action bar
-      assert.match(markup, /data-viewport-bottom-action-bar="true"/);
-      assert.match(markup, /\bfixed\b/);
-      assert.match(markup, />BUY NOW</);
-      assert.match(markup, />MORE MODELS</);
+      // Removes bottom white padding & fixed BUY NOW / MORE MODELS overlay from all 10 website designs
+      assert.match(markup, /\bpb-0\b/);
+      assert.doesNotMatch(markup, /\bpb-36\b/);
+      assert.doesNotMatch(markup, /data-viewport-bottom-action-bar="true"/);
+      assert.doesNotMatch(markup, />BUY NOW</);
+      assert.doesNotMatch(markup, />MORE MODELS</);
 
       // Strip layout identifier attributes & style to prove genuine structural DOM differences
       const strippedLayout = markup
         .replace(/style="[^"]*"/g, '')
         .replace(/data-design-style="[^"]*"/g, '')
+        .replace(/data-animation-style="[^"]*"/g, '')
         .replace(/data-layout-template="[^"]*"/g, '')
         .replace(/data-layout-header="[^"]*"/g, '')
         .replace(/data-layout-footer="[^"]*"/g, '')
@@ -1369,10 +1412,10 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
       renderedLayoutFingerprints.set(style.id, strippedLayout);
     }
 
-    assert.equal(renderedLayoutFingerprints.size, 10);
+    assert.equal(renderedLayoutFingerprints.size, 21);
   });
 
-  it('builds identical full-length sample website content across all 10 templates and renders complete header-to-footer sections without missing media or text', () => {
+  it('builds identical full-length sample website content across all 21 templates and renders complete header-to-footer sections without missing media or text', () => {
     const sparseSeedPage = sanitizeWebCarouselPage({
       id: 'page_gallery_demo',
       title: 'Aurelia Flagship',
@@ -1419,6 +1462,7 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
       const stripped = sampleMarkup
         .replace(/style="[^"]*"/g, '')
         .replace(/data-design-style="[^"]*"/g, '')
+        .replace(/data-animation-style="[^"]*"/g, '')
         .replace(/data-layout-template="[^"]*"/g, '')
         .replace(/data-layout-header="[^"]*"/g, '')
         .replace(/data-layout-footer="[^"]*"/g, '')
@@ -1434,10 +1478,10 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
       demoFingerprints.set(style.id, stripped);
     }
 
-    assert.equal(demoFingerprints.size, 10);
+    assert.equal(demoFingerprints.size, 21);
   });
 
-  it('applies, saves, reloads, switches, and restores every one of the 10 styles per page without mutating content or other pages', async () => {
+  it('applies, saves, reloads, switches, and restores every one of the 21 styles per page without mutating content or other pages', async () => {
     let workingState = sanitizeWebCarouselSystemState(createDefaultWebCarouselSystemState());
     const targetPageId = workingState.pages[0].id;
     const baselineOtherPageJson = JSON.stringify(sanitizeWebCarouselPage(workingState.pages[1], 1));
@@ -1478,10 +1522,10 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
       assert.equal(JSON.stringify(reloadAdmin.data.pages[1]), baselineOtherPageJson);
     }
 
-    // Restore previous design from the 10th style (elegant_brand -> modern_magazine)
+    // Restore previous design from the 21st style (airborne_reveal -> prestige)
     workingState = restorePreviousWebPageDesignStyle(workingState, targetPageId);
-    assert.equal(workingState.pages[0].designStyle, 'modern_magazine');
-    assert.equal(workingState.pages[0].previousDesignStyle, 'elegant_brand');
+    assert.equal(workingState.pages[0].designStyle, 'prestige');
+    assert.equal(workingState.pages[0].previousDesignStyle, 'airborne_reveal');
   });
 
   it('sanitizes social media footer links, preserves them across style changes, and persists via Super Admin API', async () => {
@@ -1589,7 +1633,7 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
     }
   });
 
-  it('differentiates section-level framing (video stage, full-image-screen, promo banner, gallery) across all 10 website designs', () => {
+  it('differentiates section-level framing (image media style, video stage, full-image-screen, promo banner, gallery) across all 21 website designs', () => {
     const seedPage = sanitizeWebCarouselPage({
       id: 'page_section_variants',
       title: 'Section Variants Test',
@@ -1599,6 +1643,7 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
       sections: [],
     })!;
 
+    const imageMediaStyles = new Set<string>();
     const videoStages = new Set<string>();
     const screenStyles = new Set<string>();
     const promoLayouts = new Set<string>();
@@ -1614,16 +1659,19 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
         })
       );
 
+      const imMatch = html.match(/data-image-media-style="([^"]+)"/);
       const vMatch = html.match(/data-video-stage="([^"]+)"/);
       const fsMatch = html.match(/data-screen-style="([^"]+)"/);
       const pMatch = html.match(/data-promo-layout="([^"]+)"/);
       const gMatch = html.match(/data-gallery-layout="([^"]+)"/);
 
+      assert.ok(imMatch, `Missing data-image-media-style in ${style.id}`);
       assert.ok(vMatch, `Missing data-video-stage in ${style.id}`);
       assert.ok(fsMatch, `Missing data-screen-style in ${style.id}`);
       assert.ok(pMatch, `Missing data-promo-layout in ${style.id}`);
       assert.ok(gMatch, `Missing data-gallery-layout in ${style.id}`);
 
+      imageMediaStyles.add(imMatch[1]);
       videoStages.add(vMatch[1]);
       screenStyles.add(fsMatch[1]);
       promoLayouts.add(pMatch[1]);
@@ -1635,13 +1683,14 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
       assert.doesNotMatch(html, /border-l-2/);
     }
 
-    assert.equal(videoStages.size, 10);
-    assert.equal(screenStyles.size, 10);
-    assert.equal(promoLayouts.size, 10);
-    assert.equal(galleryLayouts.size, 10);
+    assert.equal(imageMediaStyles.size, 21);
+    assert.equal(videoStages.size, 21);
+    assert.equal(screenStyles.size, 21);
+    assert.equal(promoLayouts.size, 21);
+    assert.equal(galleryLayouts.size, 21);
   });
 
-  it('renders single compact top corner menu and minimal white transparent BUY NOW / MORE MODELS buttons across all 10 website designs', () => {
+  it('integrates LOGIN and SHARE KING SHOP inside each layout header and removes bottom white space, CatalogView 4-tab nav, and BUY NOW / MORE MODELS from all 10 website designs while preserving default layout action buttons', () => {
     const sampleState = createDefaultWebCarouselSystemState();
     const seedPage = sampleState.pages[0];
 
@@ -1653,24 +1702,56 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
       path.join(process.cwd(), 'src/components/WebCarouselLayouts.tsx'),
       'utf8'
     );
+    const catalogViewSource = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/CatalogView.tsx'),
+      'utf8'
+    );
 
-    // Verify top corner menu structure & handlers in source
-    assert.match(pageViewSource, /data-showcase-corner-menu="true"/);
-    assert.match(pageViewSource, /aria-label="KING SHOP showcase menu"/);
-    assert.match(pageViewSource, /data-menu-item="login"/);
-    assert.match(pageViewSource, />LOGIN</);
-    assert.match(pageViewSource, /data-menu-item="share"/);
-    assert.match(pageViewSource, />SHARE KING SHOP</);
-    assert.match(pageViewSource, /navigator\.share/);
-    assert.match(pageViewSource, /navigator\.clipboard\.writeText/);
-    assert.match(pageViewSource, /onOpenAuth/);
+    // Verify top corner menu is NOT rendered as a standalone fixed overlay in WebCarouselPageView
+    assert.doesNotMatch(pageViewSource, /ShowcaseTopCornerMenu/);
+    assert.doesNotMatch(pageViewSource, /data-showcase-corner-menu="true"/);
 
-    // Verify minimal button styling in layouts source
-    assert.match(layoutsSource, /bg-transparent text-white/);
-    assert.match(layoutsSource, /border-0 shadow-none/);
-    assert.match(layoutsSource, /drop-shadow-\[0_1px_3px_rgba\(0,0,0,0\.85\)\]/);
+    // Verify bottom action container (when shown on default layout) has NO full-width stretched bar, border, backdrop-blur, or dark background
+    const bottomBarMatch = pageViewSource.match(/data-viewport-bottom-action-bar="true"[^>]*>/);
+    assert.ok(bottomBarMatch);
+    assert.doesNotMatch(bottomBarMatch[0], /left-0 right-0/);
+    assert.doesNotMatch(bottomBarMatch[0], /bg-black/);
+    assert.doesNotMatch(bottomBarMatch[0], /backdrop-blur/);
+    assert.doesNotMatch(bottomBarMatch[0], /border-t/);
+    assert.doesNotMatch(bottomBarMatch[0], /shadow-/);
 
-    // Verify rendered output across all 10 styles
+    // Verify CatalogView hides 4-tab bottom navigation & bottom padding on the 10 website designs
+    assert.match(catalogViewSource, /isViewingThemedWebDesign/);
+    assert.match(catalogViewSource, /!isViewingThemedWebDesign && \(\s*<nav\s+aria-label="KING SHOP Navigation"/);
+    assert.match(catalogViewSource, /isViewingThemedWebDesign \? "pb-0" : "min-h-screen pb-\[76px\]"/);
+
+    // Verify native header auth/share controls & handlers live in WebCarouselLayouts
+    assert.match(layoutsSource, /ShowcaseHeaderAuthShareControls/);
+    assert.match(layoutsSource, /data-showcase-corner-menu="true"/);
+    assert.match(layoutsSource, /aria-label="KING SHOP showcase menu"/);
+    assert.match(layoutsSource, /data-menu-item="login"/);
+    assert.match(layoutsSource, />LOGIN</);
+    assert.match(layoutsSource, /data-menu-item="share"/);
+    assert.match(layoutsSource, />SHARE KING SHOP</);
+    assert.match(layoutsSource, /navigator\.share/);
+    assert.match(layoutsSource, /navigator\.clipboard\.writeText/);
+    assert.match(layoutsSource, /onOpenAuth/);
+
+    // Verify default layout still renders clean single BUY NOW and MORE MODELS buttons
+    const defaultSeed = structuredClone(seedPage);
+    defaultSeed.designStyle = 'default';
+    defaultSeed.linkedProductId = 'prod_samsung_s25';
+    const defaultHtml = renderToStaticMarkup(
+      React.createElement(WebCarouselPageView, {
+        page: defaultSeed,
+        designStyleOverride: 'default',
+        onBack: () => {},
+      })
+    );
+    assert.equal((defaultHtml.match(/>BUY NOW</g) || []).length, 1);
+    assert.equal((defaultHtml.match(/>MORE MODELS</g) || []).length, 1);
+
+    // Verify rendered output across all 10 styles removes white bottom space and bottom BUY NOW / MORE MODELS overlay
     for (const style of WEB_PAGE_DESIGN_STYLES) {
       const demoPage = buildSampleShowcasePreviewPage(seedPage, style);
       demoPage.linkedProductId = 'prod_samsung_s25';
@@ -1682,23 +1763,549 @@ describe('KING SHOP Web-Style Carousel & Landing Page System', () => {
         })
       );
 
-      // Top corner menu button must be rendered
-      assert.match(html, /data-showcase-corner-menu="true"/);
-      assert.match(html, /aria-label="KING SHOP showcase menu"/);
+      // Header must contain the integrated corner menu, LOGIN, and SHARE KING SHOP inside <nav>
+      const navMatch = html.match(
+        new RegExp(`<nav[^>]*data-layout-header="${style.id}"[\\s\\S]*?<\\/nav>`)
+      );
+      assert.ok(navMatch, `Missing <nav data-layout-header="${style.id}">`);
+      assert.match(navMatch[0], /data-showcase-corner-menu="true"/);
+      assert.match(navMatch[0], /aria-label="KING SHOP showcase menu"/);
+      assert.match(navMatch[0], /data-menu-item="login"/);
+      assert.match(navMatch[0], />LOGIN</);
+      assert.match(navMatch[0], /data-menu-item="share"/);
+      assert.match(navMatch[0], />SHARE KING SHOP</);
 
-      // Fixed bottom action bar must be rendered once
-      const actionBarMatches = html.match(/data-viewport-bottom-action-bar="true"/g) || [];
-      assert.equal(actionBarMatches.length, 1, `Expected exactly 1 bottom bar in ${style.id}`);
-
-      // Action buttons must have clean transparent white styling with no heavy borders or colored backgrounds
-      const buyNowMatches = html.match(/>BUY NOW</g) || [];
-      const moreModelsMatches = html.match(/>MORE MODELS</g) || [];
-      assert.equal(buyNowMatches.length, 1, `Expected exactly 1 BUY NOW button in ${style.id}`);
-      assert.equal(moreModelsMatches.length, 1, `Expected exactly 1 MORE MODELS button in ${style.id}`);
-
-      assert.match(html, /bg-transparent text-white/);
-      assert.match(html, /border-0 shadow-none/);
+      // No bottom white gap or fixed BUY NOW / MORE MODELS action bar on any of the 10 website designs
+      assert.match(html, /\bpb-0\b/, `Expected pb-0 without bottom gap in ${style.id}`);
+      assert.doesNotMatch(html, /\bpb-36\b/, `Unexpected pb-36 bottom gap in ${style.id}`);
+      assert.doesNotMatch(html, /data-viewport-bottom-action-bar="true"/, `Unexpected bottom action bar in ${style.id}`);
+      assert.doesNotMatch(html, />BUY NOW</, `Unexpected BUY NOW button in ${style.id}`);
+      assert.doesNotMatch(html, />MORE MODELS</, `Unexpected MORE MODELS button in ${style.id}`);
     }
   });
+
+  it('provides distinct motion profiles, progressive fallback/reduced-motion safety, and section-by-section scroll reveal attributes across default and all 10 website designs without wrapping fixed buttons or header controls', () => {
+    // 1. Every design style + default has a registered profile and distinct motion signature
+    const allDesignIds = ['default', ...WEB_PAGE_DESIGN_STYLES.map((s) => s.id)] as const;
+    const motionSignatures = new Set<string>();
+    for (const styleId of allDesignIds) {
+      const profile = getDesignMotionProfile(styleId);
+      assert.equal(profile.id, styleId);
+      assert.ok(WEB_DESIGN_MOTION_PROFILES[styleId]);
+      assert.ok(profile.durationMs >= 400 && profile.durationMs <= 1200);
+      assert.ok(profile.mediaDurationMs >= profile.durationMs);
+      assert.ok(profile.staggerStepMs >= 50);
+
+      const cssVars = getMotionCssVariables(profile);
+      assert.equal(cssVars['--ks-reveal-duration'], `${profile.durationMs}ms`);
+      assert.equal(cssVars['--ks-reveal-media-duration'], `${profile.mediaDurationMs}ms`);
+      assert.equal(cssVars['--ks-reveal-ease'], profile.easing);
+      assert.equal(cssVars['--ks-reveal-y'], profile.distanceY);
+      assert.equal(cssVars['--ks-reveal-x'], profile.distanceX);
+      assert.equal(cssVars['--ks-reveal-photo-scale'], String(profile.photoScale));
+      assert.equal(cssVars['--ks-reveal-stagger'], `${profile.staggerStepMs}ms`);
+
+      motionSignatures.add(
+        `${profile.durationMs}|${profile.mediaDurationMs}|${profile.easing}|${profile.distanceY}|${profile.distanceX}|${profile.photoScale}|${profile.staggerStepMs}|${profile.clipReveal}`
+      );
+    }
+    assert.equal(motionSignatures.size, allDesignIds.length);
+    assert.equal(WEB_DESIGN_MOTION_PROFILES.bold_creative.distanceX, '-16px');
+    assert.equal(WEB_DESIGN_MOTION_PROFILES.premium_luxury.clipReveal, true);
+    assert.equal(WEB_DESIGN_MOTION_PROFILES.fashion_showcase.clipReveal, true);
+    assert.equal(WEB_DESIGN_MOTION_PROFILES.editorial_magazine.clipReveal, true);
+    assert.equal(WEB_DESIGN_MOTION_PROFILES.modern_minimal.clipReveal, false);
+    assert.equal(WEB_DESIGN_MOTION_PROFILES.modern_technology.clipReveal, false);
+
+    // 2. Reduced motion & no-IntersectionObserver fail-safe decisions
+    assert.equal(
+      resolveRevealBehavior({ prefersReducedMotion: true, hasIntersectionObserver: true }),
+      'reduced_motion'
+    );
+    assert.equal(
+      resolveRevealBehavior({ prefersReducedMotion: false, hasIntersectionObserver: false }),
+      'fallback_visible'
+    );
+    assert.equal(
+      resolveRevealBehavior({ prefersReducedMotion: false, hasIntersectionObserver: true }),
+      'observer_active'
+    );
+
+    // 3. Observer attachment helper: fallback/reduced-motion & active IO lifecycle
+    const createMockElement = (top: number, bottom: number) => {
+      const attrs: Record<string, string> = {};
+      return {
+        attrs,
+        setAttribute(k: string, v: string) {
+          attrs[k] = v;
+        },
+        getAttribute(k: string) {
+          return attrs[k];
+        },
+        getBoundingClientRect() {
+          return { top, bottom } as DOMRect;
+        },
+      } as unknown as HTMLElement & { attrs: Record<string, string> };
+    };
+
+    const elAboveFold = createMockElement(20, 220);
+    const elBelowFold = createMockElement(1400, 1800);
+    const mockContainer = {
+      querySelectorAll() {
+        return [elAboveFold, elBelowFold];
+      },
+    } as unknown as HTMLElement;
+
+    // 3a. Reduced motion sets visible immediately without creating IO
+    const reducedResult = attachScrollRevealObserver(mockContainer, { prefersReducedMotion: true });
+    assert.equal(reducedResult.mode, 'reduced_motion');
+    assert.equal(reducedResult.observedCount, 0);
+    assert.equal(elAboveFold.attrs['data-reveal-state'], 'visible');
+    assert.equal(elBelowFold.attrs['data-reveal-state'], 'visible');
+
+    // 3b. Active IntersectionObserver toggles pending -> visible -> pending -> disconnects cleanly
+    const origIO = globalThis.IntersectionObserver;
+    let ioCallback: IntersectionObserverCallback | undefined;
+    let disconnected = false;
+    const observedTargets: Element[] = [];
+    globalThis.IntersectionObserver = class MockIntersectionObserver {
+      constructor(cb: IntersectionObserverCallback) {
+        ioCallback = cb;
+      }
+      observe(target: Element) {
+        observedTargets.push(target);
+      }
+      unobserve() {}
+      disconnect() {
+        disconnected = true;
+      }
+      takeRecords() {
+        return [];
+      }
+      readonly root = null;
+      readonly rootMargin = '';
+      readonly thresholds = [0];
+    } as unknown as typeof IntersectionObserver;
+
+    try {
+      const activeResult = attachScrollRevealObserver(mockContainer, { prefersReducedMotion: false });
+      assert.equal(activeResult.mode, 'observer_active');
+      assert.equal(activeResult.observedCount, 2);
+      assert.equal(observedTargets.length, 2);
+      assert.equal(elBelowFold.attrs['data-reveal-state'], 'pending');
+
+      const invokeIo = ioCallback as IntersectionObserverCallback | undefined;
+      assert.ok(invokeIo, 'Expected IntersectionObserver callback to be registered');
+
+      // Simulate scrolling below-fold element into viewport
+      invokeIo(
+        [
+          {
+            target: elBelowFold,
+            isIntersecting: true,
+            intersectionRatio: 0.25,
+            boundingClientRect: { top: 300, bottom: 700 } as DOMRectReadOnly,
+          } as unknown as IntersectionObserverEntry,
+        ],
+        {} as IntersectionObserver
+      );
+      assert.equal(elBelowFold.attrs['data-reveal-state'], 'visible');
+
+      // Simulate scrolling back up past top threshold -> resets to pending for replay
+      invokeIo(
+        [
+          {
+            target: elBelowFold,
+            isIntersecting: false,
+            intersectionRatio: 0,
+            boundingClientRect: { top: 1100, bottom: 1500 } as DOMRectReadOnly,
+          } as unknown as IntersectionObserverEntry,
+        ],
+        {} as IntersectionObserver
+      );
+      assert.equal(elBelowFold.attrs['data-reveal-state'], 'pending');
+
+      activeResult.disconnect();
+      assert.equal(disconnected, true);
+    } finally {
+      globalThis.IntersectionObserver = origIO;
+    }
+
+    // 4. Rendered Showcase Pages across default + all 10 designs emit reveal attributes cleanly
+    const sampleState = createDefaultWebCarouselSystemState();
+    const seedPage = sampleState.pages[0];
+
+    for (const styleId of allDesignIds) {
+      const styleMeta = WEB_PAGE_DESIGN_STYLES.find((s) => s.id === styleId);
+      const pageForStyle = styleMeta ? buildSampleShowcasePreviewPage(seedPage, styleMeta) : structuredClone(seedPage);
+      pageForStyle.designStyle = styleId;
+      pageForStyle.linkedProductId = 'prod_samsung_s25';
+      pageForStyle.socialLinks = {
+        instagram: 'https://instagram.com/kingshop',
+        youtube: 'https://youtube.com/@kingshop',
+      };
+      const fullImageSection = createSectionTemplate('full_image_screen') as WebFullImageScreenSection;
+      fullImageSection.imageUrl = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=1200';
+      fullImageSection.alt = 'Hero Full Screen Test Visual';
+
+      const imageSection = createSectionTemplate('image');
+      if (imageSection.type === 'image') {
+        imageSection.imageUrl = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=1200';
+      }
+
+      const imageTextSection = createSectionTemplate('image_text');
+      if (imageTextSection.type === 'image_text') {
+        imageTextSection.imageUrl = 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=1200';
+      }
+
+      const carouselSection = createSectionTemplate('horizontal_carousel');
+      if (carouselSection.type === 'horizontal_carousel') {
+        carouselSection.items = [
+          {
+            id: 'c_item_1',
+            title: 'Studio Edition',
+            subtitle: 'Flagship finish',
+            badge: 'NEW',
+            imageUrl: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800',
+            ctaText: 'View Model',
+            ctaUrl: 'https://example.com/studio',
+          },
+          {
+            id: 'c_item_2',
+            title: 'Carbon Travel',
+            subtitle: 'Lightweight build',
+            badge: 'LIMITED',
+            imageUrl: 'https://images.unsplash.com/photo-1546435770-a3e426bf472b?w=800',
+            ctaText: '',
+            ctaUrl: '',
+          },
+        ];
+      }
+
+      const gallerySection = createSectionTemplate('photo_gallery');
+      if (gallerySection.type === 'photo_gallery') {
+        gallerySection.images = [
+          {
+            id: 'gal_test_1',
+            url: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?w=800',
+            title: 'Gallery View 1',
+            description: 'Angle 1',
+          },
+          {
+            id: 'gal_test_2',
+            url: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=800',
+            title: 'Gallery View 2',
+            description: 'Angle 2',
+          },
+        ];
+      }
+
+      pageForStyle.sections = [
+        createSectionTemplate('heading_description'),
+        imageSection,
+        createSectionTemplate('video'),
+        imageTextSection,
+        createSectionTemplate('video_text'),
+        createSectionTemplate('custom_content'),
+        fullImageSection,
+        createSectionTemplate('promo_banner'),
+        carouselSection,
+        gallerySection,
+      ];
+
+      const html = renderToStaticMarkup(
+        React.createElement(WebCarouselPageView, {
+          page: pageForStyle,
+          designStyleOverride: styleId,
+          onBack: () => {},
+        })
+      );
+
+      const expectedProfile = getDesignMotionProfile(styleId);
+      assert.match(html, /\bks-reveal-root\b/, `Missing ks-reveal-root in ${styleId}`);
+      assert.ok(html.includes(`data-motion-style="${styleId}"`), `Missing data-motion-style in ${styleId}`);
+      assert.ok(
+        html.includes(`data-reveal-clip="${expectedProfile.clipReveal ? 'true' : 'false'}"`),
+        `Missing data-reveal-clip in ${styleId}`
+      );
+      assert.ok(
+        html.includes(`--ks-reveal-duration:${expectedProfile.durationMs}ms`),
+        `Missing --ks-reveal-duration CSS var in ${styleId}`
+      );
+      assert.match(html, /data-reveal="hero-media"/, `Missing hero-media reveal in ${styleId}`);
+      assert.match(html, /data-reveal="photo"/, `Missing photo reveal in ${styleId}`);
+      assert.match(html, /data-reveal="video"/, `Missing video reveal in ${styleId}`);
+      assert.match(html, /data-reveal="full-screen"/, `Missing full-screen reveal in ${styleId}`);
+      assert.match(html, /data-reveal="card"/, `Missing card reveal in ${styleId}`);
+      assert.match(html, /data-reveal="gallery-item"/, `Missing gallery-item reveal in ${styleId}`);
+      assert.match(html, /data-reveal="text"/, `Missing text reveal in ${styleId}`);
+      assert.match(html, /data-reveal="footer"/, `Missing footer reveal in ${styleId}`);
+
+      if (styleId === 'bold_creative') {
+        assert.match(html, /data-reveal="directional"/);
+      }
+
+      // Fixed BUY NOW / MORE MODELS action bar (on default layout) must NEVER be hidden behind a reveal element;
+      // the 10 website designs omit it completely
+      if (styleId === 'default') {
+        const actionBarFragment = html.match(
+          /<div[^>]*data-viewport-bottom-action-bar="true"[\s\S]*?<\/div>/
+        );
+        assert.ok(actionBarFragment, `Missing fixed bottom action bar in ${styleId}`);
+        assert.doesNotMatch(actionBarFragment[0], /data-reveal=/);
+      } else {
+        assert.doesNotMatch(html, /data-viewport-bottom-action-bar="true"/);
+      }
+
+      // Native header menu nav must stay always visible without data-reveal on <nav>
+      const navOpenTag = html.match(new RegExp(`<nav[^>]*data-layout-header="${styleId}"[^>]*>`));
+      if (navOpenTag) {
+        assert.doesNotMatch(navOpenTag[0], /data-reveal=/);
+      }
+    }
+  });
+
+  it('renders distinct Photo Upload Studio and Video Upload Studio panels with batch dropzones, inline preview, poster controls, focal framing, ordering & media file validation', () => {
+    const state = createDefaultWebCarouselSystemState();
+    const page = structuredClone(state.pages[0]);
+    page.brandCover.bannerPhotos = [
+      {
+        id: 'banner_test_1',
+        imageUrl: 'https://res.cloudinary.com/demo/image/upload/v1/banner1.jpg',
+        order: 1,
+        enabled: true,
+        alt: 'Banner 1',
+        objectPosition: 'top',
+      },
+    ];
+    const vSection = createSectionTemplate('video', page.sections.length + 1) as WebVideoSection;
+    vSection.videoUrl = 'https://res.cloudinary.com/demo/video/upload/v1/showcase.mp4';
+    vSection.posterUrl = 'https://res.cloudinary.com/demo/image/upload/v1/poster.jpg';
+    vSection.title = 'Flagship Film';
+    page.sections.push(vSection);
+
+    const photoStudioMarkup = renderToStaticMarkup(
+      React.createElement(PhotoUploadStudioPanel, {
+        page,
+        onUpdatePage: () => {},
+        onMutatePage: () => {},
+        showToast: () => {},
+      })
+    );
+
+    assert.match(photoStudioMarkup, /data-photo-upload-studio="true"/);
+    assert.match(photoStudioMarkup, /Photo Upload Studio/);
+    assert.match(photoStudioMarkup, /data-photo-dropzone="true"/);
+    assert.match(photoStudioMarkup, /data-photo-studio-target="brand_banner"/);
+    assert.match(photoStudioMarkup, /data-photo-studio-target="full_screen"/);
+    assert.match(photoStudioMarkup, /data-photo-studio-target="mini_gallery"/);
+    assert.match(photoStudioMarkup, /data-photo-studio-target="image_sections"/);
+    assert.match(photoStudioMarkup, /Cover Preview/);
+    assert.match(photoStudioMarkup, /Focus: Top/);
+    assert.match(photoStudioMarkup, /draggable="true"/);
+    assert.match(photoStudioMarkup, /Replace/);
+    assert.match(photoStudioMarkup, /Remove/);
+
+    const videoStudioMarkup = renderToStaticMarkup(
+      React.createElement(VideoUploadStudioPanel, {
+        page,
+        onUpdatePage: () => {},
+        onMutatePage: () => {},
+        showToast: () => {},
+      })
+    );
+
+    assert.match(videoStudioMarkup, /data-video-upload-studio="true"/);
+    assert.match(videoStudioMarkup, /Video Upload Studio/);
+    assert.match(videoStudioMarkup, /data-video-dropzone="true"/);
+    assert.match(videoStudioMarkup, /<video[^>]*controls/);
+    assert.match(videoStudioMarkup, /poster="https:\/\/res\.cloudinary\.com\/demo\/image\/upload\/v1\/poster\.jpg"/);
+    assert.match(videoStudioMarkup, /Change Poster/);
+    assert.match(videoStudioMarkup, /Replace Video/);
+    assert.match(videoStudioMarkup, /Autoplay Muted/);
+    assert.match(videoStudioMarkup, /Enable Mini-Player/);
+    assert.match(videoStudioMarkup, /draggable="true"/);
+
+    // Confirm both studios are integrated as separate sub-tabs inside WebCarouselAdminSection
+    const adminSource = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/WebCarouselAdminSection.tsx'),
+      'utf8'
+    );
+    assert.match(adminSource, /PhotoUploadStudioPanel/);
+    assert.match(adminSource, /VideoUploadStudioPanel/);
+    assert.match(adminSource, /Photo Upload Studio/);
+    assert.match(adminSource, /Video Upload Studio/);
+
+    // File validation helper enforces format & size limits accurately
+    assert.equal(
+      validateShowcaseMediaFile({ name: 'hero.webp', type: 'image/webp', size: 1024 * 1024 }, 'image').valid,
+      true
+    );
+    assert.equal(
+      validateShowcaseMediaFile({ name: 'oversized.jpg', type: 'image/jpeg', size: 12 * 1024 * 1024 }, 'image').valid,
+      false
+    );
+    assert.equal(
+      validateShowcaseMediaFile({ name: 'vector.svg', type: 'image/svg+xml', size: 2048 }, 'image').valid,
+      false
+    );
+    assert.equal(
+      validateShowcaseMediaFile({ name: 'reel.mp4', type: 'video/mp4', size: 10 * 1024 * 1024 }, 'video').valid,
+      true
+    );
+    assert.equal(
+      validateShowcaseMediaFile({ name: 'huge.mp4', type: 'video/mp4', size: 55 * 1024 * 1024 }, 'video').valid,
+      false
+    );
+    assert.equal(
+      validateShowcaseMediaFile({ name: 'photo.jpg', type: 'image/jpeg', size: 2048 }, 'video').valid,
+      false
+    );
+  });
+
+  it('keeps Premium Scroll Reveal and Airborne Reveal separate, supports independent per-page animation selection without overwriting content, and attaches reduced-motion-safe parallax', () => {
+    // 1. Animation IDs & resolution helpers
+    assert.equal(sanitizeWebPageAnimationStyleId('airborne_reveal'), 'airborne_reveal');
+    assert.equal(sanitizeWebPageAnimationStyleId('premium_scroll_reveal'), 'premium_scroll_reveal');
+    assert.equal(sanitizeWebPageAnimationStyleId('unknown_value'), 'premium_scroll_reveal');
+
+    const baseState = createDefaultWebCarouselSystemState();
+    const targetPage = structuredClone(baseState.pages[0]);
+    targetPage.designStyle = 'royal_atelier';
+    targetPage.linkedProductId = 'prod_royal_99';
+    targetPage.brandName = 'Royal';
+    baseState.pages[0] = targetPage;
+
+    // Existing 20 designs resolve to premium_scroll_reveal unless explicitly changed
+    assert.equal(resolveShowcaseAnimationStyle(targetPage), 'premium_scroll_reveal');
+
+    // Design 21 defaults to airborne_reveal when no explicit override is stored
+    assert.equal(
+      resolveShowcaseAnimationStyle({ designStyle: 'airborne_reveal', animationStyle: undefined }),
+      'airborne_reveal'
+    );
+
+    // 2. Switching animationStyle per page preserves designStyle, sections, media, links, and other pages
+    const otherPageJson = JSON.stringify(baseState.pages[1]);
+    const withAirborne = applyWebPageAnimationStyle(
+      baseState,
+      targetPage.id,
+      'airborne_reveal' as WebPageAnimationStyleId
+    );
+    const updatedPage = withAirborne.pages[0];
+    assert.equal(updatedPage.animationStyle, 'airborne_reveal');
+    assert.equal(updatedPage.designStyle, 'royal_atelier');
+    assert.equal(updatedPage.linkedProductId, 'prod_royal_99');
+    assert.deepEqual(updatedPage.sections, targetPage.sections);
+    assert.deepEqual(updatedPage.brandCover, targetPage.brandCover);
+    assert.equal(JSON.stringify(withAirborne.pages[1]), otherPageJson);
+
+    // Switching back to premium_scroll_reveal leaves layout & content intact
+    const withPremium = applyWebPageAnimationStyle(
+      withAirborne,
+      targetPage.id,
+      'premium_scroll_reveal'
+    );
+    assert.equal(withPremium.pages[0].animationStyle, 'premium_scroll_reveal');
+    assert.equal(withPremium.pages[0].designStyle, 'royal_atelier');
+    assert.deepEqual(withPremium.pages[0].sections, targetPage.sections);
+
+    // 3. Rendered output separates Premium Scroll Reveal vs Airborne Reveal cleanly
+    const richRoyalWithAirborne = buildSampleShowcasePreviewPage(
+      updatedPage,
+      getWebPageDesignTheme('royal_atelier')
+    );
+    richRoyalWithAirborne.designStyle = 'royal_atelier';
+    richRoyalWithAirborne.animationStyle = 'airborne_reveal';
+
+    const airborneOnRoyalHtml = renderToStaticMarkup(
+      React.createElement(WebCarouselPageView, {
+        page: richRoyalWithAirborne,
+        onBack: () => {},
+      })
+    );
+    assert.match(airborneOnRoyalHtml, /data-design-style="royal_atelier"/);
+    assert.match(airborneOnRoyalHtml, /data-animation-style="airborne_reveal"/);
+    assert.match(airborneOnRoyalHtml, /data-reveal="video"/);
+
+    // Compare against same layout on Premium Scroll Reveal
+    const richRoyalWithPremium = structuredClone(richRoyalWithAirborne);
+    richRoyalWithPremium.animationStyle = 'premium_scroll_reveal';
+    const premiumOnRoyalHtml = renderToStaticMarkup(
+      React.createElement(WebCarouselPageView, {
+        page: richRoyalWithPremium,
+        onBack: () => {},
+      })
+    );
+    assert.match(premiumOnRoyalHtml, /data-design-style="royal_atelier"/);
+    assert.match(premiumOnRoyalHtml, /data-animation-style="premium_scroll_reveal"/);
+
+    // Design 21 standalone layout emits airborne parallax markers and clean structure
+    const airbornePage = buildSampleShowcasePreviewPage(
+      targetPage,
+      getWebPageDesignTheme('airborne_reveal')
+    );
+    airbornePage.designStyle = 'airborne_reveal';
+    airbornePage.animationStyle = 'airborne_reveal';
+    const airborneLayoutHtml = renderToStaticMarkup(
+      React.createElement(WebCarouselPageView, {
+        page: airbornePage,
+        designStyleOverride: 'airborne_reveal',
+        onBack: () => {},
+      })
+    );
+    assert.match(airborneLayoutHtml, /data-layout-template="airborne_reveal"/);
+    assert.match(airborneLayoutHtml, /data-animation-style="airborne_reveal"/);
+    assert.match(airborneLayoutHtml, /data-airborne-parallax="true"/);
+
+    // 4. Parallax helper respects disabled & reduced-motion modes without leaving listeners
+    const removedProps: string[] = [];
+    const mockTarget = {
+      getAttribute: () => 'visible',
+      getBoundingClientRect: () => ({ top: 100, height: 300, bottom: 400 }),
+      style: {
+        setProperty() {},
+        removeProperty(prop: string) {
+          removedProps.push(prop);
+        },
+      },
+    } as unknown as HTMLElement;
+    const mockContainer = {
+      querySelectorAll: () => [mockTarget],
+    } as unknown as HTMLElement;
+
+    const disabledParallax = attachAirborneParallax(mockContainer, {
+      enabled: false,
+      prefersReducedMotion: false,
+    });
+    assert.equal(disabledParallax.active, false);
+    assert.ok(removedProps.includes('--ks-air-parallax-y'));
+
+    const reducedParallax = attachAirborneParallax(mockContainer, {
+      enabled: true,
+      prefersReducedMotion: true,
+    });
+    assert.equal(reducedParallax.active, false);
+
+    // 5. CSS keeps Premium Scroll Reveal rules intact and scopes Airborne Reveal 3D floating motion separately
+    const indexCss = fs.readFileSync(path.join(process.cwd(), 'src/index.css'), 'utf8');
+    assert.match(indexCss, /\.ks-reveal-root\[data-animation-style='airborne_reveal'\]/);
+    assert.match(indexCss, /perspective\(1200px\)/);
+    assert.match(indexCss, /rotateX\(/);
+    assert.match(indexCss, /--ks-air-parallax-y/);
+
+    // 6. Super Admin builder exposes independent Animation Style selector
+    const adminSource = fs.readFileSync(
+      path.join(process.cwd(), 'src/components/WebCarouselAdminSection.tsx'),
+      'utf8'
+    );
+    assert.match(adminSource, /data-animation-style-select="true"/);
+    assert.match(adminSource, /handleApplyAnimationStyle/);
+    assert.match(adminSource, /Premium Scroll Reveal/);
+    assert.match(adminSource, /Airborne Reveal/);
+  });
 });
+
+
+
 

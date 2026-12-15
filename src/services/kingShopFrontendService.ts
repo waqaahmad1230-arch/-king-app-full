@@ -302,6 +302,11 @@ export interface KingShopOrderSummary {
   vipCounted?: boolean;
   status: 'pending_whatsapp' | 'confirmed' | 'cancelled' | 'refunded' | 'reservation_expired' | string;
   itemSummary: string;
+  items?: any[];
+  customerName?: string;
+  customerPhone?: string;
+  deliveryAddress?: string;
+  city?: string;
   reservationExpiresAt?: string;
   createdAt: string;
 }
@@ -586,6 +591,12 @@ export async function updateKingShopAdminSettings(
 export interface CheckoutLineItemInput {
   productId: string;
   quantity: number;
+  ram?: string;
+  storage?: string;
+  variantId?: string;
+  color?: string;
+  condition?: string;
+  tradeInSelected?: boolean;
 }
 
 export interface CouponValidationResponse {

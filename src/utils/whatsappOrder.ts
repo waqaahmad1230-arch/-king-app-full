@@ -24,22 +24,61 @@ export function normalizeWhatsAppNumber(raw?: string): string {
   return digits.length >= 10 ? digits : KING_SHOP_WHATSAPP_NUMBER;
 }
 
-export function buildWhatsAppOrderMessage(product: CatalogProduct, quantity = 1): string {
+export function buildWhatsAppOrderMessage(
+  product: CatalogProduct,
+  quantity = 1,
+  variant?: {
+    ram?: string;
+    storage?: string;
+    color?: string;
+    condition?: string;
+    tradeInSelected?: boolean;
+    price?: number;
+  }
+): string {
   const qty = Math.max(1, Math.min(20, Math.floor(quantity || 1)));
   const effectivePrice =
-    product.discountPrice && product.discountPrice > 0
+    variant?.price !== undefined
+      ? variant.price
+      : product.discountPrice && product.discountPrice > 0
       ? product.discountPrice
       : product.originalPrice;
   const subtotal = effectivePrice * qty;
 
-  return `Hello KING SHOP! 👑
-I want to order:
-🛍️ Product: ${product.name}
-📦 Quantity: ${qty}
-🏷️ Unit Price: Rs. ${effectivePrice.toLocaleString()}
-💰 Subtotal: Rs. ${subtotal.toLocaleString()}
-🏷️ Category: ${product.category}
-Please confirm order!`;
+  const ramStr = variant?.ram || product.ram;
+  const storageStr = variant?.storage || product.storage;
+  const colorStr = variant?.color || product.color;
+  const conditionStr =
+    variant?.condition || (product.condition === 'used' ? 'Pre-Owned / Used' : 'Brand New (Box Pack)');
+
+  const specsList: string[] = [];
+  if (colorStr) specsList.push(`🎨 Color: ${colorStr}`);
+  if (ramStr && storageStr) {
+    specsList.push(`⚡ RAM/ROM: ${ramStr} RAM + ${storageStr} ROM`);
+  } else if (storageStr) {
+    specsList.push(`⚡ Storage: ${storageStr}`);
+  }
+  if (conditionStr) specsList.push(`📦 Condition: ${conditionStr}`);
+  if (variant?.tradeInSelected) specsList.push(`🔄 Trade-in: Yes`);
+  if (product.ptaStatus) {
+    specsList.push(
+      `🛡️ PTA: ${product.ptaStatus === 'official_pta_approved' ? 'Official PTA Approved' : 'Non-PTA'}`
+    );
+  }
+
+  const lines = [
+    'Hello KING SHOP! 👑',
+    'I want to order:',
+    `🛍️ Product: ${product.name}`,
+    ...(specsList.length > 0 ? specsList : []),
+    `📦 Quantity: ${qty}`,
+    `🏷️ Unit Price: Rs. ${effectivePrice.toLocaleString()}`,
+    `💰 Subtotal: Rs. ${subtotal.toLocaleString()}`,
+    `🏷️ Category: ${product.category}`,
+    'Please confirm order!',
+  ];
+
+  return lines.join('\n');
 }
 
 export function buildDirectWhatsAppLinks(params: {
@@ -66,9 +105,17 @@ export function generateWhatsAppOrderUrl(
   product: CatalogProduct,
   customNumber?: string,
   useAppIntent = true,
-  quantity = 1
+  quantity = 1,
+  variant?: {
+    ram?: string;
+    storage?: string;
+    color?: string;
+    condition?: string;
+    tradeInSelected?: boolean;
+    price?: number;
+  }
 ): string {
-  const message = buildWhatsAppOrderMessage(product, quantity);
+  const message = buildWhatsAppOrderMessage(product, quantity, variant);
   const { appUrl, webUrl } = buildDirectWhatsAppLinks({
     message,
     phoneNumber: customNumber,

@@ -17,6 +17,7 @@ import type {
   WebCarouselItem,
   WebCarouselPage,
   WebCarouselSystemState,
+  WebPageAnimationStyleId,
   WebPageDesignStyleId,
   WebPageSection,
   WebPageSectionType,
@@ -682,6 +683,9 @@ export function sanitizeWebCarouselPage(raw: unknown, idx = 0): WebCarouselPage 
     ...(input.previousDesignStyle
       ? { previousDesignStyle: sanitizeWebPageDesignStyleId(input.previousDesignStyle) }
       : {}),
+    ...(input.animationStyle
+      ? { animationStyle: sanitizeWebPageAnimationStyleId(input.animationStyle) }
+      : {}),
     brandCover: sanitizeBrandCover(input.brandCover),
     sections,
     miniPlayer: sanitizeMiniPlayerConfig(input.miniPlayer),
@@ -691,6 +695,40 @@ export function sanitizeWebCarouselPage(raw: unknown, idx = 0): WebCarouselPage 
     isPublished: input.isPublished !== false,
     createdAt: cleanText(input.createdAt, 64, nowIso),
     updatedAt: cleanText(input.updatedAt, 64, nowIso),
+  };
+}
+
+export function sanitizeWebPageAnimationStyleId(raw: unknown): WebPageAnimationStyleId {
+  if (raw === 'airborne_reveal') return 'airborne_reveal';
+  return 'premium_scroll_reveal';
+}
+
+export function resolveShowcaseAnimationStyle(
+  page?: Pick<WebCarouselPage, 'animationStyle' | 'designStyle'> | null
+): WebPageAnimationStyleId {
+  if (page?.animationStyle === 'airborne_reveal') return 'airborne_reveal';
+  if (page?.animationStyle === 'premium_scroll_reveal') return 'premium_scroll_reveal';
+  return page?.designStyle === 'airborne_reveal' ? 'airborne_reveal' : 'premium_scroll_reveal';
+}
+
+export function applyWebPageAnimationStyle(
+  state: WebCarouselSystemState,
+  pageId: string,
+  animationStyleRaw: WebPageAnimationStyleId
+): WebCarouselSystemState {
+  const animationStyle = sanitizeWebPageAnimationStyleId(animationStyleRaw);
+  const nowIso = new Date().toISOString();
+  return {
+    ...state,
+    updatedAt: nowIso,
+    pages: state.pages.map((page) => {
+      if (page.id !== pageId) return page;
+      return {
+        ...page,
+        animationStyle,
+        updatedAt: nowIso,
+      };
+    }),
   };
 }
 

@@ -39,6 +39,8 @@ import {
   orderOnWhatsApp,
   orderSpecialOfferOnWhatsApp,
   markCatalogAsSeen,
+  resolveProductColorHex,
+  isLightColorHex,
 } from "../services/catalogService";
 import { subscribeSpecialOffers } from "../services/specialOffersService";
 import { resolveOfferProducts } from "../utils/specialOffers";
@@ -144,6 +146,11 @@ export default function CatalogView({
   const [mobilePaymentTab, setMobilePaymentTab] = useState<"cash" | "qist">("cash");
   const [activeMediaType, setActiveMediaType] = useState<"photo" | "video">("photo");
   const [activeMediaIndex, setActiveMediaIndex] = useState<number>(0);
+  const [selectedRam, setSelectedRam] = useState<string>("");
+  const [selectedRom, setSelectedRom] = useState<string>("");
+  const [selectedColor, setSelectedColor] = useState<string>("");
+  const [selectedCondition, setSelectedCondition] = useState<"new" | "used" | "">("");
+  const [tradeInSelected, setTradeInSelected] = useState<boolean>(false);
 
   // Mobile Sub-Filters
   const [mobileBrandFilter, setMobileBrandFilter] = useState<string>("All");
@@ -658,7 +665,7 @@ export default function CatalogView({
         showToast(`"${dest.product.name}" is currently out of stock.`);
         return;
       }
-      handleOrderNowDirect(dest.product, 1);
+      handleOrderNowDirect(dest.product, 1, true);
       return;
     }
     showToast("No order link or linked product is configured for this showcase yet.");
@@ -707,12 +714,106 @@ export default function CatalogView({
     }, 60);
   };
 
+  const selectedProductHasVariants = Boolean(
+    selectedProduct?.variants && selectedProduct.variants.length > 0
+  );
+
+  const selectedProductHasColorVariants = Boolean(
+    selectedProductHasVariants &&
+      selectedProduct!.variants!.some((v) => Boolean(v.color && v.color.trim()))
+  );
+
+  const selectedProductColors = useMemo(() => {
+    if (!selectedProduct) return [] as string[];
+    return Array.from(
+      new Set(
+        [
+          ...(Array.isArray(selectedProduct.colors) ? selectedProduct.colors : []),
+          ...(selectedProduct.variants || []).map((v) => v.color || ""),
+          selectedProduct.color || "",
+        ]
+          .map((c) => c.trim())
+          .filter(Boolean)
+      )
+    );
+  }, [selectedProduct]);
+
+  const selectedProductConditions = useMemo(() => {
+    if (!selectedProduct) return [] as Array<"new" | "used">;
+    const raw = (selectedProduct as any).availableConditions;
+    if (!Array.isArray(raw)) return [] as Array<"new" | "used">;
+    return Array.from(new Set(raw.filter((c: any) => c === "new" || c === "used"))) as Array<
+      "new" | "used"
+    >;
+  }, [selectedProduct]);
+
+  const activeVariant = useMemo(() => {
+    if (!selectedProduct?.variants || selectedProduct.variants.length === 0) return null;
+    const matchColor = (vColor?: string) => {
+      if (!selectedProductHasColorVariants) return true;
+      if (!vColor || !vColor.trim()) return true;
+      return vColor.trim().toLowerCase() === selectedColor.trim().toLowerCase();
+    };
+    return (
+      selectedProduct.variants.find(
+        (v) =>
+          matchColor(v.color) &&
+          v.ram === selectedRam &&
+          v.storage === selectedRom &&
+          v.isActive !== false
+      ) ||
+      selectedProduct.variants.find(
+        (v) => matchColor(v.color) && v.ram === selectedRam && v.storage === selectedRom
+      ) ||
+      null
+    );
+  }, [selectedProduct, selectedProductHasColorVariants, selectedColor, selectedRam, selectedRom]);
+
+  const activeUnitPrice = useMemo(() => {
+    if (activeVariant) return activeVariant.price;
+    if (!selectedProduct) return 0;
+    const disc = Number(selectedProduct.discountPrice);
+    const orig = Number(selectedProduct.originalPrice) || 0;
+    return Number.isFinite(disc) && disc > 0 && disc < orig ? Math.round(disc) : Math.round(orig);
+  }, [activeVariant, selectedProduct]);
+
+  const detailStock = useMemo(() => {
+    if (!selectedProduct) return 0;
+    if (selectedProductHasVariants) {
+      if (!activeVariant || activeVariant.isActive === false) return 0;
+      return Math.max(0, Number(activeVariant.stock) || 0);
+    }
+    return Math.max(0, Number(selectedProduct.stock) || 0);
+  }, [selectedProduct, selectedProductHasVariants, activeVariant]);
+
   const handleSelectProduct = (product: CatalogProduct) => {
     if (selectedOffer) {
       setReturnOfferAfterProduct(selectedOffer);
     }
     setCheckoutState(null);
     setSelectedProduct(product);
+    const validColors = Array.from(
+      new Set(
+        [
+          ...(Array.isArray(product.colors) ? product.colors : []),
+          ...(product.variants || []).map((v) => v.color || ""),
+          product.color || "",
+        ]
+          .map((c) => c.trim())
+          .filter(Boolean)
+      )
+    );
+    const activeVars = product.variants?.filter((v) => v.isActive !== false) || [];
+    const firstVar =
+      activeVars.find((v) => v.stock > 0) || activeVars[0] || product.variants?.[0];
+    setSelectedColor(firstVar?.color || validColors[0] || product.color || "");
+    setSelectedRam(firstVar?.ram || product.ram || "");
+    setSelectedRom(firstVar?.storage || product.storage || "");
+    const rawConds = Array.isArray((product as any).availableConditions)
+      ? ((product as any).availableConditions as Array<"new" | "used">)
+      : [];
+    setSelectedCondition(rawConds[0] || product.condition || "");
+    setTradeInSelected(false);
     setActiveMediaType("photo");
     setActiveMediaIndex(0);
     setOrderQty(1);
@@ -733,12 +834,21 @@ export default function CatalogView({
       setReturnOfferAfterProduct(null);
     }
     setOrderQty(1);
+    setSelectedRam("");
+    setSelectedRom("");
+    setSelectedColor("");
+    setSelectedCondition("");
+    setTradeInSelected(false);
   };
 
   const handleOrderOfferFromCard = (offer: SpecialOffer) => {
     const { availableProducts } = resolveOfferProducts(offer.productIds, products, false);
     if (availableProducts.length === 1) {
       const single = availableProducts[0];
+      if (single.variants && single.variants.length > 0) {
+        handleSelectProduct(single);
+        return;
+      }
       if (single.stock > 0) {
         orderOnWhatsApp(single, undefined, 1);
       } else {
@@ -753,50 +863,132 @@ export default function CatalogView({
     orderSpecialOfferOnWhatsApp(offer, { products: [], quantity: 1 });
   };
 
-  const toCartItem = (product: CatalogProduct, quantity: number): CartItem => {
-    const unitPrice =
-      product.discountPrice &&
-      product.discountPrice > 0 &&
-      product.discountPrice < product.originalPrice
+  const toCartItem = (
+    product: CatalogProduct,
+    quantity: number,
+    variant?: typeof activeVariant
+  ): CartItem => {
+    const isCurrentDetail = selectedProduct?.id === product.id;
+    const unitPrice = variant
+      ? variant.price
+      : product.discountPrice &&
+        product.discountPrice > 0 &&
+        product.discountPrice < product.originalPrice
         ? product.discountPrice
         : product.originalPrice;
+    const resolvedColor = isCurrentDetail
+      ? variant?.color || selectedColor || product.color
+      : variant?.color || product.color;
+    const resolvedCondition = isCurrentDetail
+      ? ((selectedCondition || product.condition) as "new" | "used" | undefined)
+      : product.condition;
+    const resolvedTradeIn = isCurrentDetail
+      ? Boolean(tradeInSelected && product.tradeInEligible)
+      : false;
     return {
       productId: product.id,
+      variantId: variant?.id,
       name: product.name,
       category: product.category,
       imageUrl: product.imageUrls?.[0] || "",
       unitPrice,
-      originalPrice: product.originalPrice,
+      originalPrice: unitPrice,
       quantity,
-      maxStock: Math.min(20, Math.max(0, product.stock || 0)),
+      maxStock: Math.min(20, Math.max(0, variant ? variant.stock : product.stock || 0)),
       brand: product.brand,
       model: product.model,
-      ram: product.ram,
-      storage: product.storage,
-      color: product.color,
+      ram: variant ? variant.ram : product.ram,
+      storage: variant ? variant.storage : product.storage,
+      color: resolvedColor,
       ptaStatus: product.ptaStatus,
-      condition: product.condition,
+      condition: resolvedCondition,
       warranty: product.warranty,
+      ...(resolvedTradeIn ? { tradeInSelected: true } : {}),
     };
   };
 
-  const handleOrderNowDirect = (product: CatalogProduct, qty = 1) => {
-    if (product.stock <= 0) return;
+  const productRequiresConfiguration = (product: CatalogProduct) =>
+    Boolean(product.variants && product.variants.length > 0) ||
+    Boolean(product.colors && product.colors.length > 1) ||
+    Boolean(product.tradeInEligible) ||
+    Boolean(
+      Array.isArray((product as any).availableConditions) &&
+        (product as any).availableConditions.length > 1
+    );
+
+  const handleOrderNowDirect = (product: CatalogProduct, qty = 1, fromListing = false) => {
+    const isCurrentDetail = !fromListing && selectedProduct?.id === product.id;
+    if (!isCurrentDetail && productRequiresConfiguration(product)) {
+      handleSelectProduct(product);
+      showToast("Select your Color, RAM, ROM and options first.");
+      return;
+    }
+    const hasVars = Boolean(product.variants && product.variants.length > 0);
+    const chosenVar = isCurrentDetail ? activeVariant : null;
+    if (hasVars && (!chosenVar || chosenVar.isActive === false)) {
+      showToast("Please select a valid available combination.");
+      return;
+    }
+    const stockToCheck = chosenVar ? chosenVar.stock : product.stock;
+    if (stockToCheck <= 0) {
+      showToast("This selection is currently out of stock.");
+      return;
+    }
     setSelectedOffer(null);
     setCheckoutState({
-      items: [toCartItem(product, qty)],
+      items: [toCartItem(product, qty, chosenVar)],
       isCartCheckout: false,
     });
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleAddToCart = (product: CatalogProduct, qty = 1) => {
-    const result = addItem(product, qty);
+  const handleAddToCart = (product: CatalogProduct, qty = 1, fromListing = false) => {
+    const isCurrentDetail = !fromListing && selectedProduct?.id === product.id;
+    if (!isCurrentDetail && productRequiresConfiguration(product)) {
+      handleSelectProduct(product);
+      showToast("Select your Color, RAM, ROM and options first.");
+      return;
+    }
+    const hasVars = Boolean(product.variants && product.variants.length > 0);
+    const chosenVar = isCurrentDetail ? activeVariant : null;
+    if (hasVars && (!chosenVar || chosenVar.isActive === false)) {
+      showToast("Please select a valid available combination.");
+      return;
+    }
+    const chosenColor = isCurrentDetail
+      ? chosenVar?.color || selectedColor || product.color
+      : product.color;
+    const chosenRam = isCurrentDetail ? chosenVar?.ram || product.ram : product.ram;
+    const chosenStorage = isCurrentDetail
+      ? chosenVar?.storage || product.storage
+      : product.storage;
+    const chosenCondition = isCurrentDetail
+      ? ((selectedCondition || product.condition) as "new" | "used" | undefined)
+      : product.condition;
+    const chosenTradeIn = isCurrentDetail
+      ? Boolean(tradeInSelected && product.tradeInEligible)
+      : false;
+
+    const result = addItem(product, qty, {
+      variant: chosenVar,
+      color: chosenColor,
+      ram: chosenRam,
+      storage: chosenStorage,
+      condition: chosenCondition,
+      tradeInSelected: chosenTradeIn,
+    });
     if (!result.ok) {
       showToast(result.reason || "Item is out of stock.");
       return;
     }
-    showToast(result.reason || `Added "${product.name}" to Cart`);
+    const labelParts = [
+      chosenColor,
+      chosenRam && chosenStorage ? `${chosenRam} + ${chosenStorage}` : chosenRam || chosenStorage,
+    ].filter(Boolean);
+    showToast(
+      result.reason ||
+        `Added "${product.name}${labelParts.length ? ` (${labelParts.join(" • ")})` : ""}" to Cart`
+    );
   };
 
   const handleShareProduct = async (product: CatalogProduct) => {
@@ -854,8 +1046,20 @@ export default function CatalogView({
     customerOrders.filter((o) => o.status === "pending_cod" || o.status === "pending_whatsapp")
       .length + availableCoupons.length;
 
+  const isViewingThemedWebDesign = Boolean(
+    activeWebCarouselPage &&
+      !checkoutState &&
+      activeShopTab === "home" &&
+      activeWebCarouselPage.designStyle &&
+      activeWebCarouselPage.designStyle !== "default"
+  );
+
   return (
-    <div className="king-shop-theme min-h-screen bg-[#F8FAFC] text-[#0F172A] flex flex-col font-sans pb-[76px]">
+    <div
+      className={`king-shop-theme bg-[#F8FAFC] text-[#0F172A] flex flex-col font-sans ${
+        isViewingThemedWebDesign ? "pb-0" : "min-h-screen pb-[76px]"
+      }`}
+    >
       {/* STICKY WHITE TOP HEADER (Hidden inside Order Now checkout or full Web-Style Carousel Page view) */}
       {!checkoutState && !activeWebCarouselPage && (
         <header className="sticky top-0 left-0 right-0 z-[100] bg-white/95 backdrop-blur-md h-[58px] px-3 sm:px-5 border-b border-slate-200 shadow-[0_2px_10px_rgba(15,23,42,0.04)] flex items-center">
@@ -1070,8 +1274,8 @@ export default function CatalogView({
             onOpenSupport={() => setIsSupportModalOpen(true)}
           />
         ) : selectedProduct ? (
-          /* PRODUCT DETAILS VIEW (White + Blue, matching reference Screen 2) */
-          <div className="max-w-2xl mx-auto space-y-4 pb-6 animate-in fade-in duration-200">
+          /* PRODUCT DETAILS VIEW (White + Blue, Full-Screen, Cardless) */
+          <div className="max-w-3xl mx-auto w-full space-y-3.5 pb-8 animate-in fade-in duration-200">
             {/* Gallery Card */}
             <div className="bg-white border border-slate-200 rounded-3xl p-3 shadow-sm space-y-2.5">
               <div className="relative w-full aspect-square sm:aspect-[4/3] bg-[#F8FAFC] rounded-2xl overflow-hidden flex items-center justify-center border border-slate-100">
@@ -1125,9 +1329,9 @@ export default function CatalogView({
                 </div>
 
                 <div className="absolute top-3 right-3">
-                  {selectedProduct.stock > 0 ? (
+                  {detailStock > 0 ? (
                     <span className="text-[11px] font-extrabold px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 shadow-sm">
-                      ✓ In Stock ({selectedProduct.stock})
+                      ✓ In Stock ({detailStock})
                     </span>
                   ) : (
                     <span className="text-[11px] font-extrabold px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 shadow-sm">
@@ -1191,16 +1395,17 @@ export default function CatalogView({
               )}
             </div>
 
-            {/* Product Details Card */}
-            <div className="bg-white border border-slate-200 rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
-              <div className="space-y-1.5">
+            {/* PRODUCT DETAILS (Full-screen, cardless, compact typography) */}
+            <div className="w-full space-y-3 px-1 sm:px-2">
+              {/* Category & Availability */}
+              <div className="space-y-1">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#1D4ED8] bg-[#EFF6FF] border border-blue-100 px-2.5 py-0.5 rounded-lg">
+                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#1D4ED8] bg-blue-50 border border-blue-100 px-2 py-0.5 rounded-md">
                     {selectedProduct.category}
                   </span>
-                  {selectedProduct.stock > 0 ? (
+                  {detailStock > 0 ? (
                     <span className="text-[11px] font-bold text-emerald-700">
-                      In Stock • Ready to Ship
+                      ✓ In Stock • Ready to Ship
                     </span>
                   ) : (
                     <span className="text-[11px] font-bold text-rose-600">
@@ -1209,272 +1414,646 @@ export default function CatalogView({
                   )}
                 </div>
 
-                <h2 className="text-xl sm:text-2xl font-extrabold text-slate-900 leading-tight">
+                <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 leading-tight">
                   {selectedProduct.name}
-                </h2>
+                </h1>
               </div>
 
-              {/* Price Display */}
-              <div className="flex items-baseline gap-2.5 flex-wrap">
+              {/* Single Final Price Display */}
+              <div className="flex items-baseline gap-2">
                 <span className="text-2xl font-black text-[#1D4ED8] tabular-nums">
-                  Rs. {(selectedProduct.discountPrice || selectedProduct.originalPrice).toLocaleString()}
+                  Rs. {activeUnitPrice.toLocaleString()}
                 </span>
-                {selectedProduct.discountPrice &&
+                {!selectedProduct.variants?.length &&
+                  selectedProduct.discountPrice &&
+                  selectedProduct.discountPrice > 0 &&
                   selectedProduct.discountPrice < selectedProduct.originalPrice && (
-                    <>
-                      <span className="text-sm font-semibold text-slate-400 line-through tabular-nums">
-                        Rs. {selectedProduct.originalPrice.toLocaleString()}
-                      </span>
-                      <span className="text-xs font-extrabold px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700">
-                        {getSavingsInfo(selectedProduct.originalPrice, selectedProduct.discountPrice)?.percent}% OFF
-                      </span>
-                    </>
+                    <span className="text-[11px] font-extrabold px-2 py-0.5 rounded bg-emerald-50 text-emerald-700">
+                      {getSavingsInfo(selectedProduct.originalPrice, selectedProduct.discountPrice)?.percent}% OFF
+                    </span>
                   )}
               </div>
 
               {/* Description */}
               {selectedProduct.description && (
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
+                <p className="text-xs text-slate-600 leading-relaxed whitespace-pre-line">
                   {selectedProduct.description}
                 </p>
               )}
 
-              {/* Smartphone Specifications Card */}
+              {/* Color, RAM, ROM, Condition & Trade-in Selection — Clean, Cardless, Non-nested */}
+              {(selectedProductColors.length > 0 ||
+                selectedProductHasVariants ||
+                selectedProductConditions.length > 0 ||
+                selectedProduct.tradeInEligible) && (
+                <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                  {/* Choose your Color — Visual Circular Swatches */}
+                  {selectedProductColors.length > 0 && (() => {
+                    const activeColName = selectedColor || selectedProductColors[0];
+                    const activeColExplicitHex = selectedProduct.variants?.find(
+                      (v) =>
+                        v.color &&
+                        v.color.trim().toLowerCase() === activeColName.trim().toLowerCase() &&
+                        v.colorHex
+                    )?.colorHex;
+                    const activeColHex = resolveProductColorHex(
+                      activeColName,
+                      selectedProduct.colorHexMap,
+                      activeColExplicitHex
+                    );
+                    const activeColLight = isLightColorHex(activeColHex);
+                    return (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-extrabold text-slate-800">Choose your Color:</span>
+                          <span className="inline-flex items-center gap-1.5 text-[#1D4ED8] font-extrabold">
+                            <span
+                              aria-hidden="true"
+                              className={`w-3.5 h-3.5 rounded-full inline-block shrink-0 ${
+                                activeColLight ? "border border-slate-400" : "border border-black/15"
+                              }`}
+                              style={{ backgroundColor: activeColHex }}
+                            />
+                            <span>{activeColName}</span>
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-3 pt-1">
+                          {selectedProductColors.map((colVal) => {
+                            const isSelected =
+                              selectedColor.trim().toLowerCase() === colVal.trim().toLowerCase();
+                            const colorVariants = selectedProductHasVariants
+                              ? selectedProduct.variants!.filter(
+                                  (v) =>
+                                    !selectedProductHasColorVariants ||
+                                    !v.color ||
+                                    v.color.trim().toLowerCase() === colVal.trim().toLowerCase()
+                                )
+                              : [];
+                            const colorHasStock =
+                              !selectedProductHasVariants ||
+                              colorVariants.some((v) => v.isActive !== false && v.stock > 0);
+                            const isOutOfStockColor =
+                              selectedProductHasColorVariants && !colorHasStock;
+                            const explicitVarHex = selectedProduct.variants?.find(
+                              (v) =>
+                                v.color &&
+                                v.color.trim().toLowerCase() === colVal.trim().toLowerCase() &&
+                                v.colorHex
+                            )?.colorHex;
+                            const swatchHex = resolveProductColorHex(
+                              colVal,
+                              selectedProduct.colorHexMap,
+                              explicitVarHex
+                            );
+                            const isLight = isLightColorHex(swatchHex);
+
+                            return (
+                              <button
+                                key={`col-${colVal}`}
+                                type="button"
+                                title={isOutOfStockColor ? `${colVal} (Out of stock)` : colVal}
+                                aria-label={`Color ${colVal}${isOutOfStockColor ? " (Out of stock)" : ""}`}
+                                aria-pressed={isSelected}
+                                onClick={() => {
+                                  setSelectedColor(colVal);
+                                  if (selectedProductHasVariants) {
+                                    const matchingCurrent = colorVariants.find(
+                                      (v) =>
+                                        v.ram === selectedRam &&
+                                        v.storage === selectedRom &&
+                                        v.isActive !== false &&
+                                        v.stock > 0
+                                    );
+                                    if (!matchingCurrent) {
+                                      const firstValid =
+                                        colorVariants.find((v) => v.isActive !== false && v.stock > 0) ||
+                                        colorVariants.find((v) => v.isActive !== false) ||
+                                        colorVariants[0];
+                                      if (firstValid) {
+                                        setSelectedRam(firstValid.ram);
+                                        setSelectedRom(firstValid.storage);
+                                      }
+                                    }
+                                  }
+                                }}
+                                className="flex flex-col items-center gap-1 min-w-[52px] py-0.5 cursor-pointer group focus:outline-none"
+                              >
+                                <span
+                                  className={`relative w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all ${
+                                    isSelected
+                                      ? "ring-2 ring-[#1D4ED8] ring-offset-2 ring-offset-white scale-105 shadow-sm"
+                                      : "group-hover:scale-105"
+                                  } ${
+                                    isLight
+                                      ? isSelected
+                                        ? "border-2 border-slate-500"
+                                        : "border-2 border-slate-300 group-hover:border-slate-500"
+                                      : "border border-black/15"
+                                  } ${isOutOfStockColor ? "opacity-45" : ""}`}
+                                  style={{ backgroundColor: swatchHex }}
+                                >
+                                  {isSelected && (
+                                    <Check
+                                      className={`w-4 h-4 stroke-[3] ${
+                                        isLight ? "text-slate-900" : "text-white drop-shadow-sm"
+                                      }`}
+                                    />
+                                  )}
+                                  {isOutOfStockColor && !isSelected && (
+                                    <span
+                                      aria-hidden="true"
+                                      className={`w-7 h-0.5 -rotate-45 rounded-full ${
+                                        isLight ? "bg-slate-600/80" : "bg-white/85"
+                                      }`}
+                                    />
+                                  )}
+                                </span>
+                                <span
+                                  className={`text-[10px] leading-tight text-center max-w-[68px] truncate ${
+                                    isSelected
+                                      ? "font-extrabold text-[#1D4ED8]"
+                                      : isOutOfStockColor
+                                      ? "font-semibold text-slate-400 line-through"
+                                      : "font-semibold text-slate-600"
+                                  }`}
+                                >
+                                  {colVal}
+                                </span>
+                                {isOutOfStockColor && (
+                                  <span className="text-[9px] font-bold text-rose-500 leading-none">
+                                    Out
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {/* Choose your RAM */}
+                  {selectedProductHasVariants && (() => {
+                    const colorScopedVariants = selectedProduct.variants!.filter(
+                      (v) =>
+                        !selectedProductHasColorVariants ||
+                        !v.color ||
+                        v.color.trim().toLowerCase() === selectedColor.trim().toLowerCase()
+                    );
+                    const ramOptions = Array.from(
+                      new Set(
+                        (colorScopedVariants.length > 0
+                          ? colorScopedVariants
+                          : selectedProduct.variants!
+                        ).map((v) => v.ram)
+                      )
+                    );
+                    const romOptions = Array.from(
+                      new Set(
+                        (colorScopedVariants.length > 0
+                          ? colorScopedVariants
+                          : selectedProduct.variants!
+                        ).map((v) => v.storage)
+                      )
+                    );
+                    return (
+                      <>
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-extrabold text-slate-800">Choose your RAM:</span>
+                            <span className="text-[#1D4ED8] font-mono font-extrabold">{selectedRam}</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {ramOptions.map((ramVal) => {
+                              const isSelected = selectedRam === ramVal;
+                              const ramVariants = colorScopedVariants.filter(
+                                (v) => v.ram === ramVal
+                              );
+                              const ramAvailable = ramVariants.some(
+                                (v) => v.isActive !== false && v.stock > 0
+                              );
+                              return (
+                                <button
+                                  key={`ram-${ramVal}`}
+                                  type="button"
+                                  disabled={!ramAvailable}
+                                  onClick={() => {
+                                    if (!ramAvailable) return;
+                                    setSelectedRam(ramVal);
+                                    const matchingActive = ramVariants.filter(
+                                      (v) => v.isActive !== false && v.stock > 0
+                                    );
+                                    if (
+                                      !matchingActive.some((v) => v.storage === selectedRom) &&
+                                      matchingActive.length > 0
+                                    ) {
+                                      setSelectedRom(matchingActive[0].storage);
+                                    }
+                                  }}
+                                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer border ${
+                                    isSelected
+                                      ? "bg-[#1D4ED8] border-[#1D4ED8] text-white shadow-sm"
+                                      : ramAvailable
+                                      ? "bg-white border-slate-200 text-slate-700 hover:border-blue-300"
+                                      : "bg-slate-50 border-slate-200 text-slate-300 opacity-40 cursor-not-allowed line-through"
+                                  }`}
+                                >
+                                  {ramVal}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Choose your ROM / Storage */}
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-extrabold text-slate-800">Choose your ROM / Storage:</span>
+                            <span className="text-[#1D4ED8] font-mono font-extrabold">{selectedRom}</span>
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {romOptions.map((romVal) => {
+                              const isSelected = selectedRom === romVal;
+                              const matchingVar = colorScopedVariants.find(
+                                (v) => v.ram === selectedRam && v.storage === romVal
+                              );
+                              const isAvailable = Boolean(
+                                matchingVar && matchingVar.isActive !== false && matchingVar.stock > 0
+                              );
+                              return (
+                                <button
+                                  key={`rom-${romVal}`}
+                                  type="button"
+                                  disabled={!isAvailable}
+                                  onClick={() => isAvailable && setSelectedRom(romVal)}
+                                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer border ${
+                                    isSelected
+                                      ? "bg-[#1D4ED8] border-[#1D4ED8] text-white shadow-sm"
+                                      : isAvailable
+                                      ? "bg-white border-slate-200 text-slate-700 hover:border-blue-300"
+                                      : "bg-slate-50 border-slate-200 text-slate-300 opacity-40 cursor-not-allowed line-through"
+                                  }`}
+                                >
+                                  {romVal}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </>
+                    );
+                  })()}
+
+                  {/* Choose Condition (Shown ONLY when configured by Super Admin) */}
+                  {selectedProductConditions.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-extrabold text-slate-800">Condition:</span>
+                        <span className="text-[#1D4ED8] font-mono font-extrabold">
+                          {(selectedCondition || selectedProductConditions[0]) === "used"
+                            ? "Used"
+                            : "Brand New (Box Pack)"}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {selectedProductConditions.map((condKey) => {
+                          const isSelected =
+                            (selectedCondition || selectedProductConditions[0]) === condKey;
+                          return (
+                            <button
+                              key={`cond-${condKey}`}
+                              type="button"
+                              onClick={() => setSelectedCondition(condKey)}
+                              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold transition cursor-pointer border ${
+                                isSelected
+                                  ? "bg-[#1D4ED8] border-[#1D4ED8] text-white shadow-sm"
+                                  : "bg-white border-slate-200 text-slate-700 hover:border-blue-300"
+                              }`}
+                            >
+                              {condKey === "used" ? "Used / Pre-Owned" : "Brand New (Box Pack)"}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Trade-in Option (Shown ONLY when enabled by Super Admin) */}
+                  {selectedProduct.tradeInEligible && (
+                    <label className="flex items-start gap-2.5 py-1.5 px-2.5 rounded-lg bg-[#EFF6FF] border border-blue-100 cursor-pointer text-xs">
+                      <input
+                        type="checkbox"
+                        checked={tradeInSelected}
+                        onChange={(e) => setTradeInSelected(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 rounded border-blue-300 text-[#1D4ED8] cursor-pointer"
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="font-extrabold text-slate-900 block">
+                          Include Device Trade-in Request
+                        </span>
+                        <span className="text-[11px] text-slate-600 block">
+                          {selectedProduct.tradeInEstimate && selectedProduct.tradeInEstimate > 0
+                            ? `Estimated trade-in credit up to Rs. ${selectedProduct.tradeInEstimate.toLocaleString()} (verified on inspection)`
+                            : "Our team will evaluate your old phone for trade-in discount upon confirmation."}
+                        </span>
+                      </span>
+                    </label>
+                  )}
+
+                  {/* Selected Spec Confirmation Label */}
+                  <div className="text-xs text-slate-600 flex items-center justify-between gap-2 flex-wrap py-0.5">
+                    <span className="inline-flex items-center gap-1.5 flex-wrap">
+                      <span>Selected:</span>
+                      {(selectedColor || activeVariant?.color) && (() => {
+                        const selColName = selectedColor || activeVariant?.color || "";
+                        const selColHex = resolveProductColorHex(
+                          selColName,
+                          selectedProduct.colorHexMap,
+                          activeVariant?.colorHex
+                        );
+                        return (
+                          <span
+                            aria-hidden="true"
+                            className={`w-3 h-3 rounded-full inline-block shrink-0 ${
+                              isLightColorHex(selColHex)
+                                ? "border border-slate-400"
+                                : "border border-black/15"
+                            }`}
+                            style={{ backgroundColor: selColHex }}
+                          />
+                        );
+                      })()}
+                      <strong className="text-slate-900 font-extrabold">
+                        {[
+                          selectedColor || activeVariant?.color,
+                          selectedProductHasVariants
+                            ? `${selectedRam} RAM • ${selectedRom} ROM`
+                            : null,
+                          selectedProductConditions.length > 0
+                            ? (selectedCondition || selectedProductConditions[0]) === "used"
+                              ? "Used"
+                              : "Box Pack"
+                            : null,
+                          tradeInSelected ? "Trade-in" : null,
+                        ]
+                          .filter(Boolean)
+                          .join(" • ")}
+                      </strong>
+                    </span>
+                    {selectedProductHasVariants ? (
+                      activeVariant && activeVariant.isActive !== false && activeVariant.stock > 0 ? (
+                        <span className="text-[11px] font-bold text-emerald-700">
+                          ✓ {activeVariant.stock} available
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-bold text-rose-600">
+                          Unavailable combination
+                        </span>
+                      )
+                    ) : detailStock > 0 ? (
+                      <span className="text-[11px] font-bold text-emerald-700">
+                        ✓ {detailStock} available
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-bold text-rose-600">Out of stock</span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Specifications — Clean Typography, No Cards */}
               {(selectedProduct.category.toLowerCase() === "mobiles" ||
                 selectedProduct.brand ||
                 selectedProduct.model ||
                 selectedProduct.ram ||
                 selectedProduct.storage) && (
-                <div className="bg-[#F8FAFC] border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-900 flex items-center gap-1.5">
-                      <Smartphone className="w-4 h-4 text-[#1D4ED8]" />
-                      <span>Smartphone Specifications</span>
-                    </h3>
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-extrabold text-slate-900 flex items-center gap-1.5">
+                      <Smartphone className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                      <span>Specifications</span>
+                    </span>
                     {selectedProduct.ptaStatus && (
                       <span
-                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border ${
+                        className={`text-[10px] font-extrabold px-2 py-0.5 rounded ${
                           selectedProduct.ptaStatus === "official_pta_approved"
-                            ? "bg-emerald-50 border-emerald-200 text-emerald-700"
-                            : "bg-slate-100 border-slate-200 text-slate-700"
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-slate-100 text-slate-600"
                         }`}
                       >
                         {selectedProduct.ptaStatus === "official_pta_approved"
                           ? "Official PTA Approved"
-                          : "Non-PTA / Factory"}
+                          : "Non-PTA"}
                       </span>
                     )}
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                     {(selectedProduct.brand || selectedProduct.model) && (
-                      <div className="p-2.5 rounded-xl bg-white border border-slate-200">
-                        <span className="text-[10px] font-bold text-slate-500 block">
-                          Brand &amp; Model
-                        </span>
-                        <span className="font-extrabold text-slate-900">
+                      <div className="py-1 border-b border-slate-100">
+                        <span className="text-[10px] text-slate-400 block font-medium">Brand &amp; Model</span>
+                        <span className="font-bold text-slate-900 truncate block">
                           {[selectedProduct.brand, selectedProduct.model].filter(Boolean).join(" ")}
                         </span>
                       </div>
                     )}
-                    {(selectedProduct.ram || selectedProduct.storage) && (
-                      <div className="p-2.5 rounded-xl bg-white border border-slate-200">
-                        <span className="text-[10px] font-bold text-slate-500 flex items-center gap-1">
-                          <HardDrive className="w-3 h-3 text-[#1D4ED8]" />
-                          Memory &amp; Storage
-                        </span>
-                        <span className="font-extrabold text-slate-900">
-                          {[selectedProduct.ram, selectedProduct.storage].filter(Boolean).join(" / ")}
-                        </span>
-                      </div>
-                    )}
-                    {selectedProduct.color && (
-                      <div className="p-2.5 rounded-xl bg-white border border-slate-200">
-                        <span className="text-[10px] font-bold text-slate-500 block">Color</span>
-                        <span className="font-extrabold text-slate-900">{selectedProduct.color}</span>
-                      </div>
-                    )}
-                    <div className="p-2.5 rounded-xl bg-white border border-slate-200">
-                      <span className="text-[10px] font-bold text-slate-500 flex items-center gap-1">
-                        <Cpu className="w-3 h-3 text-[#1D4ED8]" />
-                        Condition
+                    <div className="py-1 border-b border-slate-100">
+                      <span className="text-[10px] text-slate-400 block font-medium">Memory &amp; Storage</span>
+                      <span className="font-bold text-slate-900 truncate block">
+                        {activeVariant
+                          ? `${activeVariant.ram} / ${activeVariant.storage}`
+                          : [selectedProduct.ram, selectedProduct.storage].filter(Boolean).join(" / ") || "Standard"}
                       </span>
-                      <span className="font-extrabold text-slate-900">
-                        {selectedProduct.condition === "used"
-                          ? "Pre-Owned / Used"
-                          : "Brand New (Box Pack)"}
+                    </div>
+                    {(selectedColor || activeVariant?.color || selectedProduct.color) && (() => {
+                      const specColName =
+                        selectedColor || activeVariant?.color || selectedProduct.color || "";
+                      const specColHex = resolveProductColorHex(
+                        specColName,
+                        selectedProduct.colorHexMap,
+                        activeVariant?.colorHex
+                      );
+                      return (
+                        <div className="py-1 border-b border-slate-100">
+                          <span className="text-[10px] text-slate-400 block font-medium">Color</span>
+                          <span className="font-bold text-slate-900 inline-flex items-center gap-1.5 max-w-full">
+                            <span
+                              aria-hidden="true"
+                              className={`w-3 h-3 rounded-full inline-block shrink-0 ${
+                                isLightColorHex(specColHex)
+                                  ? "border border-slate-400"
+                                  : "border border-black/15"
+                              }`}
+                              style={{ backgroundColor: specColHex }}
+                            />
+                            <span className="truncate">{specColName}</span>
+                          </span>
+                        </div>
+                      );
+                    })()}
+                    <div className="py-1 border-b border-slate-100">
+                      <span className="text-[10px] text-slate-400 block font-medium">Condition</span>
+                      <span className="font-bold text-slate-900 truncate block">
+                        {(selectedCondition || selectedProduct.condition) === "used" ? "Used" : "Brand New"}
                       </span>
                     </div>
                   </div>
 
                   {selectedProduct.warranty && (
-                    <div className="p-2.5 rounded-xl bg-white border border-slate-200 text-xs text-slate-700 flex items-center gap-2">
-                      <ShieldCheck className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+                    <div className="text-[11px] text-slate-600 flex items-center gap-1.5 pt-0.5">
+                      <ShieldCheck className="w-3.5 h-3.5 text-[#1D4ED8] shrink-0" />
                       <span>
-                        <strong className="text-slate-900">Warranty:</strong>{" "}
-                        {selectedProduct.warranty}
+                        <strong className="text-slate-900">Warranty:</strong> {selectedProduct.warranty}
                       </span>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* Mobiles Cash vs Monthly Qist Informational Selector */}
+              {/* Payment & Installment (Qist) Info — Clean, Cardless */}
               {selectedProduct.category.toLowerCase() === "mobiles" && (
-                <div className="space-y-2.5">
-                  <div className="p-1 rounded-2xl bg-slate-100 border border-slate-200 flex gap-1">
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="flex gap-2 text-xs">
                     <button
                       type="button"
                       onClick={() => setMobilePaymentTab("cash")}
-                      className={`flex-1 min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                      className={`flex-1 py-1.5 px-3 rounded-lg font-extrabold text-xs transition cursor-pointer border ${
                         mobilePaymentTab === "cash"
-                          ? "bg-[#1D4ED8] text-white shadow-sm"
-                          : "text-slate-600 hover:text-slate-900"
+                          ? "bg-[#1D4ED8] border-[#1D4ED8] text-white"
+                          : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
                       }`}
                     >
-                      Full Cash / COD (Active)
+                      Cash on Delivery
                     </button>
                     <button
                       type="button"
                       onClick={() => setMobilePaymentTab("qist")}
-                      className={`flex-1 min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold transition cursor-pointer ${
+                      className={`flex-1 py-1.5 px-3 rounded-lg font-extrabold text-xs transition cursor-pointer border ${
                         mobilePaymentTab === "qist"
-                          ? "bg-[#1D4ED8] text-white shadow-sm"
-                          : "text-slate-600 hover:text-slate-900"
+                          ? "bg-[#1D4ED8] border-[#1D4ED8] text-white"
+                          : "bg-slate-50 border-slate-200 text-slate-600 hover:text-slate-900"
                       }`}
                     >
-                      Monthly Qist (Coming Soon)
+                      Monthly Qist (Info)
                     </button>
                   </div>
 
                   {mobilePaymentTab === "qist" && (
-                    <div className="p-4 rounded-2xl bg-[#EFF6FF] border border-blue-200 space-y-2.5">
-                      <div className="flex items-center gap-2">
-                        <Calendar className="w-4 h-4 text-[#1D4ED8]" />
-                        <h4 className="text-xs font-extrabold text-slate-900">
-                          Monthly Installments (Qist) Information
-                        </h4>
-                      </div>
-                      <div className="grid grid-cols-2 gap-2 text-xs">
-                        <div className="p-2.5 rounded-xl bg-white border border-blue-100">
-                          <span className="text-[10px] text-slate-500 block">
-                            Estimated Down Payment
-                          </span>
-                          <span className="font-extrabold text-[#1D4ED8] tabular-nums">
-                            {selectedProduct.minDownPaymentPercent || 25}% (Rs.{" "}
-                            {Math.round(
-                              ((selectedProduct.discountPrice || selectedProduct.originalPrice) *
-                                (selectedProduct.minDownPaymentPercent || 25)) /
-                                100
-                            ).toLocaleString()}
-                            )
-                          </span>
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-white border border-blue-100">
-                          <span className="text-[10px] text-slate-500 block">Tenures</span>
-                          <span className="font-extrabold text-slate-900">3, 6, 9, 12 Months</span>
-                        </div>
-                      </div>
-                      <p className="text-[11px] text-slate-600 flex items-start gap-1.5 leading-relaxed">
-                        <Info className="w-4 h-4 text-[#1D4ED8] shrink-0 mt-0.5" />
-                        <span>
-                          Monthly Installments (Qist) are pending licensed banking partner onboarding. Order now via Cash on Delivery or WhatsApp below.
+                    <div className="text-xs text-slate-600 space-y-1.5 py-1">
+                      <div className="flex justify-between">
+                        <span className="text-slate-500">
+                          Down Payment ({selectedProduct.minDownPaymentPercent || 25}%):
                         </span>
+                        <span className="font-extrabold text-[#1D4ED8]">
+                          Rs. {Math.round((activeUnitPrice * (selectedProduct.minDownPaymentPercent || 25)) / 100).toLocaleString()}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 leading-snug">
+                        Installments pending licensed banking partner onboarding. Order now via Cash on Delivery or WhatsApp below.
                       </p>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* Quantity Selector */}
-              <div className="flex items-center justify-between bg-[#F8FAFC] border border-slate-200 rounded-2xl px-3.5 py-2.5">
-                <div>
-                  <div className="text-xs font-extrabold text-slate-900">Quantity:</div>
-                  <div className="text-[11px] text-slate-500 tabular-nums">
-                    Total: Rs.{" "}
-                    {(
-                      (selectedProduct.discountPrice || selectedProduct.originalPrice) * orderQty
-                    ).toLocaleString()}
+              {/* Quantity & Ordering Actions */}
+              <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-extrabold text-slate-800">Quantity</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      aria-label="Decrease quantity"
+                      disabled={orderQty <= 1}
+                      onClick={() => setOrderQty((q) => Math.max(1, q - 1))}
+                      className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 disabled:opacity-30 cursor-pointer"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="w-6 text-center font-extrabold text-slate-900 tabular-nums">
+                      {orderQty}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Increase quantity"
+                      disabled={
+                        detailStock <= 0 ||
+                        orderQty >= Math.min(20, Math.max(1, detailStock || 1))
+                      }
+                      onClick={() =>
+                        setOrderQty((q) =>
+                          Math.min(
+                            20,
+                            Math.max(1, detailStock || 1),
+                            q + 1
+                          )
+                        )
+                      }
+                      className="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 disabled:opacity-30 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    aria-label="Decrease quantity"
-                    disabled={orderQty <= 1}
-                    onClick={() => setOrderQty((q) => Math.max(1, q - 1))}
-                    className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-800 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-                  >
-                    <Minus className="w-4 h-4" />
-                  </button>
-                  <span className="w-7 text-center text-sm font-extrabold text-slate-900 tabular-nums">
-                    {orderQty}
-                  </span>
-                  <button
-                    type="button"
-                    aria-label="Increase quantity"
-                    disabled={
-                      selectedProduct.stock <= 0 ||
-                      orderQty >= Math.min(20, Math.max(1, selectedProduct.stock || 1))
-                    }
-                    onClick={() =>
-                      setOrderQty((q) =>
-                        Math.min(20, Math.max(1, selectedProduct.stock || 1), q + 1)
-                      )
-                    }
-                    className="w-9 h-9 rounded-xl bg-white border border-slate-200 flex items-center justify-center text-slate-800 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
 
-              {/* Primary CTA: ONE clear ORDER NOW button + secondary Add to Cart & WhatsApp */}
-              <div className="space-y-2.5 pt-1">
+                {/* Primary Action: ONE clear BUY NOW button */}
                 <button
                   type="button"
-                  disabled={selectedProduct.stock <= 0}
+                  disabled={
+                    detailStock <= 0 ||
+                    (selectedProductHasVariants && (!activeVariant || activeVariant.isActive === false))
+                  }
                   onClick={() => handleOrderNowDirect(selectedProduct, orderQty)}
-                  className="w-full min-h-[52px] py-3.5 px-5 rounded-2xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-400 text-white font-extrabold text-sm tracking-wide shadow-lg shadow-blue-700/25 flex items-center justify-center gap-2 active:scale-[0.98] transition cursor-pointer disabled:cursor-not-allowed"
+                  className="w-full min-h-[48px] py-3 px-4 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-400 text-white font-extrabold text-sm tracking-wide shadow-md shadow-blue-700/20 flex items-center justify-center gap-2 active:scale-[0.98] transition cursor-pointer disabled:cursor-not-allowed"
                 >
                   <ShoppingCart className="w-4 h-4" />
-                  <span>{selectedProduct.stock > 0 ? "ORDER NOW" : "OUT OF STOCK"}</span>
+                  <span>
+                    {detailStock > 0 ? "BUY NOW" : "OUT OF STOCK"}
+                  </span>
                 </button>
 
-                <div className="grid grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    disabled={selectedProduct.stock <= 0}
+                    disabled={
+                      detailStock <= 0 ||
+                      (selectedProductHasVariants && (!activeVariant || activeVariant.isActive === false))
+                    }
                     onClick={() => handleAddToCart(selectedProduct, orderQty)}
-                    className="min-h-[44px] py-2.5 px-3 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 border border-blue-200 disabled:opacity-40 text-[#1D4ED8] font-extrabold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed"
+                    className="min-h-[40px] py-2 px-3 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 border border-blue-200 disabled:opacity-40 text-[#1D4ED8] font-extrabold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed"
                   >
                     <ShoppingBag className="w-3.5 h-3.5" />
                     <span>Add to Cart</span>
                   </button>
                   <button
                     type="button"
-                    disabled={selectedProduct.stock <= 0}
-                    onClick={() => orderOnWhatsApp(selectedProduct, undefined, orderQty)}
-                    className="min-h-[44px] py-2.5 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 disabled:opacity-40 text-emerald-800 font-extrabold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed"
+                    disabled={
+                      detailStock <= 0 ||
+                      (selectedProductHasVariants && (!activeVariant || activeVariant.isActive === false))
+                    }
+                    onClick={() =>
+                      orderOnWhatsApp(selectedProduct, undefined, orderQty, {
+                        ram: activeVariant?.ram || selectedProduct.ram,
+                        storage: activeVariant?.storage || selectedProduct.storage,
+                        color: activeVariant?.color || selectedColor || selectedProduct.color,
+                        condition:
+                          (selectedCondition || selectedProduct.condition) === "used"
+                            ? "Used"
+                            : "Brand New (Box Pack)",
+                        tradeInSelected: Boolean(tradeInSelected && selectedProduct.tradeInEligible),
+                        price: activeUnitPrice,
+                      })
+                    }
+                    className="min-h-[40px] py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 disabled:opacity-40 text-emerald-800 font-extrabold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer disabled:cursor-not-allowed"
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
                     <span>WhatsApp Chat</span>
                   </button>
                 </div>
-              </div>
 
-              {/* Trust Card (matching reference Screen 2) */}
-              <div className="p-3.5 rounded-2xl bg-[#EFF6FF] border border-blue-200 flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#1D4ED8] text-white flex items-center justify-center shrink-0">
-                  <ShieldCheck className="w-5 h-5" />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-xs font-extrabold text-slate-900">
-                    Secure &amp; Reliable
-                  </div>
-                  <p className="text-[11px] text-slate-600">
-                    Your order is safe with KING SHOP — Cash on Delivery &amp; verified stock.
-                  </p>
+                <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-500 pt-1">
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#1D4ED8]" />
+                  <span>100% Genuine • Verified Stock &amp; Cash on Delivery</span>
                 </div>
               </div>
             </div>
@@ -1900,10 +2479,22 @@ export default function CatalogView({
             ) : (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
                 {filteredProducts.map((product) => {
-                  const savings = getSavingsInfo(product.originalPrice, product.discountPrice);
-                  const displayPrice = product.discountPrice || product.originalPrice;
+                  const hasVars = Boolean(product.variants && product.variants.length > 0);
+                  const activeVars = hasVars
+                    ? product.variants!.filter((v) => v.isActive !== false && v.price > 0)
+                    : [];
+                  const cardStock = hasVars
+                    ? activeVars.reduce((sum, v) => sum + Math.max(0, Number(v.stock) || 0), 0)
+                    : Math.max(0, Number(product.stock) || 0);
+                  const savings = hasVars
+                    ? null
+                    : getSavingsInfo(product.originalPrice, product.discountPrice);
+                  const displayPrice =
+                    hasVars && activeVars.length > 0
+                      ? Math.min(...activeVars.map((v) => v.price))
+                      : product.discountPrice || product.originalPrice;
                   const primaryImage = product.imageUrls[0] || "";
-                  const outOfStock = product.stock <= 0;
+                  const outOfStock = cardStock <= 0;
 
                   return (
                     <div
@@ -1920,16 +2511,18 @@ export default function CatalogView({
                       className="bg-white border border-slate-200 hover:border-blue-400 rounded-2xl overflow-hidden shadow-sm hover:shadow-md flex flex-col justify-between cursor-pointer transition-all group focus:outline-none focus:ring-2 focus:ring-blue-500/40"
                     >
                       {/* Light Product Image Stage */}
-                      <div className="relative w-full aspect-square bg-[#F8FAFC] border-b border-slate-100 overflow-hidden flex items-center justify-center">
+                      <div className="relative w-full aspect-square shrink-0 bg-[#F8FAFC] border-b border-slate-100 overflow-hidden">
                         {primaryImage ? (
-                          <img
-                            src={primaryImage}
-                            alt={product.name}
-                            loading="lazy"
-                            className="w-full h-full object-contain p-2 group-hover:scale-[1.03] transition-transform duration-300"
-                          />
+                          <div className="absolute inset-0 p-2.5 flex items-center justify-center">
+                            <img
+                              src={primaryImage}
+                              alt={product.name}
+                              loading="lazy"
+                              className="block w-full h-full max-w-full max-h-full object-contain object-center group-hover:scale-[1.03] transition-transform duration-300"
+                            />
+                          </div>
                         ) : (
-                          <div className="flex flex-col items-center justify-center text-slate-400">
+                          <div className="absolute inset-0 flex flex-col items-center justify-center text-slate-400">
                             <Package className="w-9 h-9 stroke-1 mb-1" />
                             <span className="text-[10px] font-bold">No Image</span>
                           </div>
@@ -1991,9 +2584,11 @@ export default function CatalogView({
                           <div>
                             <div className="flex items-baseline gap-1.5 flex-wrap">
                               <span className="text-sm font-black text-[#1D4ED8] tabular-nums">
-                                Rs. {displayPrice.toLocaleString()}
+                                {hasVars && activeVars.length > 1 ? "From " : ""}Rs.{" "}
+                                {displayPrice.toLocaleString()}
                               </span>
-                              {product.discountPrice &&
+                              {!hasVars &&
+                                product.discountPrice &&
                                 product.discountPrice < product.originalPrice && (
                                   <span className="text-[10px] font-semibold text-slate-400 line-through tabular-nums">
                                     Rs. {product.originalPrice.toLocaleString()}
@@ -2005,7 +2600,7 @@ export default function CatalogView({
                                 <span className="text-rose-600">Out of Stock</span>
                               ) : (
                                 <span className="text-emerald-700">
-                                  In Stock ({product.stock})
+                                  In Stock ({cardStock})
                                 </span>
                               )}
                             </div>
@@ -2019,7 +2614,7 @@ export default function CatalogView({
                               disabled={outOfStock}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleAddToCart(product, 1);
+                                handleAddToCart(product, 1, true);
                               }}
                               className="w-9 h-9 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 border border-blue-200 text-[#1D4ED8] flex items-center justify-center shrink-0 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
                             >
@@ -2030,11 +2625,15 @@ export default function CatalogView({
                               disabled={outOfStock}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleOrderNowDirect(product, 1);
+                                handleOrderNowDirect(product, 1, true);
                               }}
                               className="flex-1 h-9 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] disabled:bg-slate-200 disabled:text-slate-400 text-white text-[11px] font-extrabold tracking-wide transition cursor-pointer disabled:cursor-not-allowed"
                             >
-                              {outOfStock ? "SOLD OUT" : "ORDER NOW"}
+                              {outOfStock
+                                ? "SOLD OUT"
+                                : productRequiresConfiguration(product)
+                                ? "SELECT"
+                                : "ORDER NOW"}
                             </button>
                           </div>
                         </div>
@@ -2170,62 +2769,64 @@ export default function CatalogView({
         onSelectOffer={handleSelectOffer}
       />
 
-      {/* FIXED 4-TAB MOBILE BOTTOM NAVIGATION (Home, Rewards, Cart w/ badge, Profile) */}
-      <nav
-        aria-label="KING SHOP Navigation"
-        className="fixed bottom-0 left-0 right-0 z-[95] bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] pb-[env(safe-area-inset-bottom)]"
-      >
-        <div className="max-w-lg mx-auto h-[62px] grid grid-cols-4 items-center px-2">
-          {[
-            { id: "home" as ShopTab, label: "Home", icon: HomeIcon },
-            { id: "rewards" as ShopTab, label: "Rewards", icon: Crown },
-            { id: "cart" as ShopTab, label: "Cart", icon: ShoppingCart, badge: totalItemsCount },
-            { id: "profile" as ShopTab, label: "Profile", icon: UserIcon },
-          ].map((tab) => {
-            const Icon = tab.icon;
-              const isActive =
-                activeShopTab === tab.id &&
-                !checkoutState &&
-                !selectedProduct &&
-                !selectedOffer &&
-                !activeWebCarouselPage;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    setCheckoutState(null);
-                    setActiveWebCarouselPage(null);
-                    setReturnShowcasePage(null);
-                    setShowcaseCompanyFilter(null);
-                    setSelectedProduct(null);
-                    setSelectedOffer(null);
-                    setReturnOfferAfterProduct(null);
-                    setActiveShopTab(tab.id);
-                    window.scrollTo({ top: 0, behavior: "smooth" });
-                  }}
-                className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] rounded-xl transition cursor-pointer ${
-                  isActive
-                    ? "text-[#1D4ED8]"
-                    : "text-slate-500 hover:text-slate-900"
-                }`}
-              >
-                <div className="relative">
-                  <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 2} />
-                  {typeof tab.badge === "number" && tab.badge > 0 && (
-                    <span className="absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center leading-none shadow-sm">
-                      {tab.badge > 99 ? "99+" : tab.badge}
-                    </span>
-                  )}
-                </div>
-                <span className={`text-[11px] ${isActive ? "font-extrabold" : "font-semibold"}`}>
-                  {tab.label}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* FIXED 4-TAB MOBILE BOTTOM NAVIGATION (Home, Rewards, Cart w/ badge, Profile) — hidden inside 10 website designs */}
+      {!isViewingThemedWebDesign && (
+        <nav
+          aria-label="KING SHOP Navigation"
+          className="fixed bottom-0 left-0 right-0 z-[95] bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-[0_-4px_16px_rgba(15,23,42,0.06)] pb-[env(safe-area-inset-bottom)]"
+        >
+          <div className="max-w-lg mx-auto h-[62px] grid grid-cols-4 items-center px-2">
+            {[
+              { id: "home" as ShopTab, label: "Home", icon: HomeIcon },
+              { id: "rewards" as ShopTab, label: "Rewards", icon: Crown },
+              { id: "cart" as ShopTab, label: "Cart", icon: ShoppingCart, badge: totalItemsCount },
+              { id: "profile" as ShopTab, label: "Profile", icon: UserIcon },
+            ].map((tab) => {
+              const Icon = tab.icon;
+                const isActive =
+                  activeShopTab === tab.id &&
+                  !checkoutState &&
+                  !selectedProduct &&
+                  !selectedOffer &&
+                  !activeWebCarouselPage;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      setCheckoutState(null);
+                      setActiveWebCarouselPage(null);
+                      setReturnShowcasePage(null);
+                      setShowcaseCompanyFilter(null);
+                      setSelectedProduct(null);
+                      setSelectedOffer(null);
+                      setReturnOfferAfterProduct(null);
+                      setActiveShopTab(tab.id);
+                      window.scrollTo({ top: 0, behavior: "smooth" });
+                    }}
+                  className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] rounded-xl transition cursor-pointer ${
+                    isActive
+                      ? "text-[#1D4ED8]"
+                      : "text-slate-500 hover:text-slate-900"
+                  }`}
+                >
+                  <div className="relative">
+                    <Icon className="w-5 h-5" strokeWidth={isActive ? 2.4 : 2} />
+                    {typeof tab.badge === "number" && tab.badge > 0 && (
+                      <span className="absolute -top-1.5 -right-2.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center leading-none shadow-sm">
+                        {tab.badge > 99 ? "99+" : tab.badge}
+                      </span>
+                    )}
+                  </div>
+                  <span className={`text-[11px] ${isActive ? "font-extrabold" : "font-semibold"}`}>
+                    {tab.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }

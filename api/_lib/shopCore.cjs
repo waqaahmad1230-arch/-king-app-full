@@ -634,6 +634,7 @@ var GALLERY_SAMPLE_ASSETS = {
 };
 var DEFAULT_WEB_DESIGN_THEME = {
   id: "default",
+  group: "original",
   layoutArchetype: "default",
   name: "Standard KING SHOP",
   tagline: "Original Showcase Style",
@@ -676,9 +677,10 @@ var DEFAULT_WEB_DESIGN_THEME = {
   collectionFrameClass: "rounded-2xl border border-slate-200 bg-slate-100",
   swatches: ["#FFFFFF", "#0F172A", "#1D4ED8"]
 };
-var WEB_PAGE_DESIGN_STYLES = [
+var ORIGINAL_WEB_PAGE_DESIGN_STYLES = [
   {
     id: "modern_minimal",
+    group: "original",
     layoutArchetype: "centered_minimal",
     name: "Modern Minimal",
     tagline: "Clean whitespace, centered typography & inset 16:9 canvas",
@@ -723,6 +725,7 @@ var WEB_PAGE_DESIGN_STYLES = [
   },
   {
     id: "premium_luxury",
+    group: "original",
     layoutArchetype: "obsidian_atelier_split",
     name: "Premium Luxury",
     tagline: "Obsidian & travertine contrast, 5/7 split atelier stage",
@@ -767,6 +770,7 @@ var WEB_PAGE_DESIGN_STYLES = [
   },
   {
     id: "editorial_magazine",
+    group: "original",
     layoutArchetype: "editorial_broadsheet",
     name: "Editorial Magazine",
     tagline: "Broadsheet masthead, margin gutter & 2-column typography",
@@ -811,6 +815,7 @@ var WEB_PAGE_DESIGN_STYLES = [
   },
   {
     id: "modern_technology",
+    group: "original",
     layoutArchetype: "tech_command_bento",
     name: "Modern Technology",
     tagline: "Dark command hero, layered bezel & asymmetric Bento grid",
@@ -855,6 +860,7 @@ var WEB_PAGE_DESIGN_STYLES = [
   },
   {
     id: "bold_creative",
+    group: "original",
     layoutArchetype: "brutalist_offset",
     name: "Bold Creative",
     tagline: "Oversized display poster, offset frames & staggered flow",
@@ -899,6 +905,7 @@ var WEB_PAGE_DESIGN_STYLES = [
   },
   {
     id: "clean_business",
+    group: "original",
     layoutArchetype: "corporate_split",
     name: "Clean Business",
     tagline: "Balanced 50/50 executive hero & structured 2-column grid",
@@ -943,6 +950,7 @@ var WEB_PAGE_DESIGN_STYLES = [
   },
   {
     id: "fashion_showcase",
+    group: "original",
     layoutArchetype: "runway_lookbook",
     name: "Fashion Showcase",
     tagline: "Tall edge-to-edge runway cover & left-rail lookbook frames",
@@ -987,6 +995,7 @@ var WEB_PAGE_DESIGN_STYLES = [
   },
   {
     id: "product_showcase",
+    group: "original",
     layoutArchetype: "product_spotlight",
     name: "Product Showcase",
     tagline: "Cinematic widescreen stage, theater motion reel & focal buy deck",
@@ -1031,6 +1040,7 @@ var WEB_PAGE_DESIGN_STYLES = [
   },
   {
     id: "modern_magazine",
+    group: "original",
     layoutArchetype: "magazine_mosaic",
     name: "Modern Magazine",
     tagline: "3-tile mosaic cover hero & mixed-size editorial collage",
@@ -1075,6 +1085,7 @@ var WEB_PAGE_DESIGN_STYLES = [
   },
   {
     id: "elegant_brand",
+    group: "original",
     layoutArchetype: "pearl_arch_atelier",
     name: "Elegant Brand Website",
     tagline: "Overlapping pearl signature nameplate & spacious 60/40 atelier",
@@ -1117,6 +1128,507 @@ var WEB_PAGE_DESIGN_STYLES = [
     collectionFrameClass: "rounded-xl border border-slate-200 bg-white",
     swatches: ["#FDFCFB", "#132A2E", "#0F766E"]
   }
+];
+var PRO_WEB_PAGE_DESIGN_STYLES = [
+  {
+    id: "royal_atelier",
+    group: "pro",
+    layoutArchetype: "royal_crest_atelier",
+    name: "Royal Atelier",
+    tagline: "Arched jewel-box velvet stage, flanking pillars & gilded crest footer",
+    category: "Pro \xB7 Royal Couture",
+    heroArrangement: "Centered Crest Header + Arched Velvet Stage Hero",
+    sectionComposition: "Stepped burgundy-velvet & warm alabaster atelier chapters",
+    previewSummary: "Frames photography inside a tall arched atelier centerpiece flanked by vertical typography pillars and champagne gold framing.",
+    sampleHeroImage: GALLERY_SAMPLE_ASSETS.luxury,
+    sampleSecondaryImage: GALLERY_SAMPLE_ASSETS.fashion,
+    samplePortraitImage: GALLERY_SAMPLE_ASSETS.minimal,
+    isDark: false,
+    isCustomThemed: true,
+    canvasBg: "#FAF6F0",
+    altSurfaceBg: "#1D0F14",
+    cardSurfaceBg: "#F3EAE0",
+    borderColor: "#D4B896",
+    inkColor: "#231419",
+    mutedInkColor: "#665056",
+    accentColor: "#9A6B27",
+    accentInkColor: "#8B5E1A",
+    accentTextOnAccent: "#FFFFFF",
+    secondaryBtnBg: "#FAF6F0",
+    secondaryBtnText: "#231419",
+    secondaryBtnBorder: "#C7A97F",
+    bannerBg: "#1D0F14",
+    bannerText: "#FAF6F0",
+    bannerMutedText: "#E8D8C3",
+    headingFont: "'Playfair Display', Georgia, serif",
+    bodyFont: "'Plus Jakarta Sans', sans-serif",
+    monoFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingTracking: "-0.01em",
+    headingWeight: 700,
+    eyebrowTransform: "uppercase",
+    eyebrowTracking: "0.24em",
+    radiusPx: "8px",
+    buttonRadiusPx: "6px",
+    sectionPaddingClass: "py-12 sm:py-16",
+    sectionDivider: "editorial-rule",
+    heroKickerStyle: "editorial-line",
+    collectionFrameClass: "rounded-lg border border-[#D4B896] bg-[#F3EAE0]",
+    swatches: ["#FAF6F0", "#1D0F14", "#C8A252"]
+  },
+  {
+    id: "vogue_studio",
+    group: "pro",
+    layoutArchetype: "vogue_runway_spread",
+    name: "Vogue Studio",
+    tagline: "3/6/3 asymmetric runway triptych, high-fashion index & crimson accents",
+    category: "Pro \xB7 High Fashion",
+    heroArrangement: "3/6/3 Runway Triptych Cover Spread",
+    sectionComposition: "Diagonal folio bands pairing narrow lookbook sidebars with wide spreads",
+    previewSummary: "Delivers an international runway masthead with a centered portrait triptych, side collection notes, and crisp monochrome-crimson contrast.",
+    sampleHeroImage: GALLERY_SAMPLE_ASSETS.fashion,
+    sampleSecondaryImage: GALLERY_SAMPLE_ASSETS.luxury,
+    samplePortraitImage: GALLERY_SAMPLE_ASSETS.fashion,
+    isDark: false,
+    isCustomThemed: true,
+    canvasBg: "#FFFFFF",
+    altSurfaceBg: "#F5F4F2",
+    cardSurfaceBg: "#F9F8F6",
+    borderColor: "#D4D4D4",
+    inkColor: "#0A0A0A",
+    mutedInkColor: "#525252",
+    accentColor: "#BE123C",
+    accentInkColor: "#BE123C",
+    accentTextOnAccent: "#FFFFFF",
+    secondaryBtnBg: "#FFFFFF",
+    secondaryBtnText: "#0A0A0A",
+    secondaryBtnBorder: "#0A0A0A",
+    bannerBg: "#0A0A0A",
+    bannerText: "#FFFFFF",
+    bannerMutedText: "#E5E5E5",
+    headingFont: "'Cormorant Garamond', Georgia, serif",
+    bodyFont: "'DM Sans', sans-serif",
+    monoFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingTracking: "-0.02em",
+    headingWeight: 700,
+    eyebrowTransform: "uppercase",
+    eyebrowTracking: "0.26em",
+    radiusPx: "0px",
+    buttonRadiusPx: "0px",
+    sectionPaddingClass: "py-10 sm:py-16",
+    sectionDivider: "hairline",
+    heroKickerStyle: "editorial-line",
+    collectionFrameClass: "rounded-none border border-neutral-300 bg-[#F9F8F6]",
+    swatches: ["#FFFFFF", "#0A0A0A", "#BE123C"]
+  },
+  {
+    id: "cinema_pro",
+    group: "pro",
+    layoutArchetype: "cinema_widescreen_reel",
+    name: "Cinema Pro",
+    tagline: "21:9 anamorphic projection frame, dark auditorium & amber timeline rail",
+    category: "Pro \xB7 Cinema & Video",
+    heroArrangement: "Anamorphic 21:9 Projection Frame + Chapter Dock",
+    sectionComposition: "Numbered cinema reel scenes with amber director notes",
+    previewSummary: "Built around widescreen 21:9 film proportions, deep carbon screening rooms, amber projection accents, and chaptered video timelines.",
+    sampleHeroImage: GALLERY_SAMPLE_ASSETS.tech,
+    sampleSecondaryImage: GALLERY_SAMPLE_ASSETS.luxury,
+    samplePortraitImage: GALLERY_SAMPLE_ASSETS.fashion,
+    isDark: true,
+    isCustomThemed: true,
+    canvasBg: "#070709",
+    altSurfaceBg: "#101014",
+    cardSurfaceBg: "#141419",
+    borderColor: "#27272F",
+    inkColor: "#F4F4F5",
+    mutedInkColor: "#A1A1AA",
+    accentColor: "#D97706",
+    accentInkColor: "#FBBF24",
+    accentTextOnAccent: "#09090B",
+    secondaryBtnBg: "#141419",
+    secondaryBtnText: "#F4F4F5",
+    secondaryBtnBorder: "#3F3F46",
+    bannerBg: "#141419",
+    bannerText: "#FAFAFA",
+    bannerMutedText: "#FDE68A",
+    headingFont: "'Outfit', 'Plus Jakarta Sans', sans-serif",
+    bodyFont: "'Manrope', sans-serif",
+    monoFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingTracking: "-0.025em",
+    headingWeight: 700,
+    eyebrowTransform: "uppercase",
+    eyebrowTracking: "0.18em",
+    radiusPx: "6px",
+    buttonRadiusPx: "6px",
+    sectionPaddingClass: "py-10 sm:py-14",
+    sectionDivider: "hairline",
+    heroKickerStyle: "mono-tag",
+    collectionFrameClass: "rounded-md border border-zinc-800 bg-[#141419]",
+    swatches: ["#070709", "#141419", "#F59E0B"]
+  },
+  {
+    id: "editorial_pro",
+    group: "pro",
+    layoutArchetype: "editorial_swiss_monograph",
+    name: "Editorial Pro",
+    tagline: "Swiss twin-rule monograph, forest green ink & 3-column reading grid",
+    category: "Pro \xB7 Monograph",
+    heroArrangement: "Twin-Rule Swiss Monograph Split + Reading Index",
+    sectionComposition: "Multi-column Swiss broadsheet prose paired with framed photography plates",
+    previewSummary: "Pairs crisp Swiss editorial rules, warm archival stone paper, deep forest green ink, and disciplined 3/5/4 multi-column layouts.",
+    sampleHeroImage: GALLERY_SAMPLE_ASSETS.minimal,
+    sampleSecondaryImage: GALLERY_SAMPLE_ASSETS.fashion,
+    samplePortraitImage: GALLERY_SAMPLE_ASSETS.minimal,
+    isDark: false,
+    isCustomThemed: true,
+    canvasBg: "#F4F2ED",
+    altSurfaceBg: "#EAE6DD",
+    cardSurfaceBg: "#FAF8F4",
+    borderColor: "#C9C2B4",
+    inkColor: "#14261C",
+    mutedInkColor: "#48594F",
+    accentColor: "#1B4332",
+    accentInkColor: "#1B4332",
+    accentTextOnAccent: "#FFFFFF",
+    secondaryBtnBg: "#FAF8F4",
+    secondaryBtnText: "#14261C",
+    secondaryBtnBorder: "#8E9992",
+    bannerBg: "#14261C",
+    bannerText: "#F4F2ED",
+    bannerMutedText: "#D8E2DC",
+    headingFont: "'Fraunces', Georgia, serif",
+    bodyFont: "'Lora', Georgia, serif",
+    monoFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingTracking: "-0.02em",
+    headingWeight: 700,
+    eyebrowTransform: "uppercase",
+    eyebrowTracking: "0.16em",
+    radiusPx: "2px",
+    buttonRadiusPx: "2px",
+    sectionPaddingClass: "py-9 sm:py-14",
+    sectionDivider: "editorial-rule",
+    heroKickerStyle: "editorial-line",
+    collectionFrameClass: "rounded-sm border border-[#C9C2B4] bg-[#FAF8F4]",
+    swatches: ["#F4F2ED", "#14261C", "#1B4332"]
+  },
+  {
+    id: "tech_vision",
+    group: "pro",
+    layoutArchetype: "tech_vision_schematic",
+    name: "Tech Vision",
+    tagline: "Optical blueprint split hero, cyan-slate bezel & modular hardware grid",
+    category: "Pro \xB7 Future Hardware",
+    heroArrangement: "Floating Schematic Rail + Cyan Optical Viewport",
+    sectionComposition: "High-precision architectural schematics with 4/8 optical inspection cards",
+    previewSummary: "Showcases flagship hardware inside crisp cyan-accented optical schematic frames with clean modular grids and deep navy surfaces.",
+    sampleHeroImage: GALLERY_SAMPLE_ASSETS.tech,
+    sampleSecondaryImage: GALLERY_SAMPLE_ASSETS.minimal,
+    samplePortraitImage: GALLERY_SAMPLE_ASSETS.tech,
+    isDark: true,
+    isCustomThemed: true,
+    canvasBg: "#050A14",
+    altSurfaceBg: "#0B1324",
+    cardSurfaceBg: "#0E172A",
+    borderColor: "#1E293B",
+    inkColor: "#E2E8F0",
+    mutedInkColor: "#94A3B8",
+    accentColor: "#06B6D4",
+    accentInkColor: "#22D3EE",
+    accentTextOnAccent: "#04121A",
+    secondaryBtnBg: "#0E172A",
+    secondaryBtnText: "#E2E8F0",
+    secondaryBtnBorder: "#334155",
+    bannerBg: "#0B1324",
+    bannerText: "#F8FAFC",
+    bannerMutedText: "#A5F3FC",
+    headingFont: "'Manrope', 'Outfit', sans-serif",
+    bodyFont: "'Plus Jakarta Sans', sans-serif",
+    monoFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingTracking: "-0.03em",
+    headingWeight: 700,
+    eyebrowTransform: "uppercase",
+    eyebrowTracking: "0.15em",
+    radiusPx: "12px",
+    buttonRadiusPx: "8px",
+    sectionPaddingClass: "py-8 sm:py-12",
+    sectionDivider: "hairline",
+    heroKickerStyle: "mono-tag",
+    collectionFrameClass: "rounded-xl border border-cyan-500/30 bg-[#0E172A]",
+    swatches: ["#050A14", "#0E172A", "#06B6D4"]
+  },
+  {
+    id: "signature",
+    group: "pro",
+    layoutArchetype: "signature_monogram_salon",
+    name: "Signature",
+    tagline: "Monogram salon header, curved arch hero & warm espresso-champagne flow",
+    category: "Pro \xB7 Personal Maison",
+    heroArrangement: "Curved Arch Portrait Hero + Twin-Column Manifesto Card",
+    sectionComposition: "Graceful arched photography, espresso hairline dividers & centered prose",
+    previewSummary: "Centres a delicate brand monogram above curved arch photography, layered champagne manifesto cards, and warm salon proportions.",
+    sampleHeroImage: GALLERY_SAMPLE_ASSETS.luxury,
+    sampleSecondaryImage: GALLERY_SAMPLE_ASSETS.minimal,
+    samplePortraitImage: GALLERY_SAMPLE_ASSETS.fashion,
+    isDark: false,
+    isCustomThemed: true,
+    canvasBg: "#FCFBF9",
+    altSurfaceBg: "#F4EFEA",
+    cardSurfaceBg: "#FFFFFF",
+    borderColor: "#E5DDD5",
+    inkColor: "#2C221E",
+    mutedInkColor: "#6E5D55",
+    accentColor: "#A67C52",
+    accentInkColor: "#8B6239",
+    accentTextOnAccent: "#FFFFFF",
+    secondaryBtnBg: "#FCFBF9",
+    secondaryBtnText: "#2C221E",
+    secondaryBtnBorder: "#D5C7BA",
+    bannerBg: "#2C221E",
+    bannerText: "#FCFBF9",
+    bannerMutedText: "#EADFD5",
+    headingFont: "'Cormorant Garamond', Georgia, serif",
+    bodyFont: "'DM Sans', sans-serif",
+    monoFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingTracking: "-0.015em",
+    headingWeight: 700,
+    eyebrowTransform: "uppercase",
+    eyebrowTracking: "0.2em",
+    radiusPx: "16px",
+    buttonRadiusPx: "10px",
+    sectionPaddingClass: "py-12 sm:py-16",
+    sectionDivider: "hairline",
+    heroKickerStyle: "subtle-glass",
+    collectionFrameClass: "rounded-2xl border border-[#E5DDD5] bg-white",
+    swatches: ["#FCFBF9", "#2C221E", "#A67C52"]
+  },
+  {
+    id: "creative_flow",
+    group: "pro",
+    layoutArchetype: "creative_flow_cascade",
+    name: "Creative Flow",
+    tagline: "Kinetic split-rail hero, cobalt studio ribbons & staggered cascade grid",
+    category: "Pro \xB7 Design Studio",
+    heroArrangement: "Diagonal Top Rail + Staggered Studio Cascade Hero",
+    sectionComposition: "Dynamic alternating 5/7 & 7/5 staggered cards with studio cobalt accents",
+    previewSummary: "Arranges storytelling into rhythmic staggered cascades, bold studio cobalt markers, and kinetic asymmetrical visual spreads.",
+    sampleHeroImage: GALLERY_SAMPLE_ASSETS.fashion,
+    sampleSecondaryImage: GALLERY_SAMPLE_ASSETS.tech,
+    samplePortraitImage: GALLERY_SAMPLE_ASSETS.minimal,
+    isDark: false,
+    isCustomThemed: true,
+    canvasBg: "#F8F7F4",
+    altSurfaceBg: "#ECEEF6",
+    cardSurfaceBg: "#FFFFFF",
+    borderColor: "#CBD5E1",
+    inkColor: "#0F172A",
+    mutedInkColor: "#475569",
+    accentColor: "#1D4ED8",
+    accentInkColor: "#1D4ED8",
+    accentTextOnAccent: "#FFFFFF",
+    secondaryBtnBg: "#FFFFFF",
+    secondaryBtnText: "#0F172A",
+    secondaryBtnBorder: "#94A3B8",
+    bannerBg: "#0F172A",
+    bannerText: "#F8FAFC",
+    bannerMutedText: "#BFDBFE",
+    headingFont: "'Bricolage Grotesque', 'Outfit', sans-serif",
+    bodyFont: "'Plus Jakarta Sans', sans-serif",
+    monoFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingTracking: "-0.03em",
+    headingWeight: 800,
+    eyebrowTransform: "uppercase",
+    eyebrowTracking: "0.14em",
+    radiusPx: "10px",
+    buttonRadiusPx: "8px",
+    sectionPaddingClass: "py-9 sm:py-14",
+    sectionDivider: "hairline",
+    heroKickerStyle: "hairline-box",
+    collectionFrameClass: "rounded-xl border border-slate-300 bg-white",
+    swatches: ["#F8F7F4", "#0F172A", "#1D4ED8"]
+  },
+  {
+    id: "gallery_master",
+    group: "pro",
+    layoutArchetype: "gallery_master_exhibition",
+    name: "Gallery Master",
+    tagline: "Curated museum exhibition wall, artwork placards & pure gallery framing",
+    category: "Pro \xB7 Exhibition",
+    heroArrangement: "Museum Exhibition Wall + Curator Placard Split",
+    sectionComposition: "Generous museum wall mats, catalog plate numbers & curated placard notes",
+    previewSummary: "Transforms each showcase into a quiet museum exhibition with generous matte borders, curator wall placards, and archival lighting.",
+    sampleHeroImage: GALLERY_SAMPLE_ASSETS.minimal,
+    sampleSecondaryImage: GALLERY_SAMPLE_ASSETS.luxury,
+    samplePortraitImage: GALLERY_SAMPLE_ASSETS.fashion,
+    isDark: false,
+    isCustomThemed: true,
+    canvasBg: "#F3F3F1",
+    altSurfaceBg: "#FFFFFF",
+    cardSurfaceBg: "#FFFFFF",
+    borderColor: "#D4D4D0",
+    inkColor: "#111111",
+    mutedInkColor: "#575754",
+    accentColor: "#111111",
+    accentInkColor: "#111111",
+    accentTextOnAccent: "#FFFFFF",
+    secondaryBtnBg: "#FFFFFF",
+    secondaryBtnText: "#111111",
+    secondaryBtnBorder: "#A8A8A3",
+    bannerBg: "#111111",
+    bannerText: "#FFFFFF",
+    bannerMutedText: "#D4D4D0",
+    headingFont: "'Outfit', 'DM Sans', sans-serif",
+    bodyFont: "'DM Sans', sans-serif",
+    monoFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingTracking: "-0.02em",
+    headingWeight: 600,
+    eyebrowTransform: "uppercase",
+    eyebrowTracking: "0.22em",
+    radiusPx: "2px",
+    buttonRadiusPx: "2px",
+    sectionPaddingClass: "py-12 sm:py-18",
+    sectionDivider: "hairline",
+    heroKickerStyle: "editorial-line",
+    collectionFrameClass: "rounded-sm border border-[#D4D4D0] bg-white",
+    swatches: ["#F3F3F1", "#FFFFFF", "#111111"]
+  },
+  {
+    id: "immersive_pro",
+    group: "pro",
+    layoutArchetype: "immersive_pro_parallax",
+    name: "Immersive Pro",
+    tagline: "Edge-to-edge full-screen backdrop, floating chapter cards & sky steel accents",
+    category: "Pro \xB7 Spatial Experience",
+    heroArrangement: "Full-Viewport Spatial Canvas + Floating Chapter Index",
+    sectionComposition: "Edge-to-edge panoramic visual stages alternating with glass-slate panels",
+    previewSummary: "Maximizes viewport scale with full-bleed edge-to-edge visual chapters, floating glass chapter plates, and luminous sky highlights.",
+    sampleHeroImage: GALLERY_SAMPLE_ASSETS.luxury,
+    sampleSecondaryImage: GALLERY_SAMPLE_ASSETS.tech,
+    samplePortraitImage: GALLERY_SAMPLE_ASSETS.fashion,
+    isDark: true,
+    isCustomThemed: true,
+    canvasBg: "#090B10",
+    altSurfaceBg: "#111520",
+    cardSurfaceBg: "#131826",
+    borderColor: "#232B3E",
+    inkColor: "#F1F5F9",
+    mutedInkColor: "#94A3B8",
+    accentColor: "#38BDF8",
+    accentInkColor: "#38BDF8",
+    accentTextOnAccent: "#07131D",
+    secondaryBtnBg: "#131826",
+    secondaryBtnText: "#F1F5F9",
+    secondaryBtnBorder: "#334155",
+    bannerBg: "#111520",
+    bannerText: "#FFFFFF",
+    bannerMutedText: "#BAE6FD",
+    headingFont: "'Outfit', 'Plus Jakarta Sans', sans-serif",
+    bodyFont: "'Plus Jakarta Sans', sans-serif",
+    monoFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingTracking: "-0.03em",
+    headingWeight: 700,
+    eyebrowTransform: "uppercase",
+    eyebrowTracking: "0.18em",
+    radiusPx: "14px",
+    buttonRadiusPx: "10px",
+    sectionPaddingClass: "py-10 sm:py-16",
+    sectionDivider: "none",
+    heroKickerStyle: "subtle-glass",
+    collectionFrameClass: "rounded-2xl border border-slate-800 bg-[#131826]",
+    swatches: ["#090B10", "#131826", "#38BDF8"]
+  },
+  {
+    id: "prestige",
+    group: "pro",
+    layoutArchetype: "prestige_obsidian_pedestal",
+    name: "Prestige",
+    tagline: "Executive obsidian pedestal hero, satin gold rule & architectural grid",
+    category: "Pro \xB7 Executive Suite",
+    heroArrangement: "Executive Split Pedestal + Flanking Metadata Strip",
+    sectionComposition: "Measured obsidian-and-alabaster architectural bands with satin gold rules",
+    previewSummary: "Balances dark obsidian executive pedestals against crisp alabaster narrative panels, satin gold trim, and a 3-column architectural footer.",
+    sampleHeroImage: GALLERY_SAMPLE_ASSETS.tech,
+    sampleSecondaryImage: GALLERY_SAMPLE_ASSETS.luxury,
+    samplePortraitImage: GALLERY_SAMPLE_ASSETS.minimal,
+    isDark: true,
+    isCustomThemed: true,
+    canvasBg: "#0D1117",
+    altSurfaceBg: "#161B22",
+    cardSurfaceBg: "#141920",
+    borderColor: "#30363D",
+    inkColor: "#F8FAFC",
+    mutedInkColor: "#9CA3AF",
+    accentColor: "#D4AF37",
+    accentInkColor: "#E6C65C",
+    accentTextOnAccent: "#0D1117",
+    secondaryBtnBg: "#161B22",
+    secondaryBtnText: "#F8FAFC",
+    secondaryBtnBorder: "#4B5563",
+    bannerBg: "#161B22",
+    bannerText: "#F8FAFC",
+    bannerMutedText: "#F3E5AB",
+    headingFont: "'Playfair Display', Georgia, serif",
+    bodyFont: "'Manrope', 'Plus Jakarta Sans', sans-serif",
+    monoFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingTracking: "-0.015em",
+    headingWeight: 700,
+    eyebrowTransform: "uppercase",
+    eyebrowTracking: "0.2em",
+    radiusPx: "6px",
+    buttonRadiusPx: "6px",
+    sectionPaddingClass: "py-10 sm:py-14",
+    sectionDivider: "editorial-rule",
+    heroKickerStyle: "editorial-line",
+    collectionFrameClass: "rounded-md border border-[#30363D] bg-[#141920]",
+    swatches: ["#0D1117", "#161B22", "#D4AF37"]
+  },
+  {
+    id: "airborne_reveal",
+    group: "pro",
+    layoutArchetype: "airborne_floating_canvas",
+    name: "Airborne Reveal",
+    tagline: "Floating Aerial Depth & 3D Lift",
+    category: "Spatial Editorial Motion",
+    heroArrangement: "Buoyant Split Hero + Floating Media Planes",
+    sectionComposition: "Elevated Aerial Galleries + Responsive Depth Parallax",
+    previewSummary: "Photos and videos emerge smoothly from below as if floating upward through the air with subtle 3D elevation, layered shadows, and responsive depth.",
+    sampleHeroImage: GALLERY_SAMPLE_ASSETS.minimal,
+    sampleSecondaryImage: GALLERY_SAMPLE_ASSETS.tech,
+    samplePortraitImage: GALLERY_SAMPLE_ASSETS.fashion,
+    isDark: false,
+    isCustomThemed: true,
+    canvasBg: "#F4F7FB",
+    altSurfaceBg: "#E9EFF8",
+    cardSurfaceBg: "#FFFFFF",
+    borderColor: "#D6E0EE",
+    inkColor: "#0F172A",
+    mutedInkColor: "#475569",
+    accentColor: "#0284C7",
+    accentInkColor: "#0369A1",
+    accentTextOnAccent: "#FFFFFF",
+    secondaryBtnBg: "#FFFFFF",
+    secondaryBtnText: "#0F172A",
+    secondaryBtnBorder: "#CBD5E1",
+    bannerBg: "#0B172A",
+    bannerText: "#F8FAFC",
+    bannerMutedText: "#BAE6FD",
+    headingFont: "'Plus Jakarta Sans', 'Inter', sans-serif",
+    bodyFont: "'Plus Jakarta Sans', -apple-system, sans-serif",
+    monoFont: "'JetBrains Mono', ui-monospace, monospace",
+    headingTracking: "-0.03em",
+    headingWeight: 800,
+    eyebrowTransform: "uppercase",
+    eyebrowTracking: "0.2em",
+    radiusPx: "18px",
+    buttonRadiusPx: "12px",
+    sectionPaddingClass: "py-12 sm:py-16",
+    sectionDivider: "none",
+    heroKickerStyle: "subtle-glass",
+    collectionFrameClass: "rounded-2xl border border-[#CBD5E1] bg-white shadow-sm",
+    swatches: ["#F4F7FB", "#0B172A", "#0284C7"]
+  }
+];
+var WEB_PAGE_DESIGN_STYLES = [
+  ...ORIGINAL_WEB_PAGE_DESIGN_STYLES,
+  ...PRO_WEB_PAGE_DESIGN_STYLES
 ];
 var STYLE_MAP = new Map([
   [DEFAULT_WEB_DESIGN_THEME.id, DEFAULT_WEB_DESIGN_THEME],
@@ -1525,6 +2037,7 @@ function sanitizeWebCarouselPage(raw, idx = 0) {
     brandName: cleanText(input.brandName, 80, ""),
     designStyle: sanitizeWebPageDesignStyleId(input.designStyle),
     ...input.previousDesignStyle ? { previousDesignStyle: sanitizeWebPageDesignStyleId(input.previousDesignStyle) } : {},
+    ...input.animationStyle ? { animationStyle: sanitizeWebPageAnimationStyleId(input.animationStyle) } : {},
     brandCover: sanitizeBrandCover(input.brandCover),
     sections,
     miniPlayer: sanitizeMiniPlayerConfig(input.miniPlayer),
@@ -1535,6 +2048,10 @@ function sanitizeWebCarouselPage(raw, idx = 0) {
     createdAt: cleanText(input.createdAt, 64, nowIso),
     updatedAt: cleanText(input.updatedAt, 64, nowIso)
   };
+}
+function sanitizeWebPageAnimationStyleId(raw) {
+  if (raw === "airborne_reveal") return "airborne_reveal";
+  return "premium_scroll_reveal";
 }
 function sanitizeWebCarouselItem(raw, carouselId, idx) {
   if (!raw || typeof raw !== "object") return null;
@@ -9973,11 +10490,51 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
       }
     }
   );
+  function findVariantForProduct(variants, opts) {
+    const hasColorVariants = variants.some((v) => Boolean(String(v?.color || "").trim()));
+    const normColor = (opts.color || "").trim().toLowerCase();
+    const normRam = (opts.ram || "").trim().toLowerCase();
+    const normStorage = (opts.storage || "").trim().toLowerCase();
+    if (opts.variantId) {
+      const byId = variants.find((v) => v?.id === opts.variantId);
+      if (!byId) {
+        return { variant: null, reason: "variant_not_found" };
+      }
+      if (normColor && byId.color && String(byId.color).trim().toLowerCase() !== normColor) {
+        return { variant: null, reason: "variant_color_mismatch" };
+      }
+      if (normRam && String(byId.ram || "").trim().toLowerCase() !== normRam) {
+        return { variant: null, reason: "variant_ram_mismatch" };
+      }
+      if (normStorage && String(byId.storage || "").trim().toLowerCase() !== normStorage) {
+        return { variant: null, reason: "variant_storage_mismatch" };
+      }
+      return { variant: byId };
+    }
+    if (normRam || normStorage || hasColorVariants && normColor) {
+      const matches = variants.filter((v) => {
+        const vColor = String(v?.color || "").trim().toLowerCase();
+        const vRam = String(v?.ram || "").trim().toLowerCase();
+        const vStorage = String(v?.storage || "").trim().toLowerCase();
+        const colorOk = !hasColorVariants || !normColor || vColor === normColor;
+        const ramOk = !normRam || vRam === normRam;
+        const storageOk = !normStorage || vStorage === normStorage;
+        return colorOk && ramOk && storageOk;
+      });
+      if (matches.length === 0) {
+        return { variant: null, reason: "combination_not_found" };
+      }
+      const preferred = matches.find((v) => v.isActive !== false && (Number(v.stock) || 0) > 0) || matches.find((v) => v.isActive !== false) || matches[0];
+      return { variant: preferred };
+    }
+    const fallback = variants.find((v) => v.isActive !== false && (Number(v.stock) || 0) > 0) || variants.find((v) => v.isActive !== false) || variants[0] || null;
+    return { variant: fallback };
+  }
   async function resolveTrustedCheckoutItems(db, rawItems) {
     if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 20) {
       throw Object.assign(new Error("At least 1 valid catalog product item is required."), { statusCode: 400 });
     }
-    const aggregatedQty = /* @__PURE__ */ new Map();
+    const aggregated = /* @__PURE__ */ new Map();
     for (const entry of rawItems) {
       const productId = sanitizeSafeId(entry?.productId, 128);
       if (!productId) {
@@ -9987,15 +10544,40 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
       if (typeof rawQty !== "number" || !Number.isInteger(rawQty) || rawQty < 1 || rawQty > 20) {
         throw Object.assign(new Error("Item quantity must be a whole number between 1 and 20."), { statusCode: 400 });
       }
-      const nextQty = (aggregatedQty.get(productId) || 0) + rawQty;
-      if (nextQty > 20) {
-        throw Object.assign(new Error("Maximum 20 units per product per WhatsApp order."), { statusCode: 400 });
+      const color = typeof entry?.color === "string" ? entry.color.trim().slice(0, 60) : void 0;
+      const ram = typeof entry?.ram === "string" ? entry.ram.trim() : void 0;
+      const storage = typeof entry?.storage === "string" ? entry.storage.trim() : void 0;
+      const variantId = typeof entry?.variantId === "string" ? entry.variantId.trim() : void 0;
+      const rawCond = typeof entry?.condition === "string" ? entry.condition.trim().toLowerCase() : "";
+      let condition = void 0;
+      if (rawCond) {
+        if (rawCond !== "new" && rawCond !== "used") {
+          throw Object.assign(new Error("Invalid product condition option."), { statusCode: 400 });
+        }
+        condition = rawCond;
       }
-      aggregatedQty.set(productId, nextQty);
+      const tradeInSelected = entry?.tradeInSelected === true ? true : void 0;
+      const aggKey = `${productId}__${variantId || ""}__${(color || "").toLowerCase()}__${(ram || "").toLowerCase()}__${(storage || "").toLowerCase()}__${condition || ""}__${tradeInSelected ? "1" : "0"}`;
+      const existing = aggregated.get(aggKey);
+      const nextQty = (existing ? existing.quantity : 0) + rawQty;
+      if (nextQty > 20) {
+        throw Object.assign(new Error("Maximum 20 units per product per order."), { statusCode: 400 });
+      }
+      aggregated.set(aggKey, {
+        productId,
+        quantity: nextQty,
+        ...color ? { color } : {},
+        ...ram ? { ram } : {},
+        ...storage ? { storage } : {},
+        ...variantId ? { variantId } : {},
+        ...condition ? { condition } : {},
+        ...tradeInSelected ? { tradeInSelected } : {}
+      });
     }
     const items = [];
     let subtotal = 0;
-    for (const [productId, quantity] of aggregatedQty.entries()) {
+    for (const itemReq of aggregated.values()) {
+      const { productId, quantity, color, ram, storage, variantId, condition, tradeInSelected } = itemReq;
       const snap = await db.collection("catalog_products").doc(productId).get();
       if (!snap.exists) {
         throw Object.assign(
@@ -10011,10 +10593,71 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
       }
       const name = String(data.name || "KING Product").trim();
       const category = String(data.category || "General").trim();
-      const orig = Number(data.originalPrice) || 0;
-      const disc = Number(data.discountPrice);
-      const unitPrice = Number.isFinite(disc) && disc > 0 && disc < orig ? Math.round(disc) : Math.round(orig);
-      const stock = Math.max(0, Math.floor(Number(data.stock) || 0));
+      const configuredColors = Array.isArray(data.colors) ? data.colors.map((c) => String(c || "").trim()).filter(Boolean) : [];
+      const fallbackColor = typeof data.color === "string" ? data.color.trim() : "";
+      const validColorsSet = Array.from(/* @__PURE__ */ new Set([...configuredColors, ...fallbackColor ? [fallbackColor] : []]));
+      if (condition && Array.isArray(data.availableConditions) && data.availableConditions.length > 0) {
+        const allowedConds = data.availableConditions.map((c) => String(c || "").trim().toLowerCase());
+        if (!allowedConds.includes(condition)) {
+          throw Object.assign(new Error(`Condition "${condition}" is not available for "${name}".`), {
+            statusCode: 400
+          });
+        }
+      }
+      if (tradeInSelected && data.tradeInEligible !== true) {
+        throw Object.assign(new Error(`Trade-in option is not available for "${name}".`), {
+          statusCode: 400
+        });
+      }
+      const variants = Array.isArray(data.variants) ? data.variants : [];
+      let matchedVariant = null;
+      if (variants.length > 0) {
+        const resMatch = findVariantForProduct(variants, { variantId, color, ram, storage });
+        matchedVariant = resMatch.variant;
+        if (!matchedVariant) {
+          throw Object.assign(
+            new Error(
+              `Variant combination ${[color, ram, storage].filter(Boolean).join("/") || variantId || "selected"} is not available for "${name}".`
+            ),
+            { statusCode: 400 }
+          );
+        }
+        if (matchedVariant.isActive === false) {
+          throw Object.assign(
+            new Error(
+              `The selected variant (${[matchedVariant.color, matchedVariant.ram, matchedVariant.storage].filter(Boolean).join("/")}) is currently unavailable.`
+            ),
+            { statusCode: 400 }
+          );
+        }
+        const vStock = Math.max(0, Math.floor(Number(matchedVariant.stock) || 0));
+        if (vStock <= 0 || quantity > vStock) {
+          throw Object.assign(
+            new Error(
+              `The selected variant (${[matchedVariant.color, matchedVariant.ram, matchedVariant.storage].filter(Boolean).join("/")}) does not have enough stock (${vStock} available).`
+            ),
+            { statusCode: 400 }
+          );
+        }
+      } else if (color && validColorsSet.length > 0) {
+        const matchedClr = validColorsSet.find((c) => c.toLowerCase() === color.toLowerCase());
+        if (!matchedClr) {
+          throw Object.assign(new Error(`Color "${color}" is not available for "${name}".`), {
+            statusCode: 400
+          });
+        }
+      }
+      let unitPrice = 0;
+      let stock = 0;
+      if (matchedVariant) {
+        unitPrice = Math.round(Number(matchedVariant.price) || 0);
+        stock = Math.max(0, Math.floor(Number(matchedVariant.stock) || 0));
+      } else {
+        const orig = Number(data.originalPrice) || 0;
+        const disc = Number(data.discountPrice);
+        unitPrice = Number.isFinite(disc) && disc > 0 && disc < orig ? Math.round(disc) : Math.round(orig);
+        stock = Math.max(0, Math.floor(Number(data.stock) || 0));
+      }
       if (unitPrice <= 0) {
         throw Object.assign(new Error(`Invalid catalog pricing for "${name}".`), { statusCode: 400 });
       }
@@ -10023,22 +10666,51 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
           statusCode: 400
         });
       }
+      const canonicalColor = color ? validColorsSet.find((c) => c.toLowerCase() === color.toLowerCase()) || color : void 0;
+      const variantColor = typeof matchedVariant?.color === "string" && matchedVariant.color.trim() ? matchedVariant.color.trim() : void 0;
+      const explicitSelectedColor = variantColor || canonicalColor;
+      const effectiveColor = explicitSelectedColor || (fallbackColor || void 0);
+      const effectiveRam = typeof matchedVariant?.ram === "string" && matchedVariant.ram.trim() || (typeof data.ram === "string" ? data.ram.trim() : void 0);
+      const effectiveStorage = typeof matchedVariant?.storage === "string" && matchedVariant.storage.trim() || (typeof data.storage === "string" ? data.storage.trim() : void 0);
+      const effectiveCondition = condition || (data.condition === "used" ? "used" : data.condition === "new" ? "new" : void 0);
+      const tradeInEstimate = tradeInSelected && typeof data.tradeInEstimate === "string" && data.tradeInEstimate.trim() ? data.tradeInEstimate.trim() : void 0;
       let mobileSpecs = void 0;
-      if (category.toLowerCase() === "mobiles" || data.brand || data.model || data.ram || data.storage) {
+      if (category.toLowerCase() === "mobiles" || data.brand || data.model || effectiveRam || effectiveStorage || effectiveColor || effectiveCondition) {
         mobileSpecs = {
           brand: typeof data.brand === "string" ? data.brand.trim() : void 0,
           model: typeof data.model === "string" ? data.model.trim() : void 0,
-          ram: typeof data.ram === "string" ? data.ram.trim() : void 0,
-          storage: typeof data.storage === "string" ? data.storage.trim() : void 0,
-          color: typeof data.color === "string" ? data.color.trim() : void 0,
+          ram: effectiveRam,
+          storage: effectiveStorage,
+          color: effectiveColor,
           ptaStatus: typeof data.ptaStatus === "string" ? data.ptaStatus.trim() : void 0,
-          condition: typeof data.condition === "string" ? data.condition.trim() : void 0,
+          condition: effectiveCondition,
           warranty: typeof data.warranty === "string" ? data.warranty.trim() : void 0
         };
       }
+      const bracketParts = [];
+      if (explicitSelectedColor) bracketParts.push(explicitSelectedColor);
+      if (matchedVariant) bracketParts.push(`${matchedVariant.ram} + ${matchedVariant.storage}`);
+      if (condition) bracketParts.push(condition === "used" ? "Used" : "Box Pack");
+      if (tradeInSelected) bracketParts.push("Trade-in");
+      const displayName = bracketParts.length > 0 ? `${name} (${bracketParts.join(" \u2022 ")})` : name;
       const lineTotal = unitPrice * quantity;
       subtotal += lineTotal;
-      items.push({ productId, name, category, unitPrice, quantity, lineTotal, mobileSpecs });
+      items.push({
+        productId,
+        name: displayName,
+        category,
+        unitPrice,
+        quantity,
+        lineTotal,
+        ...matchedVariant?.id ? { variantId: matchedVariant.id } : {},
+        ...explicitSelectedColor ? { color: explicitSelectedColor } : effectiveColor ? { color: effectiveColor } : {},
+        ...effectiveRam ? { ram: effectiveRam } : {},
+        ...effectiveStorage ? { storage: effectiveStorage } : {},
+        ...effectiveCondition ? { condition: effectiveCondition } : {},
+        ...tradeInSelected ? { tradeInSelected: true } : {},
+        ...tradeInEstimate ? { tradeInEstimate } : {},
+        ...mobileSpecs ? { mobileSpecs } : {}
+      });
     }
     return { items, subtotal };
   }
@@ -10107,29 +10779,34 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
   function buildVerifiedWhatsAppPayload(params) {
     const itemsText = params.items.map((item) => {
       let text = `\u2022 ${item.name} x${item.quantity} \u2014 Rs. ${item.lineTotal.toLocaleString()}`;
-      if (item.mobileSpecs) {
-        const specParts = [];
-        if (item.mobileSpecs.brand || item.mobileSpecs.model) {
-          specParts.push([item.mobileSpecs.brand, item.mobileSpecs.model].filter(Boolean).join(" "));
-        }
-        if (item.mobileSpecs.ram || item.mobileSpecs.storage) {
-          specParts.push([item.mobileSpecs.ram, item.mobileSpecs.storage].filter(Boolean).join("/"));
-        }
-        if (item.mobileSpecs.color) specParts.push(item.mobileSpecs.color);
-        if (item.mobileSpecs.ptaStatus) {
-          specParts.push(item.mobileSpecs.ptaStatus === "official_pta_approved" ? "PTA Approved" : "Non-PTA");
-        }
-        if (item.mobileSpecs.condition) {
-          specParts.push(item.mobileSpecs.condition === "used" ? "Used" : "Brand New");
-        }
-        if (specParts.length > 0) {
-          text += `
+      const specParts = [];
+      if (item.mobileSpecs?.brand || item.mobileSpecs?.model) {
+        specParts.push([item.mobileSpecs.brand, item.mobileSpecs.model].filter(Boolean).join(" "));
+      }
+      const ramVal = item.ram || item.mobileSpecs?.ram;
+      const romVal = item.storage || item.mobileSpecs?.storage;
+      if (ramVal || romVal) {
+        specParts.push([ramVal, romVal].filter(Boolean).join("/"));
+      }
+      const colorVal = item.color || item.mobileSpecs?.color;
+      if (colorVal) specParts.push(colorVal);
+      if (item.mobileSpecs?.ptaStatus) {
+        specParts.push(item.mobileSpecs.ptaStatus === "official_pta_approved" ? "PTA Approved" : "Non-PTA");
+      }
+      const condVal = item.condition || item.mobileSpecs?.condition;
+      if (condVal) {
+        specParts.push(condVal === "used" ? "Used" : "Brand New");
+      }
+      if (item.tradeInSelected) {
+        specParts.push(item.tradeInEstimate ? `Trade-in: Yes (${item.tradeInEstimate})` : "Trade-in: Yes");
+      }
+      if (specParts.length > 0) {
+        text += `
   \u{1F4F1} Specs: ${specParts.join(" | ")}`;
-        }
-        if (item.mobileSpecs.warranty) {
-          text += `
+      }
+      if (item.mobileSpecs?.warranty) {
+        text += `
   \u{1F6E1}\uFE0F Warranty: ${item.mobileSpecs.warranty}`;
-        }
       }
       return text;
     }).join("\n");
@@ -10234,7 +10911,9 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
           return res.status(403).json({ error: { message: "Rewards program is currently paused." } });
         }
         const { items, subtotal } = await resolveTrustedCheckoutItems(db, req.body?.items);
-        const itemsSignature = items.map((i) => `${i.productId}:${i.quantity}`).sort().join("|");
+        const itemsSignature = items.map(
+          (i) => `${i.productId}:${i.variantId || ""}:${i.color || ""}:${i.ram || ""}:${i.storage || ""}:${i.condition || ""}:${i.tradeInSelected ? "1" : "0"}:${i.quantity}`
+        ).sort().join("|");
         let preFoundCouponId = "";
         if (rawCode) {
           const snap = await db.collection("king_shop_coupons").where("code", "==", rawCode).limit(1).get();
@@ -10338,6 +11017,8 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
             discountAmount,
             freeDelivery,
             finalTotal,
+            paymentMethod: "whatsapp",
+            customerName: user.name || "",
             status: "pending_whatsapp",
             paymentStatus: "unpaid",
             verificationMethod: "unverified_whatsapp_pending",
@@ -10356,6 +11037,20 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
             ],
             createdAt: nowIso,
             updatedAt: nowIso
+          });
+          const adminNotifRef = db.collection("king_shop_admin_notifications").doc(candidateOrderRef);
+          tx.set(adminNotifRef, {
+            id: candidateOrderRef,
+            orderRef: candidateOrderRef,
+            type: "whatsapp_order",
+            uid: user.uid,
+            customerName: user.name || "",
+            itemSummary: items.map((it) => `${it.name} x${it.quantity}`).join(", "),
+            items,
+            finalTotal,
+            couponCode: rawCode || "",
+            read: false,
+            createdAt: nowIso
           });
           const responsePayload = {
             orderRef: candidateOrderRef,
@@ -10523,7 +11218,9 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
           return res.status(403).json({ error: { message: "Rewards program is currently paused." } });
         }
         const { items, subtotal } = await resolveTrustedCheckoutItems(db, req.body?.items);
-        const itemsSignature = items.map((i) => `${i.productId}:${i.quantity}`).sort().join("|");
+        const itemsSignature = items.map(
+          (i) => `${i.productId}:${i.variantId || ""}:${i.color || ""}:${i.ram || ""}:${i.storage || ""}:${i.condition || ""}:${i.tradeInSelected ? "1" : "0"}:${i.quantity}`
+        ).sort().join("|");
         let preFoundCouponId = "";
         if (rawCode) {
           const snap = await db.collection("king_shop_coupons").where("code", "==", rawCode).limit(1).get();
@@ -10557,7 +11254,7 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
               };
             }
           }
-          const stockUpdates = [];
+          const stockUpdates = /* @__PURE__ */ new Map();
           for (let i = 0; i < items.length; i++) {
             const item = items[i];
             const pSnap = productSnaps[i];
@@ -10568,17 +11265,62 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
             if (pData.isActive === false) {
               throw Object.assign(new Error(`Product "${item.name}" is currently unavailable.`), { statusCode: 400 });
             }
-            const currentStock = Math.max(0, Math.floor(Number(pData.stock) || 0));
-            if (currentStock < item.quantity) {
-              throw Object.assign(
-                new Error(`Insufficient stock for "${item.name}" (${currentStock} left).`),
-                { statusCode: 409 }
+            const existingUpdate = stockUpdates.get(item.productId);
+            const rawVariants = existingUpdate?.nextVariants || (Array.isArray(pData.variants) ? [...pData.variants] : []);
+            if (rawVariants.length > 0) {
+              const resMatch = findVariantForProduct(rawVariants, {
+                variantId: item.variantId,
+                color: item.color,
+                ram: item.ram,
+                storage: item.storage
+              });
+              const matchedIdx = resMatch.variant ? rawVariants.findIndex((v2) => v2 === resMatch.variant || v2?.id && v2.id === resMatch.variant.id) : -1;
+              if (matchedIdx < 0) {
+                throw Object.assign(
+                  new Error(`Selected variant for "${item.name}" is no longer available.`),
+                  { statusCode: 409 }
+                );
+              }
+              const v = rawVariants[matchedIdx];
+              if (v.isActive === false) {
+                throw Object.assign(
+                  new Error(`Variant "${[v.color, v.ram, v.storage].filter(Boolean).join("/")}" is unavailable.`),
+                  { statusCode: 400 }
+                );
+              }
+              const vStock = Math.max(0, Math.floor(Number(v.stock) || 0));
+              if (vStock < item.quantity) {
+                throw Object.assign(
+                  new Error(
+                    `Insufficient stock for variant "${[v.color, v.ram, v.storage].filter(Boolean).join("/")}" (${vStock} left).`
+                  ),
+                  { statusCode: 409 }
+                );
+              }
+              const nextVariants = [...rawVariants];
+              nextVariants[matchedIdx] = { ...v, stock: vStock - item.quantity };
+              const nextTotalStock = nextVariants.reduce(
+                (sum, entry) => sum + Math.max(0, Math.floor(Number(entry?.stock) || 0)),
+                0
               );
+              stockUpdates.set(item.productId, {
+                ref: existingUpdate?.ref || productRefs[i],
+                nextStock: nextTotalStock,
+                nextVariants
+              });
+            } else {
+              const currentStock = existingUpdate ? existingUpdate.nextStock : Math.max(0, Math.floor(Number(pData.stock) || 0));
+              if (currentStock < item.quantity) {
+                throw Object.assign(
+                  new Error(`Insufficient stock for "${item.name}" (${currentStock} left).`),
+                  { statusCode: 409 }
+                );
+              }
+              stockUpdates.set(item.productId, {
+                ref: existingUpdate?.ref || productRefs[i],
+                nextStock: currentStock - item.quantity
+              });
             }
-            stockUpdates.push({
-              ref: productRefs[i],
-              nextStock: currentStock - item.quantity
-            });
           }
           let discountAmount = 0;
           let freeDelivery = false;
@@ -10644,9 +11386,10 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
             createdAt: nowIso,
             updatedAt: nowIso
           };
-          for (const upd of stockUpdates) {
+          for (const upd of stockUpdates.values()) {
             tx.update(upd.ref, {
               stock: upd.nextStock,
+              ...upd.nextVariants ? { variants: upd.nextVariants } : {},
               updatedAt: nowIso
             });
           }
@@ -10663,6 +11406,22 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
             });
           }
           tx.set(orderDocRef, orderPayload);
+          const adminNotifRef = db.collection("king_shop_admin_notifications").doc(candidateOrderRef);
+          tx.set(adminNotifRef, {
+            id: candidateOrderRef,
+            orderRef: candidateOrderRef,
+            type: "cod_order",
+            uid: user.uid,
+            customerName,
+            customerPhone: rawPhone,
+            deliveryAddress: city ? `${deliveryAddress}, ${city}` : deliveryAddress,
+            itemSummary: items.map((it) => `${it.name} x${it.quantity}`).join(", "),
+            items,
+            finalTotal,
+            couponCode: rawCode || "",
+            read: false,
+            createdAt: nowIso
+          });
           if (idempRef) {
             tx.set(idempRef, {
               uid: user.uid,
@@ -10811,19 +11570,54 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
             ...productRefs.map((pRef) => tx.get(pRef))
           ]);
           if (shouldRestoreStock) {
+            const restoreUpdates = /* @__PURE__ */ new Map();
             for (let i = 0; i < productRefs.length; i++) {
               const pSnap = productSnaps[i];
-              if (pSnap && pSnap.exists) {
-                const pData = pSnap.data() || {};
-                const qty = Math.max(0, Math.floor(Number(items[i]?.quantity) || 0));
-                if (qty > 0) {
-                  const curStock = Math.max(0, Math.floor(Number(pData.stock) || 0));
-                  tx.update(productRefs[i], {
-                    stock: curStock + qty,
-                    updatedAt: nowIso
+              if (!pSnap || !pSnap.exists) continue;
+              const pData = pSnap.data() || {};
+              const it = items[i];
+              const productId = sanitizeSafeId(it?.productId, 128);
+              const qty = Math.max(0, Math.floor(Number(it?.quantity) || 0));
+              if (!productId || qty <= 0) continue;
+              const existing = restoreUpdates.get(productId);
+              const rawVariants = existing?.nextVariants || (Array.isArray(pData.variants) && pData.variants.length > 0 ? [...pData.variants] : void 0);
+              if (rawVariants && rawVariants.length > 0) {
+                const resMatch = findVariantForProduct(rawVariants, {
+                  variantId: typeof it?.variantId === "string" ? it.variantId : void 0,
+                  color: typeof it?.color === "string" ? it.color : typeof it?.mobileSpecs?.color === "string" ? it.mobileSpecs.color : void 0,
+                  ram: typeof it?.ram === "string" ? it.ram : void 0,
+                  storage: typeof it?.storage === "string" ? it.storage : void 0
+                });
+                const matchedIdx = resMatch.variant ? rawVariants.findIndex((v) => v === resMatch.variant || v?.id && v.id === resMatch.variant.id) : -1;
+                if (matchedIdx >= 0) {
+                  const nextVariants = [...rawVariants];
+                  const v = nextVariants[matchedIdx];
+                  nextVariants[matchedIdx] = { ...v, stock: Math.max(0, Math.floor(Number(v.stock) || 0)) + qty };
+                  const nextTotalStock = nextVariants.reduce(
+                    (sum, entry) => sum + Math.max(0, Math.floor(Number(entry?.stock) || 0)),
+                    0
+                  );
+                  restoreUpdates.set(productId, {
+                    ref: existing?.ref || productRefs[i],
+                    nextStock: nextTotalStock,
+                    nextVariants
                   });
+                  continue;
                 }
               }
+              const curStock = existing ? existing.nextStock : Math.max(0, Math.floor(Number(pData.stock) || 0));
+              restoreUpdates.set(productId, {
+                ref: existing?.ref || productRefs[i],
+                nextStock: curStock + qty,
+                ...rawVariants ? { nextVariants: rawVariants } : {}
+              });
+            }
+            for (const upd of restoreUpdates.values()) {
+              tx.update(upd.ref, {
+                stock: upd.nextStock,
+                ...upd.nextVariants ? { variants: upd.nextVariants } : {},
+                updatedAt: nowIso
+              });
             }
           }
           if (couponRef && couponSnap && couponSnap.exists && couponSnap.data()?.status === "reserved" && couponSnap.data()?.reservedOrderRef === orderRef) {
@@ -10947,32 +11741,37 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
         let orders = [];
         let vipProfilesRaw = [];
         let auditLogs = [];
+        let adminNotifications = [];
         try {
-          const [txSnap, couponSnap, orderSnap, vipSnap, auditSnap] = await Promise.all([
+          const [txSnap, couponSnap, orderSnap, vipSnap, auditSnap, notifSnap] = await Promise.all([
             db.collection("king_shop_transactions").orderBy("createdAt", "desc").limit(50).get(),
             db.collection("king_shop_coupons").orderBy("createdAt", "desc").limit(50).get(),
             db.collection("king_shop_orders").orderBy("createdAt", "desc").limit(50).get(),
             db.collection("king_shop_vip_profiles").limit(50).get(),
-            db.collection("king_shop_admin_audit").orderBy("createdAt", "desc").limit(30).get()
+            db.collection("king_shop_admin_audit").orderBy("createdAt", "desc").limit(30).get(),
+            db.collection("king_shop_admin_notifications").orderBy("createdAt", "desc").limit(30).get()
           ]);
           transactions = txSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
           coupons = couponSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
           orders = orderSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
           vipProfilesRaw = vipSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
           auditLogs = auditSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          adminNotifications = notifSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
         } catch {
-          const [txSnap, couponSnap, orderSnap, vipSnap, auditSnap] = await Promise.all([
+          const [txSnap, couponSnap, orderSnap, vipSnap, auditSnap, notifSnap] = await Promise.all([
             db.collection("king_shop_transactions").limit(50).get(),
             db.collection("king_shop_coupons").limit(50).get(),
             db.collection("king_shop_orders").limit(50).get(),
             db.collection("king_shop_vip_profiles").limit(50).get(),
-            db.collection("king_shop_admin_audit").limit(30).get()
+            db.collection("king_shop_admin_audit").limit(30).get(),
+            db.collection("king_shop_admin_notifications").limit(30).get()
           ]);
           transactions = txSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
           coupons = couponSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
           orders = orderSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
           vipProfilesRaw = vipSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
           auditLogs = auditSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+          adminNotifications = notifSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
         }
         const nowMs = getNow().getTime();
         const sanitizedOrders = orders.map((o) => ({
@@ -10981,6 +11780,10 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
           uidPrefix: typeof o.uid === "string" ? o.uid.slice(0, 8) : "",
           paymentMethod: o.paymentMethod || "whatsapp",
           customerName: typeof o.customerName === "string" ? o.customerName : "",
+          customerPhone: typeof o.customerPhone === "string" ? o.customerPhone : "",
+          deliveryAddress: typeof o.deliveryAddress === "string" ? o.deliveryAddress : "",
+          city: typeof o.city === "string" ? o.city : "",
+          deliveryNotes: typeof o.deliveryNotes === "string" ? o.deliveryNotes : "",
           couponCode: o.couponCode || "",
           subtotal: Number(o.subtotal) || 0,
           discountAmount: Number(o.discountAmount) || 0,
@@ -10994,6 +11797,7 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
           verifiedNote: o.verifiedNote || "",
           vipCounted: Boolean(o.vipCounted),
           status: o.status === "pending_whatsapp" && Number(o.reservationExpiresAtMs) > 0 && nowMs >= Number(o.reservationExpiresAtMs) ? "reservation_expired" : o.status || "pending_whatsapp",
+          items: Array.isArray(o.items) ? o.items : [],
           itemSummary: Array.isArray(o.items) ? o.items.map((it) => `${it.name || "Item"} x${it.quantity || 1}`).join(", ") : "",
           reservationExpiresAt: o.reservationExpiresAt || "",
           createdAt: o.createdAt || ""
@@ -11018,10 +11822,43 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
           coupons: coupons.map((c) => normalizeCouponView(c, nowMs, settings)),
           orders: sanitizedOrders,
           vipProfiles,
-          auditLogs
+          auditLogs,
+          adminNotifications
         });
       } catch (err) {
         return res.status(500).json({ error: { message: "Failed to load KING Shop admin overview." } });
+      }
+    }
+  );
+  app.post(
+    "/api/shop/admin/notifications/read",
+    generalApiRateLimiter,
+    authenticateFirebaseToken,
+    requireSuperAdmin,
+    jsonParser,
+    async (req, res) => {
+      try {
+        const db = getDb();
+        const nowIso = getNow().toISOString();
+        const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : typeof req.body?.id === "string" ? [req.body.id] : [];
+        const cleanIds = rawIds.map((id) => sanitizeSafeId(id, 128)).filter(Boolean);
+        if (cleanIds.length > 0) {
+          await Promise.all(
+            cleanIds.map(
+              (id) => db.collection("king_shop_admin_notifications").doc(id).set({ read: true, readAt: nowIso }, { merge: true })
+            )
+          );
+          return res.json({ success: true, markedCount: cleanIds.length });
+        }
+        const unreadSnap = await db.collection("king_shop_admin_notifications").where("read", "==", false).limit(50).get();
+        await Promise.all(
+          unreadSnap.docs.map(
+            (d) => db.collection("king_shop_admin_notifications").doc(d.id).set({ read: true, readAt: nowIso }, { merge: true })
+          )
+        );
+        return res.json({ success: true, markedCount: unreadSnap.docs.length });
+      } catch (err) {
+        return res.status(500).json({ error: { message: err?.message || "Failed to mark notifications read." } });
       }
     }
   );
@@ -11484,19 +12321,54 @@ function registerKingShopRoutes(app, adminApp, authenticateFirebaseToken, requir
               );
             }
             if (shouldRestoreStockOnCancel) {
+              const adminRestoreUpdates = /* @__PURE__ */ new Map();
               for (let i = 0; i < cancelProductRefs.length; i++) {
                 const pSnap = cancelProductSnaps[i];
-                if (pSnap && pSnap.exists) {
-                  const pData = pSnap.data() || {};
-                  const qty = Math.max(0, Math.floor(Number(orderItems[i]?.quantity) || 0));
-                  if (qty > 0) {
-                    const curStock = Math.max(0, Math.floor(Number(pData.stock) || 0));
-                    tx.update(cancelProductRefs[i], {
-                      stock: curStock + qty,
-                      updatedAt: nowIso
+                if (!pSnap || !pSnap.exists) continue;
+                const pData = pSnap.data() || {};
+                const it = orderItems[i];
+                const productId = sanitizeSafeId(it?.productId, 128);
+                const qty = Math.max(0, Math.floor(Number(it?.quantity) || 0));
+                if (!productId || qty <= 0) continue;
+                const existing = adminRestoreUpdates.get(productId);
+                const rawVariants = existing?.nextVariants || (Array.isArray(pData.variants) && pData.variants.length > 0 ? [...pData.variants] : void 0);
+                if (rawVariants && rawVariants.length > 0) {
+                  const resMatch = findVariantForProduct(rawVariants, {
+                    variantId: typeof it?.variantId === "string" ? it.variantId : void 0,
+                    color: typeof it?.color === "string" ? it.color : typeof it?.mobileSpecs?.color === "string" ? it.mobileSpecs.color : void 0,
+                    ram: typeof it?.ram === "string" ? it.ram : void 0,
+                    storage: typeof it?.storage === "string" ? it.storage : void 0
+                  });
+                  const matchedIdx = resMatch.variant ? rawVariants.findIndex((v) => v === resMatch.variant || v?.id && v.id === resMatch.variant.id) : -1;
+                  if (matchedIdx >= 0) {
+                    const nextVariants = [...rawVariants];
+                    const v = nextVariants[matchedIdx];
+                    nextVariants[matchedIdx] = { ...v, stock: Math.max(0, Math.floor(Number(v.stock) || 0)) + qty };
+                    const nextTotalStock = nextVariants.reduce(
+                      (sum, entry) => sum + Math.max(0, Math.floor(Number(entry?.stock) || 0)),
+                      0
+                    );
+                    adminRestoreUpdates.set(productId, {
+                      ref: existing?.ref || cancelProductRefs[i],
+                      nextStock: nextTotalStock,
+                      nextVariants
                     });
+                    continue;
                   }
                 }
+                const curStock = existing ? existing.nextStock : Math.max(0, Math.floor(Number(pData.stock) || 0));
+                adminRestoreUpdates.set(productId, {
+                  ref: existing?.ref || cancelProductRefs[i],
+                  nextStock: curStock + qty,
+                  ...rawVariants ? { nextVariants: rawVariants } : {}
+                });
+              }
+              for (const upd of adminRestoreUpdates.values()) {
+                tx.update(upd.ref, {
+                  stock: upd.nextStock,
+                  ...upd.nextVariants ? { variants: upd.nextVariants } : {},
+                  updatedAt: nowIso
+                });
               }
             }
             tx.update(orderDocRef, {

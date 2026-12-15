@@ -20,8 +20,8 @@ export const db = (() => {
       return initializeFirestore(
         app,
         {
-          experimentalForceLongPolling: true,
           localCache: memoryLocalCache(),
+          experimentalForceLongPolling: true,
         },
         firebaseConfig.firestoreDatabaseId
       );
@@ -41,7 +41,6 @@ if (typeof window !== "undefined") {
     console.warn("Failed to set auth persistence:", err);
   });
 
-  // Pause Firestore network attempts cleanly while device is known offline, and resume on reconnect
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     void disableNetwork(db).catch(() => {});
   }
@@ -60,26 +59,14 @@ if (typeof window !== "undefined") {
       return;
     }
     try {
-      if (typeof auth.authStateReady === "function") {
-        await auth.authStateReady();
-      }
       await getDocFromServer(doc(db, "test", "connection"));
-    } catch (error: any) {
-      if (error?.code === "not-found" || error?.code === "permission-denied") {
-        return;
-      }
+    } catch (error) {
       if (
-        error?.code === "unavailable" ||
-        error?.code === "deadline-exceeded" ||
-        (error instanceof Error &&
-          (error.message.includes("the client is offline") ||
-            error.message.includes("unavailable") ||
-            error.message.includes("The operation could not be completed")))
+        error instanceof Error &&
+        error.message.includes("the client is offline")
       ) {
-        console.warn("[Firestore] Operating in offline mode / backend unreachable temporarily.");
-        return;
+        console.error("Please check your Firebase configuration.");
       }
-      console.warn("[Firestore Connection Notice]:", error?.message || error);
     }
   })();
 }

@@ -18,7 +18,12 @@ import {
   Sparkles,
   ShieldAlert,
   RotateCcw,
+  Bell,
+  Phone,
+  MapPin,
+  User,
 } from 'lucide-react';
+import { auth } from '../firebase';
 import {
   fetchKingShopAdminOverview,
   updateKingShopAdminSettings,
@@ -35,6 +40,22 @@ import {
   type KingShopAdminAuditEntry,
   type VipTierId,
 } from '../services/kingShopFrontendService';
+
+interface AdminOrderNotification {
+  id: string;
+  orderRef: string;
+  type: 'cod_order' | 'whatsapp_order' | string;
+  uid?: string;
+  customerName?: string;
+  customerPhone?: string;
+  deliveryAddress?: string;
+  itemSummary?: string;
+  items?: any[];
+  finalTotal?: number;
+  couponCode?: string;
+  read?: boolean;
+  createdAt?: string;
+}
 
 export type KingShopAdminTab = 'settings' | 'orders' | 'vip' | 'wallet' | 'coupons' | 'audit';
 export type RewardsSettingsSubTab =
@@ -161,11 +182,15 @@ export function KingShopAdminSection({
     sharedOverview?.vipProfiles || []
   );
   const [auditLogs, setAuditLogs] = useState<KingShopAdminAuditEntry[]>(sharedOverview?.auditLogs || []);
+  const [adminNotifications, setAdminNotifications] = useState<AdminOrderNotification[]>(
+    ((sharedOverview as any)?.adminNotifications as AdminOrderNotification[]) || []
+  );
+  const [markingNotifsRead, setMarkingNotifsRead] = useState(false);
 
   // Filters & State for Sub-sections
   const [couponFilter, setCouponFilter] = useState<'all' | 'active' | 'reserved' | 'used' | 'expired'>('all');
   const [orderFilter, setOrderFilter] = useState<
-    'all' | 'pending_whatsapp' | 'confirmed' | 'cancelled' | 'refunded' | 'reservation_expired'
+    'all' | 'pending_cod' | 'pending_whatsapp' | 'confirmed' | 'cancelled' | 'refunded' | 'reservation_expired'
   >('all');
   const [updatingCouponId, setUpdatingCouponId] = useState<string | null>(null);
 
@@ -211,7 +236,34 @@ export function KingShopAdminSection({
     setOrders(data.orders || []);
     setVipProfiles(data.vipProfiles || []);
     setAuditLogs(data.auditLogs || []);
+    setAdminNotifications(((data as any)?.adminNotifications as AdminOrderNotification[]) || []);
   }, []);
+
+  const handleMarkNotificationsRead = useCallback(async (ids?: string[]) => {
+    const currentUser = auth.currentUser;
+    if (!currentUser || markingNotifsRead) return;
+    setMarkingNotifsRead(true);
+    try {
+      const token = await currentUser.getIdToken();
+      const res = await fetch('/api/shop/admin/notifications/read', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(ids && ids.length > 0 ? { ids } : {}),
+      });
+      if (res.ok) {
+        setAdminNotifications((prev) =>
+          prev.map((n) => (!ids || ids.length === 0 || ids.includes(n.id) ? { ...n, read: true } : n))
+        );
+      }
+    } catch {
+      // Ignore notification ack failure silently
+    } finally {
+      setMarkingNotifsRead(false);
+    }
+  }, [markingNotifsRead]);
 
   const loadOverview = useCallback(async () => {
     if (!isSuperAdminAuthed) return;
@@ -633,11 +685,16 @@ export function KingShopAdminSection({
                 <button
                   type="button"
                   onClick={() => setActiveTab('orders')}
-                  className={`py-1.5 px-3 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap shrink-0 ${
+                  className={`py-1.5 px-3 rounded-lg text-[11px] font-bold cursor-pointer transition whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                     activeTab === 'orders' ? 'bg-amber-500 text-slate-950' : 'text-slate-400 hover:text-white'
                   }`}
                 >
-                  Orders ({orders.length})
+                  <span>Orders ({orders.length})</span>
+                  {adminNotifications.some((n) => !n.read) && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-500 text-slate-950 text-[9px] font-black leading-none">
+                      {adminNotifications.filter((n) => !n.read).length} NEW
+                    </span>
+                  )}
                 </button>
               )}
               {effectiveAllowedTabs.includes('vip') && (
@@ -1754,9 +1811,58 @@ export function KingShopAdminSection({
                 </div>
               </div>
 
+              {adminNotifications.some((n) => !n.read) && (
+                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-emerald-300 flex items-center gap-1.5">
+                      <Bell className="w-3.5 h-3.5 text-emerald-400" />
+                      New Order Alerts ({adminNotifications.filter((n) => !n.read).length})
+                    </span>
+                    <button
+                      type="button"
+                      disabled={markingNotifsRead}
+                      onClick={() => void handleMarkNotificationsRead()}
+                      className="px-2 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-[10px] font-bold cursor-pointer disabled:opacity-40"
+                    >
+                      {markingNotifsRead ? 'Marking...' : 'Mark All Read'}
+                    </button>
+                  </div>
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                    {adminNotifications
+                      .filter((n) => !n.read)
+                      .map((n) => (
+                        <div
+                          key={n.id}
+                          className="p-2 rounded-lg bg-[#050a14] border border-emerald-500/20 flex items-start justify-between gap-2 text-[11px]"
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="font-mono font-black text-emerald-300">
+                              {n.orderRef} • {n.type === 'cod_order' ? 'Cash on Delivery' : 'WhatsApp Order'}
+                            </div>
+                            {n.itemSummary && (
+                              <div className="text-slate-200 line-clamp-1">{n.itemSummary}</div>
+                            )}
+                            <div className="text-[10px] text-slate-400">
+                              {[n.customerName, n.customerPhone, n.deliveryAddress].filter(Boolean).join(' • ') || 'Guest / Customer'}
+                              {typeof n.finalTotal === 'number' ? ` • Rs.${n.finalTotal.toLocaleString()}` : ''}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => void handleMarkNotificationsRead([n.id])}
+                            className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 text-[9px] font-bold shrink-0 cursor-pointer"
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+
               {/* Order Filter Bar */}
               <div className="flex items-center gap-1 overflow-x-auto pb-0.5 scrollbar-none">
-                {(['all', 'pending_whatsapp', 'confirmed', 'cancelled', 'refunded', 'reservation_expired'] as const).map((statusKey) => (
+                {(['all', 'pending_cod', 'pending_whatsapp', 'confirmed', 'cancelled', 'refunded', 'reservation_expired'] as const).map((statusKey) => (
                   <button
                     key={statusKey}
                     type="button"
@@ -1780,6 +1886,8 @@ export function KingShopAdminSection({
                 ) : (
                   filteredOrders.map((o) => {
                     const isProcessing = orderActionLoading === o.orderRef;
+                    const oAny = o as any;
+                    const oItems = Array.isArray(o.items) ? o.items : [];
                     return (
                       <div
                         key={o.id}
@@ -1789,28 +1897,100 @@ export function KingShopAdminSection({
                           <span className="font-mono font-black text-amber-300 flex items-center gap-1.5">
                             <ShoppingBag className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                             {o.orderRef}
+                            {oAny.paymentMethod && (
+                              <span className="text-[9px] font-bold uppercase text-cyan-300 bg-cyan-500/10 border border-cyan-500/20 px-1.5 py-0.5 rounded">
+                                {oAny.paymentMethod === 'cod' ? 'COD' : 'WhatsApp'}
+                              </span>
+                            )}
                           </span>
                           <span
                             className={`px-2 py-0.5 rounded text-[9px] font-black uppercase ${
                               o.status === 'confirmed'
                                 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'
-                                : o.status === 'pending_whatsapp'
-                                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                                  : o.status === 'cancelled'
-                                    ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                                    : o.status === 'refunded'
-                                      ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
-                                      : 'bg-neutral-800 text-slate-400'
+                                : o.status === 'pending_cod'
+                                  ? 'bg-blue-500/20 text-blue-300 border border-blue-500/30'
+                                  : o.status === 'pending_whatsapp'
+                                    ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                                    : o.status === 'cancelled'
+                                      ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
+                                      : o.status === 'refunded'
+                                        ? 'bg-purple-500/20 text-purple-300 border border-purple-500/30'
+                                        : 'bg-neutral-800 text-slate-400'
                             }`}
                           >
                             {o.status.replace('_', ' ')}
                           </span>
                         </div>
 
-                        <div className="text-[11px] text-white font-medium">{o.itemSummary}</div>
+                        {oItems.length > 0 ? (
+                          <div className="space-y-1">
+                            {oItems.map((it: any, idx: number) => {
+                              const specBadges = [
+                                it.color || it.mobileSpecs?.color,
+                                it.ram || it.mobileSpecs?.ram ? `${it.ram || it.mobileSpecs?.ram} RAM` : '',
+                                it.storage || it.mobileSpecs?.storage ? `${it.storage || it.mobileSpecs?.storage} ROM` : '',
+                                it.condition || it.mobileSpecs?.condition
+                                  ? (it.condition || it.mobileSpecs?.condition) === 'used'
+                                    ? 'Used'
+                                    : 'Box Pack'
+                                  : '',
+                                it.tradeInSelected ? 'Trade-in' : '',
+                              ].filter(Boolean);
+                              return (
+                                <div key={`${o.id}-it-${idx}`} className="p-2 rounded-lg bg-[#091122] border border-slate-800/80 space-y-0.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="text-[11px] text-white font-semibold">
+                                      {it.name} × {it.quantity || 1}
+                                    </span>
+                                    <span className="text-[11px] font-bold text-cyan-300 tabular-nums shrink-0">
+                                      Rs.{Number(it.lineTotal || (Number(it.unitPrice || 0) * Number(it.quantity || 1))).toLocaleString()}
+                                    </span>
+                                  </div>
+                                  {specBadges.length > 0 && (
+                                    <div className="text-[10px] text-slate-300 font-medium">
+                                      {specBadges.join(' • ')}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : (
+                          <div className="text-[11px] text-white font-medium">{o.itemSummary}</div>
+                        )}
+
+                        {(o.customerName || o.customerPhone || o.deliveryAddress || o.city || oAny.deliveryNotes) && (
+                          <div className="p-2 rounded-lg bg-[#091122] border border-slate-800/60 text-[10px] text-slate-300 space-y-0.5">
+                            {(o.customerName || o.customerPhone) && (
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                {o.customerName && (
+                                  <span className="inline-flex items-center gap-1 font-bold text-white">
+                                    <User className="w-3 h-3 text-amber-400" />
+                                    {o.customerName}
+                                  </span>
+                                )}
+                                {o.customerPhone && (
+                                  <span className="inline-flex items-center gap-1 font-mono text-cyan-300">
+                                    <Phone className="w-3 h-3 text-cyan-400" />
+                                    {o.customerPhone}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {(o.deliveryAddress || o.city) && (
+                              <div className="flex items-start gap-1 text-slate-300">
+                                <MapPin className="w-3 h-3 text-emerald-400 shrink-0 mt-0.5" />
+                                <span>{[o.deliveryAddress, o.city].filter(Boolean).join(', ')}</span>
+                              </div>
+                            )}
+                            {oAny.deliveryNotes && (
+                              <div className="text-slate-400 italic">Note: {oAny.deliveryNotes}</div>
+                            )}
+                          </div>
+                        )}
 
                         <div className="text-[10px] text-slate-400 flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span>Customer: {o.uidPrefix}...</span>
+                          <span>UID: {o.uidPrefix}...</span>
                           <span>Subtotal: Rs.{o.subtotal.toLocaleString()}</span>
                           {o.couponCode && (
                             <span className="text-cyan-300 font-mono">
@@ -1840,7 +2020,7 @@ export function KingShopAdminSection({
                         )}
 
                         {/* Order Verification Controls */}
-                        {o.status === 'pending_whatsapp' && (
+                        {(o.status === 'pending_whatsapp' || o.status === 'pending_cod') && (
                           <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
                             <input
                               type="text"

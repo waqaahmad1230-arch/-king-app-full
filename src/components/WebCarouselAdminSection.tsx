@@ -37,6 +37,7 @@ import type {
   WebCarouselPage,
   WebCarouselSystemState,
   WebFullImageScreenSection,
+  WebPageAnimationStyleId,
   WebPageDesignStyleId,
   WebPageSection,
   WebPageSectionType,
@@ -44,9 +45,11 @@ import type {
 import {
   MAX_COMPANY_BRAND_BANNER_PHOTOS,
   MAX_FULL_IMAGE_SCREEN_ITEMS,
+  applyWebPageAnimationStyle,
   applyWebPageDesignStyle,
   createDefaultBrandCover,
   createSectionTemplate,
+  resolveShowcaseAnimationStyle,
   restorePreviousWebPageDesignStyle,
   sanitizeWebPageSocialLinks,
 } from '../utils/webCarousel';
@@ -62,6 +65,10 @@ import { subscribeCatalogProducts } from '../services/catalogService';
 import { loadCachedProducts } from '../utils/catalogCache';
 import WebCarouselPageView from './WebCarouselPageView';
 import WebDesignGalleryModal from './WebDesignGalleryModal';
+import {
+  PhotoUploadStudioPanel,
+  VideoUploadStudioPanel,
+} from './WebCarouselMediaStudios';
 
 interface WebCarouselAdminSectionProps {
   isSuperAdminAuthed: boolean;
@@ -94,7 +101,7 @@ export default function WebCarouselAdminSection({
     () => getStoredWebCarouselState().pages[0]?.id || ''
   );
   const [pageSubTab, setPageSubTab] = useState<
-    'cover' | 'full_image_screen' | 'sections' | 'media_gallery'
+    'cover' | 'full_image_screen' | 'photo_studio' | 'video_studio' | 'sections' | 'media_gallery'
   >('cover');
   const [isLoadingRemote, setIsLoadingRemote] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -385,6 +392,18 @@ export default function WebCarouselAdminSection({
     }));
   };
 
+  const handleMutatePage = (
+    pageId: string,
+    updater: (prev: WebCarouselPage) => WebCarouselPage
+  ) => {
+    mutateState((prev) => ({
+      ...prev,
+      pages: prev.pages.map((p) =>
+        p.id === pageId ? { ...updater(p), updatedAt: new Date().toISOString() } : p
+      ),
+    }));
+  };
+
   const handleDeletePage = (pageId: string) => {
     mutateState((prev) => ({
       ...prev,
@@ -433,6 +452,29 @@ export default function WebCarouselAdminSection({
       showToast(err?.message || 'Restored locally; click Save & Publish Changes to sync.');
     } finally {
       setIsApplyingDesign(false);
+    }
+  };
+
+  const handleApplyAnimationStyle = async (
+    pageId: string,
+    animationStyle: WebPageAnimationStyleId
+  ) => {
+    const nextState = applyWebPageAnimationStyle(state, pageId, animationStyle);
+    setState(nextState);
+    try {
+      const res = await saveAdminWebCarousels(nextState);
+      setState(res.saved);
+      setHasUnsavedChanges(false);
+      const label =
+        animationStyle === 'airborne_reveal' ? 'Airborne Reveal' : 'Premium Scroll Reveal';
+      showToast(
+        res.syncedRemote
+          ? `Scroll animation set to "${label}" and saved.`
+          : `Scroll animation set to "${label}" (saved locally).`
+      );
+    } catch (err: any) {
+      setHasUnsavedChanges(true);
+      showToast(err?.message || 'Animation updated locally; click Save & Publish Changes to sync.');
     }
   };
 
@@ -1171,6 +1213,28 @@ export default function WebCarouselAdminSection({
                       </span>
                     </button>
 
+                    <label className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-950/60 border border-sky-500/40 text-xs font-bold text-sky-100">
+                      <Sparkles className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                      <span className="text-[10px] uppercase tracking-wide text-sky-300">
+                        Animation
+                      </span>
+                      <select
+                        aria-label="Scroll Animation Style"
+                        data-animation-style-select="true"
+                        value={resolveShowcaseAnimationStyle(selectedPage)}
+                        onChange={(e) =>
+                          void handleApplyAnimationStyle(
+                            selectedPage.id,
+                            e.target.value as WebPageAnimationStyleId
+                          )
+                        }
+                        className="bg-[#040711] border border-sky-500/40 rounded-lg px-2 py-1 text-[11px] font-bold text-white cursor-pointer"
+                      >
+                        <option value="premium_scroll_reveal">Premium Scroll Reveal</option>
+                        <option value="airborne_reveal">Airborne Reveal</option>
+                      </select>
+                    </label>
+
                     <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs font-bold cursor-pointer">
                       <input
                         type="checkbox"
@@ -1281,25 +1345,29 @@ export default function WebCarouselAdminSection({
                 </div>
 
                 {/* Page Editor Sub-Tabs */}
-                <div className="grid grid-cols-2 sm:flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:flex items-center gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
                   {[
-                    { id: 'cover', label: '1. Brand Cover (Fixed Top)' },
+                    { id: 'cover', label: '1. Brand Cover (Fixed Top)', activeClass: 'bg-blue-600 text-white' },
                     {
                       id: 'full_image_screen',
                       label: `2. Full Image Screen (${
                         selectedPage.sections.filter((s) => s.type === 'full_image_screen').length
                       }/${MAX_FULL_IMAGE_SCREEN_ITEMS})`,
+                      activeClass: 'bg-blue-600 text-white',
                     },
-                    { id: 'sections', label: `3. Custom Sections (${selectedPage.sections.length})` },
-                    { id: 'media_gallery', label: '4. Footer, Mini-Player & Gallery' },
+                    { id: 'photo_studio', label: 'Photo Upload Studio', activeClass: 'bg-indigo-600 text-white' },
+                    { id: 'video_studio', label: 'Video Upload Studio', activeClass: 'bg-amber-500 text-slate-950' },
+                    { id: 'sections', label: `3. Custom Sections (${selectedPage.sections.length})`, activeClass: 'bg-blue-600 text-white' },
+                    { id: 'media_gallery', label: '4. Footer, Mini-Player & Gallery', activeClass: 'bg-blue-600 text-white' },
                   ].map((tab) => (
                     <button
                       key={tab.id}
                       type="button"
+                      data-page-subtab={tab.id}
                       onClick={() => setPageSubTab(tab.id as any)}
                       className={`sm:flex-1 py-2 px-2.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
                         pageSubTab === tab.id
-                          ? 'bg-blue-600 text-white'
+                          ? tab.activeClass
                           : 'text-slate-400 hover:text-white'
                       }`}
                     >
@@ -2963,6 +3031,26 @@ export default function WebCarouselAdminSection({
                   </div>
                 )}
 
+                {/* PHOTO UPLOAD STUDIO */}
+                {pageSubTab === 'photo_studio' && (
+                  <PhotoUploadStudioPanel
+                    page={selectedPage}
+                    onUpdatePage={handleUpdatePage}
+                    onMutatePage={handleMutatePage}
+                    showToast={showToast}
+                  />
+                )}
+
+                {/* VIDEO UPLOAD STUDIO */}
+                {pageSubTab === 'video_studio' && (
+                  <VideoUploadStudioPanel
+                    page={selectedPage}
+                    onUpdatePage={handleUpdatePage}
+                    onMutatePage={handleMutatePage}
+                    showToast={showToast}
+                  />
+                )}
+
                 {/* 3. VIDEO MINI-PLAYER & PAGE MINI GALLERY SETTINGS */}
                 {pageSubTab === 'media_gallery' && (
                   <div className="space-y-4">
@@ -3262,7 +3350,13 @@ export default function WebCarouselAdminSection({
           aria-label={`Preview ${previewPage.title}`}
           className="fixed inset-0 z-[220] bg-slate-950/90 overflow-y-auto"
         >
-          <div className="min-h-screen w-full bg-white">
+          <div
+            className={
+              previewPage.designStyle && previewPage.designStyle !== 'default'
+                ? 'w-full'
+                : 'min-h-screen w-full bg-white'
+            }
+          >
             <WebCarouselPageView
               page={previewPage}
               isPreviewMode
