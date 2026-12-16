@@ -118,6 +118,99 @@ export default function KingShopRewardsSection({
   const [quizSelected, setQuizSelected] = useState<number | null>(null);
   const [quizCorrectIndex, setQuizCorrectIndex] = useState<number | null>(null);
   const [quizWon, setQuizWon] = useState<boolean | null>(null);
+  const [quizTheme, setQuizTheme] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('king_quiz_theme') || 'ocean_blue';
+    }
+    return 'ocean_blue';
+  });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('king_quiz_theme', quizTheme);
+    }
+  }, [quizTheme]);
+
+  const quizThemesList = [
+    { key: 'ocean_blue', label: 'Ocean Blue' },
+    { key: 'royal_gold', label: 'Royal Gold' },
+    { key: 'neon_cyber', label: 'Neon Cyber' },
+    { key: 'purple_galaxy', label: 'Purple Galaxy' },
+    { key: 'emerald_green', label: 'Emerald Green' },
+    { key: 'fire_red', label: 'Fire Red' },
+    { key: 'classic_light', label: 'Classic Light' },
+    { key: 'dark_premium', label: 'Dark Premium' },
+  ];
+
+  const getQuizThemeStyles = (themeKey: string) => {
+    switch (themeKey) {
+      case 'royal_gold':
+        return {
+          card: 'bg-gradient-to-br from-amber-50 to-yellow-50 border-amber-300 text-slate-900 shadow-md',
+          questionBox: 'bg-amber-100/90 border-amber-300 text-slate-900',
+          optionDefault: 'bg-white hover:bg-amber-50 border-amber-200 text-slate-900',
+          accent: 'text-amber-700',
+          button: 'bg-gradient-to-r from-amber-500 to-yellow-500 text-slate-900 hover:from-amber-600 hover:to-yellow-600 shadow-amber-500/20',
+        };
+      case 'neon_cyber':
+        return {
+          card: 'bg-slate-950 border-cyan-500/60 text-cyan-100 shadow-[0_0_25px_rgba(6,182,212,0.15)]',
+          questionBox: 'bg-slate-900 border-cyan-500/40 text-cyan-200',
+          optionDefault: 'bg-slate-900/90 hover:bg-slate-800 border-cyan-500/30 text-cyan-100',
+          accent: 'text-cyan-400',
+          button: 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-black shadow-[0_0_15px_rgba(6,182,212,0.5)]',
+        };
+      case 'purple_galaxy':
+        return {
+          card: 'bg-gradient-to-br from-indigo-950 via-purple-950 to-slate-950 border-purple-500/50 text-purple-100 shadow-lg',
+          questionBox: 'bg-purple-900/40 border-purple-500/40 text-purple-200',
+          optionDefault: 'bg-purple-950/60 hover:bg-purple-900/80 border-purple-500/30 text-purple-100',
+          accent: 'text-purple-300',
+          button: 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white hover:from-purple-700 hover:to-indigo-700 shadow-purple-900/40',
+        };
+      case 'emerald_green':
+        return {
+          card: 'bg-gradient-to-br from-emerald-50 to-teal-50 border-emerald-300 text-slate-900 shadow-md',
+          questionBox: 'bg-emerald-100/90 border-emerald-300 text-slate-900',
+          optionDefault: 'bg-white hover:bg-emerald-50 border-emerald-200 text-slate-900',
+          accent: 'text-emerald-700',
+          button: 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white hover:from-emerald-700 hover:to-teal-700 shadow-emerald-700/20',
+        };
+      case 'fire_red':
+        return {
+          card: 'bg-gradient-to-br from-red-50 to-orange-50 border-red-300 text-slate-900 shadow-md',
+          questionBox: 'bg-red-100/90 border-red-300 text-slate-900',
+          optionDefault: 'bg-white hover:bg-red-50 border-red-200 text-slate-900',
+          accent: 'text-red-700',
+          button: 'bg-gradient-to-r from-red-600 to-orange-600 text-white hover:from-red-700 hover:to-orange-700 shadow-red-700/20',
+        };
+      case 'classic_light':
+        return {
+          card: 'bg-white border-slate-200 text-slate-900 shadow-sm',
+          questionBox: 'bg-slate-100 border-slate-200 text-slate-900',
+          optionDefault: 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-900',
+          accent: 'text-slate-700',
+          button: 'bg-slate-900 hover:bg-slate-800 text-white',
+        };
+      case 'dark_premium':
+        return {
+          card: 'bg-slate-900 border-slate-800 text-slate-100 shadow-lg',
+          questionBox: 'bg-slate-800 border-slate-700 text-slate-100',
+          optionDefault: 'bg-slate-800/90 hover:bg-slate-800 border-slate-700 text-slate-100',
+          accent: 'text-slate-300',
+          button: 'bg-blue-600 hover:bg-blue-500 text-white',
+        };
+      case 'ocean_blue':
+      default:
+        return {
+          card: 'bg-gradient-to-br from-blue-50 to-sky-50 border-blue-200 text-slate-900 shadow-sm',
+          questionBox: 'bg-[#EFF6FF] border-blue-200 text-slate-900',
+          optionDefault: 'bg-white hover:bg-blue-50/80 border-blue-100 text-slate-900',
+          accent: 'text-[#1D4ED8]',
+          button: 'bg-[#1D4ED8] hover:bg-blue-700 text-white shadow-md shadow-blue-700/20',
+        };
+    }
+  };
 
   // Puzzle State
   const [puzzleSessionId, setPuzzleSessionId] = useState<string | null>(null);
@@ -1356,92 +1449,124 @@ export default function KingShopRewardsSection({
             )}
 
             {/* QUIZ MODAL */}
-            {activeModal === 'quiz' && wallet && (
-              <div className="space-y-4">
-                <div className="flex items-center justify-between text-[10px] text-[#1D4ED8] font-bold uppercase tracking-wider">
-                  <span>Reward: +{wallet.config.games.quiz.rewardCoins} Coins</span>
-                  <span>{Math.max(0, quizMax - quizPlays)} plays left today</span>
-                </div>
-
-                {quizLoading ? (
-                  <div className="py-8 text-center">
-                    <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8] mx-auto" />
+            {activeModal === 'quiz' && wallet && (() => {
+              const themeStyles = getQuizThemeStyles(quizTheme);
+              return (
+                <div className={`p-4 rounded-3xl border transition-all ${themeStyles.card} space-y-4`}>
+                  {/* Theme Selector Pills */}
+                  <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none">
+                    {quizThemesList.map((th) => (
+                      <button
+                        key={th.key}
+                        type="button"
+                        onClick={() => setQuizTheme(th.key)}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-black shrink-0 transition cursor-pointer ${
+                          quizTheme === th.key
+                            ? 'bg-[#1D4ED8] text-white shadow-sm'
+                            : 'bg-white/60 hover:bg-white text-slate-600 border border-slate-200'
+                        }`}
+                      >
+                        {th.label}
+                      </button>
+                    ))}
                   </div>
-                ) : quizChallenge ? (
-                  <>
-                    <div className="p-3 rounded-2xl bg-[#EFF6FF] border border-blue-200">
-                      <h4 className="text-sm font-black text-slate-900">{quizChallenge.question}</h4>
+
+                  <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider">
+                    <span className={themeStyles.accent}>Reward: +{wallet.config.games.quiz.rewardCoins} Coins</span>
+                    <span className="opacity-75">{Math.max(0, quizMax - quizPlays)} plays left today</span>
+                  </div>
+
+                  {quizLoading ? (
+                    <div className="py-10 text-center">
+                      <Loader2 className={`w-7 h-7 animate-spin mx-auto ${themeStyles.accent}`} />
                     </div>
-
-                    <div className="space-y-2">
-                      {quizChallenge.options.map((opt, idx) => {
-                        const isPicked = quizSelected === idx;
-                        const isRight = quizCorrectIndex === idx;
-                        let cls = 'bg-[#F8FAFC] hover:bg-[#EFF6FF] border-slate-200 text-slate-900';
-                        if (quizSelected !== null) {
-                          if (isRight) {
-                            cls = 'bg-emerald-50 border-emerald-500 text-slate-900';
-                          } else if (isPicked && !quizWon) {
-                            cls = 'bg-rose-50 border-rose-500 text-rose-700';
-                          } else {
-                            cls = 'bg-slate-100 border-slate-200 text-slate-500';
-                          }
-                        }
-
-                        return (
-                          <button
-                            key={opt}
-                            type="button"
-                            disabled={quizSelected !== null || busyAction === 'quiz_submit'}
-                            onClick={() => void handleQuizSubmit(idx)}
-                            className={`w-full p-3 rounded-2xl text-left text-xs font-bold border transition cursor-pointer ${cls}`}
-                          >
-                            {String.fromCharCode(65 + idx)}. {opt}
-                          </button>
-                        );
-                      })}
-                    </div>
-
-                    {quizWon !== null && (
-                      <div className="space-y-2">
-                        <div
-                          className={`p-3 rounded-2xl text-xs font-bold text-center ${
-                            quizWon
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-red-500/20 text-red-300 border border-red-500/40'
-                          }`}
-                        >
-                          {quizWon
-                            ? `Correct! +${wallet.config.games.quiz.rewardCoins} KING Coins added to your wallet!`
-                            : 'Incorrect! Try another question if daily plays remain.'}
-                        </div>
-                        {quizPlays < quizMax && (
-                          <button
-                            type="button"
-                            onClick={() => void loadNewQuizQuestion()}
-                            className="w-full py-2.5 rounded-xl bg-[#EFF6FF] border border-blue-200 text-blue-700 hover:bg-[#1D4ED8] hover:text-white font-black text-xs cursor-pointer transition"
-                          >
-                            Next Question
-                          </button>
-                        )}
+                  ) : quizChallenge ? (
+                    <div className="space-y-4">
+                      {/* Urdu Question Box */}
+                      <div className={`p-4 rounded-2xl border ${themeStyles.questionBox} shadow-sm`}>
+                        <h4 className="text-sm font-serif font-black leading-relaxed tracking-wide text-right" dir="rtl">
+                          {quizChallenge.question}
+                        </h4>
                       </div>
-                    )}
-                  </>
-                ) : (
-                  <div className="p-5 text-center bg-[#F8FAFC] rounded-2xl border border-rose-500/30 space-y-2">
-                    <p className="text-xs font-bold text-rose-700">Daily limit reached or question unavailable.</p>
-                  </div>
-                )}
 
-                <button
-                  type="button"
-                  onClick={() => setActiveModal('arcade')}
-                  className="w-full text-center text-xs text-slate-500 hover:text-slate-900 font-bold cursor-pointer pt-1"
-                >
-                  ← Back to Arcade Hub
-                </button>
-              </div>
-            )}
+                      {/* Urdu Options Grid (A, B, C, D labels preserved in English) */}
+                      <div className="space-y-2.5">
+                        {quizChallenge.options.map((opt, idx) => {
+                          const isPicked = quizSelected === idx;
+                          const isRight = quizCorrectIndex === idx;
+                          let optCls = themeStyles.optionDefault;
+                          let animCls = '';
+                          if (quizSelected !== null) {
+                            if (isRight) {
+                              optCls = 'bg-emerald-100 border-emerald-500 text-emerald-900 shadow-md font-black ring-2 ring-emerald-400/50';
+                              animCls = 'animate-bounce';
+                            } else if (isPicked && !quizWon) {
+                              optCls = 'bg-rose-100 border-rose-500 text-rose-900 font-black animate-shake';
+                            } else {
+                              optCls = 'opacity-50 bg-slate-100 border-slate-200 text-slate-500';
+                            }
+                          }
+
+                          return (
+                            <button
+                              key={opt}
+                              type="button"
+                              disabled={quizSelected !== null || busyAction === 'quiz_submit'}
+                              onClick={() => void handleQuizSubmit(idx)}
+                              className={`w-full p-3.5 rounded-2xl flex items-center justify-between gap-3 border transition cursor-pointer ${optCls} ${animCls}`}
+                            >
+                              <span className="text-xs font-serif font-bold text-right flex-1 leading-relaxed" dir="rtl">
+                                {opt}
+                              </span>
+                              <span className="w-7 h-7 rounded-xl bg-blue-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-sm">
+                                {String.fromCharCode(65 + idx)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {quizWon !== null && (
+                        <div className="space-y-3 pt-2">
+                          <div
+                            className={`p-3.5 rounded-2xl text-xs font-black text-center shadow-sm animate-in fade-in duration-200 ${
+                              quizWon
+                                ? 'bg-emerald-500 text-white border border-emerald-400'
+                                : 'bg-rose-600 text-white border border-rose-500'
+                            }`}
+                          >
+                            {quizWon
+                              ? `درست جواب! +${wallet.config.games.quiz.rewardCoins} KING Coins آپ کے والیٹ میں شامل ہو گئے!`
+                              : 'غلط جواب! اگر روزانہ کی کوششیں باقی ہیں تو اگلا سوال آزمائیں۔'}
+                          </div>
+                          {quizPlays < quizMax && (
+                            <button
+                              type="button"
+                              onClick={() => void loadNewQuizQuestion()}
+                              className={`w-full py-3 rounded-2xl font-black text-xs cursor-pointer transition shadow-md ${themeStyles.button}`}
+                            >
+                              اگلا سوال (Next Question)
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="p-6 text-center rounded-2xl border border-rose-500/30 space-y-2 bg-rose-50/50">
+                      <p className="text-xs font-bold text-rose-700">روزانہ کی حد پوری ہو گئی یا سوال دستیاب نہیں۔</p>
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setActiveModal('arcade')}
+                    className="w-full text-center text-xs text-slate-500 hover:text-slate-900 font-bold cursor-pointer pt-1"
+                  >
+                    ← Back to Arcade Hub
+                  </button>
+                </div>
+              );
+            })()}
 
             {/* PUZZLE MODAL */}
             {activeModal === 'puzzle' && wallet && (
