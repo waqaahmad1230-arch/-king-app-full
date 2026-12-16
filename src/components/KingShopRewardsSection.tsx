@@ -1452,7 +1452,7 @@ export default function KingShopRewardsSection({
             {activeModal === 'quiz' && wallet && (() => {
               const themeStyles = getQuizThemeStyles(quizTheme);
               return (
-                <div className={`p-4 rounded-3xl border transition-all ${themeStyles.card} space-y-4`}>
+                <div className={`p-4 sm:p-5 rounded-3xl border transition-all ${themeStyles.card} space-y-4`}>
                   {/* Theme Selector Pills */}
                   <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none">
                     {quizThemesList.map((th) => (
@@ -1471,39 +1471,69 @@ export default function KingShopRewardsSection({
                     ))}
                   </div>
 
-                  <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider">
-                    <span className={themeStyles.accent}>Reward: +{wallet.config.games.quiz.rewardCoins} Coins</span>
-                    <span className="opacity-75">{Math.max(0, quizMax - quizPlays)} plays left today</span>
+                  {/* Professional Game HUD */}
+                  <div className="flex items-center justify-between bg-black/5 dark:bg-white/5 backdrop-blur-sm px-3.5 py-2.5 rounded-2xl border border-black/10 dark:border-white/10">
+                    <div className="flex items-center gap-2">
+                      <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center font-black text-xs shadow-md">
+                        👑
+                      </div>
+                      <div>
+                        <div className="text-[10px] font-extrabold uppercase tracking-widest opacity-70">KING TRIVIA</div>
+                        <div className="text-xs font-black">Daily Challenge</div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 text-xs font-black">
+                      <span className="px-2.5 py-1 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 flex items-center gap-1">
+                        🪙 +{wallet.config.games.quiz.rewardCoins}
+                      </span>
+                      <span className="opacity-75">
+                        Plays: {quizPlays}/{quizMax}
+                      </span>
+                    </div>
                   </div>
 
                   {quizLoading ? (
-                    <div className="py-10 text-center">
-                      <Loader2 className={`w-7 h-7 animate-spin mx-auto ${themeStyles.accent}`} />
+                    <div className="py-12 text-center space-y-2">
+                      <Loader2 className={`w-8 h-8 animate-spin mx-auto ${themeStyles.accent}`} />
+                      <p className="text-xs font-bold opacity-75">Loading Roman Urdu trivia question...</p>
                     </div>
                   ) : quizChallenge ? (
                     <div className="space-y-4">
-                      {/* Urdu Question Box */}
-                      <div className={`p-4 rounded-2xl border ${themeStyles.questionBox} shadow-sm`}>
-                        <h4 className="text-sm font-serif font-black leading-relaxed tracking-wide text-right" dir="rtl">
+                      {/* Question Container Card */}
+                      <div className={`p-4 sm:p-5 rounded-3xl border ${themeStyles.questionBox} shadow-lg relative overflow-hidden`}>
+                        <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/10 rounded-full blur-xl pointer-events-none" />
+                        <div className="flex items-center justify-between mb-2">
+                          <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-blue-600/10 text-blue-700">
+                            Roman Urdu Quiz
+                          </span>
+                          <span className="text-[10px] font-extrabold opacity-70">
+                            Attempt {quizPlays + 1} of {quizMax}
+                          </span>
+                        </div>
+                        <h4 className="text-sm sm:text-base font-black leading-snug tracking-tight text-left" dir="ltr">
                           {quizChallenge.question}
                         </h4>
                       </div>
 
-                      {/* Urdu Options Grid (A, B, C, D labels preserved in English) */}
+                      {/* Four Answer Cards (Game Tiles) */}
                       <div className="space-y-2.5">
                         {quizChallenge.options.map((opt, idx) => {
                           const isPicked = quizSelected === idx;
                           const isRight = quizCorrectIndex === idx;
-                          let optCls = themeStyles.optionDefault;
+                          let tileCls = themeStyles.optionDefault;
+                          let badgeCls = 'bg-blue-600 text-white';
                           let animCls = '';
+
                           if (quizSelected !== null) {
                             if (isRight) {
-                              optCls = 'bg-emerald-100 border-emerald-500 text-emerald-900 shadow-md font-black ring-2 ring-emerald-400/50';
+                              tileCls = 'bg-emerald-500 text-white border-emerald-600 shadow-lg ring-2 ring-emerald-300 font-black';
+                              badgeCls = 'bg-white text-emerald-700';
                               animCls = 'animate-bounce';
                             } else if (isPicked && !quizWon) {
-                              optCls = 'bg-rose-100 border-rose-500 text-rose-900 font-black animate-shake';
+                              tileCls = 'bg-rose-500 text-white border-rose-600 shadow-lg font-black animate-shake';
+                              badgeCls = 'bg-white text-rose-700';
                             } else {
-                              optCls = 'opacity-50 bg-slate-100 border-slate-200 text-slate-500';
+                              tileCls = 'opacity-50 bg-slate-200/50 border-slate-300 text-slate-500';
                             }
                           }
 
@@ -1513,12 +1543,13 @@ export default function KingShopRewardsSection({
                               type="button"
                               disabled={quizSelected !== null || busyAction === 'quiz_submit'}
                               onClick={() => void handleQuizSubmit(idx)}
-                              className={`w-full p-3.5 rounded-2xl flex items-center justify-between gap-3 border transition cursor-pointer ${optCls} ${animCls}`}
+                              className={`w-full p-3.5 sm:p-4 rounded-2xl flex items-center justify-between gap-3 border transition-all duration-200 cursor-pointer active:scale-[0.98] ${tileCls} ${animCls}`}
+                              dir="ltr"
                             >
-                              <span className="text-xs font-serif font-bold text-right flex-1 leading-relaxed" dir="rtl">
+                              <span className="text-xs sm:text-sm font-bold text-left flex-1 leading-relaxed">
                                 {opt}
                               </span>
-                              <span className="w-7 h-7 rounded-xl bg-blue-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-sm">
+                              <span className={`w-8 h-8 rounded-xl font-black text-xs flex items-center justify-center shrink-0 shadow-sm ${badgeCls}`}>
                                 {String.fromCharCode(65 + idx)}
                               </span>
                             </button>
@@ -1526,41 +1557,46 @@ export default function KingShopRewardsSection({
                         })}
                       </div>
 
+                      {/* Results & Feedback */}
                       {quizWon !== null && (
-                        <div className="space-y-3 pt-2">
+                        <div className="space-y-3 pt-2 animate-in fade-in zoom-in-95 duration-200">
                           <div
-                            className={`p-3.5 rounded-2xl text-xs font-black text-center shadow-sm animate-in fade-in duration-200 ${
+                            className={`p-4 rounded-2xl text-xs sm:text-sm font-black text-center shadow-md ${
                               quizWon
-                                ? 'bg-emerald-500 text-white border border-emerald-400'
-                                : 'bg-rose-600 text-white border border-rose-500'
+                                ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white border border-emerald-400 shadow-emerald-500/20'
+                                : 'bg-gradient-to-r from-rose-600 to-red-600 text-white border border-rose-400 shadow-rose-500/20'
                             }`}
                           >
                             {quizWon
-                              ? `درست جواب! +${wallet.config.games.quiz.rewardCoins} KING Coins آپ کے والیٹ میں شامل ہو گئے!`
-                              : 'غلط جواب! اگر روزانہ کی کوششیں باقی ہیں تو اگلا سوال آزمائیں۔'}
+                              ? `Sahi Jawab! +${wallet.config.games.quiz.rewardCoins} KING Coins aapke wallet mein add ho gaye hain!`
+                              : 'Ghalat Jawab! Agar daily plays baqi hain toh next question try karen.'}
                           </div>
+
                           {quizPlays < quizMax && (
                             <button
                               type="button"
                               onClick={() => void loadNewQuizQuestion()}
-                              className={`w-full py-3 rounded-2xl font-black text-xs cursor-pointer transition shadow-md ${themeStyles.button}`}
+                              className={`w-full py-3.5 rounded-2xl font-black text-xs sm:text-sm cursor-pointer transition shadow-lg active:scale-95 ${themeStyles.button}`}
                             >
-                              اگلا سوال (Next Question)
+                              Next Question (Agla Sawal) 🚀
                             </button>
                           )}
                         </div>
                       )}
                     </div>
                   ) : (
-                    <div className="p-6 text-center rounded-2xl border border-rose-500/30 space-y-2 bg-rose-50/50">
-                      <p className="text-xs font-bold text-rose-700">روزانہ کی حد پوری ہو گئی یا سوال دستیاب نہیں۔</p>
+                    <div className="p-8 text-center rounded-3xl border border-rose-500/30 space-y-3 bg-rose-50/50">
+                      <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto font-black">
+                        ⏳
+                      </div>
+                      <p className="text-xs sm:text-sm font-black text-rose-700">Daily limit reach ho chuki hai ya question unavailable hai.</p>
                     </div>
                   )}
 
                   <button
                     type="button"
                     onClick={() => setActiveModal('arcade')}
-                    className="w-full text-center text-xs text-slate-500 hover:text-slate-900 font-bold cursor-pointer pt-1"
+                    className="w-full text-center text-xs text-slate-500 hover:text-slate-900 font-bold cursor-pointer pt-2"
                   >
                     ← Back to Arcade Hub
                   </button>
