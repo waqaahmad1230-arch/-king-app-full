@@ -78,6 +78,15 @@ type ModalType =
 const DEFAULT_SPIN_SEGMENTS = [10, 15, 20, 25, 30, 45];
 const DEFAULT_SCRATCH_SEGMENTS = [10, 15, 20, 30, 50];
 
+const MEMORY_SYMBOL_MAP: Record<string, { emoji: string; bg: string; border: string; glow: string }> = {
+  CROWN: { emoji: '👑', bg: 'from-amber-500 to-yellow-600', border: 'border-amber-300', glow: 'shadow-[0_0_15px_rgba(251,191,36,0.5)]' },
+  WATCH: { emoji: '⌚', bg: 'from-blue-600 to-indigo-700', border: 'border-blue-300', glow: 'shadow-[0_0_15px_rgba(59,130,246,0.5)]' },
+  GEM: { emoji: '💎', bg: 'from-cyan-500 to-teal-600', border: 'border-cyan-300', glow: 'shadow-[0_0_15px_rgba(6,182,212,0.5)]' },
+  BOLT: { emoji: '⚡', bg: 'from-yellow-500 to-orange-600', border: 'border-yellow-300', glow: 'shadow-[0_0_15px_rgba(234,179,8,0.5)]' },
+  SHIELD: { emoji: '🛡️', bg: 'from-emerald-600 to-green-700', border: 'border-emerald-300', glow: 'shadow-[0_0_15px_rgba(16,185,129,0.5)]' },
+  STAR: { emoji: '⭐', bg: 'from-purple-600 to-pink-600', border: 'border-purple-300', glow: 'shadow-[0_0_15px_rgba(168,85,247,0.5)]' },
+};
+
 export default function KingShopRewardsSection({
   onBalanceUpdate,
   refreshTrigger = 0,
@@ -274,18 +283,26 @@ export default function KingShopRewardsSection({
             text: 'Check out KING SHOP and earn KING Coins!',
             url: shareUrl,
           });
-        } catch {
-          // ignore native cancel
+          // navigator.share() resolved successfully (good-faith share action)
+          await trackMissionActivity('share_shop', 'shop_link_share');
+          showToast('Shop link shared successfully! Tap Claim to collect coins.');
+          await loadData();
+        } catch (err: any) {
+          if (err?.name === 'AbortError' || err?.message?.includes('cancel') || err?.message?.includes('Abort')) {
+            showToast('Share cancelled. No coins awarded.');
+          } else {
+            showToast('Share could not be completed. No coins awarded.');
+          }
+          return;
         }
       } else if (typeof navigator !== 'undefined' && navigator.clipboard) {
         await navigator.clipboard.writeText(shareUrl).catch(() => {});
+        showToast('Shop link copied to clipboard. (Native sharing required to claim share reward)');
+      } else {
+        showToast('Sharing not supported on this device.');
       }
-
-      await trackMissionActivity('share_shop', 'shop_link_share');
-      showToast('Shop link shared & verified! Tap Claim to collect coins.');
-      await loadData();
     } catch (err: any) {
-      showToast(err.message || 'Could not verify share');
+      showToast(err.message || 'Could not process share');
     } finally {
       setBusyAction(null);
     }
@@ -584,18 +601,26 @@ export default function KingShopRewardsSection({
         }));
 
         if (res.matched) {
-          setMemoryMatchedIndices((prev) => [...prev, nextFlipped[0], nextFlipped[1]]);
+          const nextMatched = [...memoryMatchedIndices, nextFlipped[0], nextFlipped[1]];
+          setMemoryMatchedIndices(nextMatched);
           setMemoryFlippedIndices([]);
           setMemoryLoading(false);
 
           if (res.completed) {
-            setMemoryCompleted(true);
-            const claimRes = await submitGameReward({
-              gameType: 'memory',
-              sessionId: activeSessionId,
-            });
-            showToast(`All pairs matched! +${claimRes.added} KING Coins won!`);
-            await loadData();
+            setMemoryLoading(true);
+            try {
+              const claimRes = await submitGameReward({
+                gameType: 'memory',
+                sessionId: activeSessionId,
+              });
+              setMemoryCompleted(true);
+              showToast(`All pairs matched! +${claimRes.added} KING Coins won!`);
+              await loadData();
+            } catch (err: any) {
+              showToast(err.message || 'Reward claim failed. Try claiming again.');
+            } finally {
+              setMemoryLoading(false);
+            }
           }
         } else {
           if (memoryTimerRef.current) clearTimeout(memoryTimerRef.current);
@@ -1546,60 +1571,114 @@ export default function KingShopRewardsSection({
             {/* MEMORY MATCH MODAL */}
             {activeModal === 'memory' && wallet && (
               <div className="space-y-4 text-center">
-                <div className="flex items-center justify-between text-[10px] text-[#1D4ED8] font-bold uppercase tracking-wider">
-                  <span>Match all 6 pairs (12 cards)</span>
-                  <span>Moves: {memoryMoves} • {Math.max(0, memoryMax - memoryPlays)} left</span>
+                {/* Header Info Bar */}
+                <div className="bg-gradient-to-r from-purple-900/10 via-indigo-950/10 to-purple-900/10 p-3 rounded-2xl border border-purple-200 flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2">
+                    <span className="w-7 h-7 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center font-black">
+                      🃏
+                    </span>
+                    <div className="text-left">
+                      <div className="font-black text-slate-900">Memory Match</div>
+                      <div className="text-[10px] text-purple-700 font-bold">
+                        Reward: +{wallet.config.games.memory.rewardCoins} Coins
+                      </div>
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-black text-slate-900">Moves: {memoryMoves}</div>
+                    <div className="text-[10px] text-slate-500 font-bold">
+                      Matched: {memoryMatchedIndices.length / 2} / 6 pairs
+                    </div>
+                  </div>
                 </div>
 
+                {/* Progress bar */}
+                <div className="space-y-1 px-1">
+                  <div className="flex justify-between text-[10px] font-bold text-slate-500">
+                    <span>Progress</span>
+                    <span>{Math.round(((memoryMatchedIndices.length / 2) / 6) * 100)}%</span>
+                  </div>
+                  <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+                    <div
+                      className="h-full bg-gradient-to-r from-purple-600 to-indigo-600 rounded-full transition-all duration-300"
+                      style={{ width: `${((memoryMatchedIndices.length / 2) / 6) * 100}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Game Board Grid (Larger & Responsive) */}
                 {memoryLoading && Object.keys(memoryCardsMap).length === 0 ? (
-                  <div className="h-48 flex items-center justify-center">
-                    <Loader2 className="w-6 h-6 animate-spin text-[#1D4ED8]" />
+                  <div className="h-56 flex items-center justify-center bg-slate-50 rounded-3xl border border-slate-200">
+                    <Loader2 className="w-8 h-8 animate-spin text-purple-600" />
                   </div>
                 ) : (
-                  <div className="grid grid-cols-4 gap-2 w-full max-w-[280px] mx-auto bg-[#F8FAFC] p-2 rounded-2xl border-2 border-purple-500/50">
+                  <div className="grid grid-cols-4 gap-2.5 w-full max-w-[340px] mx-auto bg-gradient-to-b from-slate-900 to-indigo-950 p-3.5 rounded-3xl shadow-xl border border-purple-500/30">
                     {Array.from({ length: 12 }, (_, idx) => {
                       const isFlipped = memoryFlippedIndices.includes(idx);
                       const isMatched = memoryMatchedIndices.includes(idx);
                       const symbol = memoryCardsMap[idx];
+                      const symStyle = symbol ? MEMORY_SYMBOL_MAP[symbol] : null;
+
                       return (
                         <button
                           key={`mem-${idx}`}
                           type="button"
                           onClick={() => void handleMemoryCardClick(idx)}
                           disabled={isMatched || isFlipped || memoryLoading}
-                          className={`h-14 rounded-xl font-black text-[11px] flex items-center justify-center transition border ${
+                          className={`h-20 sm:h-22 rounded-2xl font-black text-2xl sm:text-3xl flex flex-col items-center justify-center transition-all duration-300 transform cursor-pointer select-none relative overflow-hidden ${
                             isMatched
-                              ? 'bg-blue-100 border-purple-400 text-[#1D4ED8]'
+                              ? 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white border-2 border-emerald-300 shadow-[0_0_15px_rgba(16,185,129,0.5)] scale-95'
                               : isFlipped
-                              ? 'bg-[#EFF6FF] border-purple-400 text-slate-900'
-                              : 'bg-gradient-to-br from-blue-50 to-slate-100 border-blue-200 text-slate-500 hover:border-purple-400 cursor-pointer active:scale-95'
+                              ? `bg-gradient-to-br ${symStyle?.bg || 'from-purple-600 to-indigo-600'} text-white border-2 ${symStyle?.border || 'border-purple-300'} ${symStyle?.glow || 'shadow-lg'} scale-105`
+                              : 'bg-gradient-to-br from-slate-800 to-slate-900 border border-slate-700 text-purple-300 hover:border-purple-400 hover:scale-[1.02] shadow-md active:scale-95'
                           }`}
                         >
-                          {isMatched || isFlipped ? symbol || '👑' : '?'}
+                          {isMatched || isFlipped ? (
+                            <span className="drop-shadow-md animate-in zoom-in-50 duration-200">
+                              {symStyle?.emoji || '👑'}
+                            </span>
+                          ) : (
+                            <div className="flex flex-col items-center justify-center">
+                              <span className="text-xs font-black text-purple-400 tracking-wider">KING</span>
+                              <span className="text-base text-purple-200/70">✦</span>
+                            </div>
+                          )}
                         </button>
                       );
                     })}
                   </div>
                 )}
 
+                {/* Completion Celebration Card */}
                 {memoryCompleted && (
-                  <div className="p-3 rounded-2xl bg-[#EFF6FF] border border-purple-400 text-[#1D4ED8] text-xs font-black">
-                    Board Cleared in {memoryMoves} moves! +{wallet.config.games.memory.rewardCoins} Coins!
+                  <div className="p-4 rounded-3xl bg-gradient-to-br from-purple-900 via-indigo-900 to-slate-900 text-white border border-purple-400 shadow-2xl space-y-2 animate-in zoom-in-95 duration-300">
+                    <div className="w-12 h-12 rounded-2xl bg-amber-400 text-slate-950 text-2xl flex items-center justify-center mx-auto shadow-lg shadow-amber-400/30">
+                      👑
+                    </div>
+                    <h4 className="text-base font-black tracking-wide">Board Cleared Successfully!</h4>
+                    <p className="text-xs text-purple-200">
+                      Completed in <span className="font-mono font-bold text-white">{memoryMoves}</span> moves. Verified reward added to your wallet!
+                    </p>
+                    <div className="pt-1 text-sm font-black text-amber-300">
+                      +{wallet.config.games.memory.rewardCoins} KING Coins Claimed
+                    </div>
                   </div>
                 )}
 
-                <div className="flex gap-2">
+                {/* Actions */}
+                <div className="flex gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => void startNewMemoryGame()}
-                    className="flex-1 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+                    className="flex-1 py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-black text-slate-700 transition active:scale-95 cursor-pointer flex items-center justify-center gap-1.5"
                   >
-                    New Board
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>New Board</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => setActiveModal('arcade')}
-                    className="flex-1 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-bold text-white cursor-pointer"
+                    className="flex-1 py-3 rounded-2xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-xs font-black text-white shadow-lg shadow-purple-600/25 transition active:scale-95 cursor-pointer"
                   >
                     Arcade Hub
                   </button>

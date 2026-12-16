@@ -1060,38 +1060,11 @@ export default function CatalogView({
         isViewingThemedWebDesign ? "pb-0" : "min-h-screen pb-[76px]"
       }`}
     >
-      {/* STICKY WHITE TOP HEADER (Hidden inside Order Now checkout or full Web-Style Carousel Page view) */}
-      {!checkoutState && !activeWebCarouselPage && (
-        <header className="sticky top-0 left-0 right-0 z-[100] bg-white/95 backdrop-blur-md h-[58px] px-3 sm:px-5 border-b border-slate-200 shadow-[0_2px_10px_rgba(15,23,42,0.04)] flex items-center">
+      {/* STICKY WHITE GLASS TOP HEADER (Hidden inside Product Details, Checkout, or Web-Style Carousel Page) */}
+      {!checkoutState && !activeWebCarouselPage && !selectedProduct && (
+        <header className="sticky top-0 left-0 right-0 z-[100] bg-white/85 backdrop-blur-xl h-[58px] px-3 sm:px-5 border-b border-slate-200/60 shadow-[0_4px_20px_rgba(15,23,42,0.05)] flex items-center">
           <div className="max-w-5xl mx-auto w-full flex items-center justify-between gap-2">
-            {selectedProduct ? (
-              /* Product Details Sticky Header */
-              <>
-                <div className="flex items-center gap-2 min-w-0">
-                  <button
-                    type="button"
-                    onClick={handleBackToListing}
-                    aria-label="Back to Catalog"
-                    className="min-h-[40px] px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-[#1D4ED8] text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer shrink-0"
-                  >
-                    <ArrowLeft className="w-4 h-4" />
-                    <span>{returnOfferAfterProduct ? "Back to Offer" : "Back"}</span>
-                  </button>
-                  <span className="text-sm font-black text-[#1D4ED8] tracking-tight truncate">
-                    KING SHOP
-                  </span>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => void handleShareProduct(selectedProduct)}
-                  aria-label="Share Product"
-                  className="w-10 h-10 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-[#1D4ED8] flex items-center justify-center transition cursor-pointer shrink-0"
-                >
-                  <Share2 className="w-4 h-4" />
-                </button>
-              </>
-            ) : selectedOffer ? (
+            {selectedOffer ? (
               /* Special Offer Sticky Header */
               <>
                 <div className="flex items-center gap-2 min-w-0">
@@ -1155,6 +1128,14 @@ export default function CatalogView({
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setIsSearchModalOpen(true)}
+                    aria-label="Search Products"
+                    className="relative w-10 h-10 rounded-xl bg-[#EFF6FF] hover:bg-blue-100 border border-blue-100 text-[#1D4ED8] flex items-center justify-center transition cursor-pointer"
+                  >
+                    <Search className="w-4 h-4" />
+                  </button>
                   <button
                     type="button"
                     onClick={() => setIsSupportModalOpen(true)}
@@ -1276,6 +1257,25 @@ export default function CatalogView({
         ) : selectedProduct ? (
           /* PRODUCT DETAILS VIEW (White + Blue, Full-Screen, Cardless) */
           <div className="max-w-3xl mx-auto w-full space-y-3.5 pb-8 animate-in fade-in duration-200">
+            {/* Clean Top Action Bar for Product Details */}
+            <div className="flex items-center justify-between bg-white/90 backdrop-blur-md border border-slate-200/80 rounded-2xl p-2.5 shadow-sm">
+              <button
+                type="button"
+                onClick={handleBackToListing}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-800 hover:text-[#1D4ED8] text-xs font-extrabold flex items-center gap-1.5 transition cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>{returnOfferAfterProduct ? "Back to Offer" : "Back"}</span>
+              </button>
+              <span className="text-xs font-black text-[#1D4ED8] tracking-tight">PRODUCT DETAILS</span>
+              <button
+                type="button"
+                onClick={() => void handleShareProduct(selectedProduct)}
+                className="w-9 h-9 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-[#1D4ED8] flex items-center justify-center transition cursor-pointer shrink-0"
+              >
+                <Share2 className="w-4 h-4" />
+              </button>
+            </div>
             {/* Gallery Card */}
             <div className="bg-white border border-slate-200 rounded-3xl p-3 shadow-sm space-y-2.5">
               <div className="relative w-full aspect-square sm:aspect-[4/3] bg-[#F8FAFC] rounded-2xl overflow-hidden flex items-center justify-center border border-slate-100">
@@ -2080,36 +2080,6 @@ export default function CatalogView({
         ) : (
           /* HOME & CATALOG LISTING SCREEN (White + Blue, matching reference Screen 1) */
           <div className="space-y-4 pb-4 animate-in fade-in duration-200">
-            {/* Search Products Input Bar */}
-            <div className="relative">
-              <Search className="w-4 h-4 text-[#1D4ED8] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search products..."
-                aria-label="Search products"
-                className="w-full min-h-[46px] bg-white border border-slate-200 focus:border-[#1D4ED8] rounded-2xl pl-10 pr-20 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 shadow-sm focus:outline-none transition"
-              />
-              {searchQuery ? (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  aria-label="Clear search"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setIsSearchModalOpen(true)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2.5 py-1 rounded-lg bg-[#EFF6FF] hover:bg-blue-100 text-[11px] font-bold text-[#1D4ED8] cursor-pointer"
-                >
-                  Quick Find
-                </button>
-              )}
-            </div>
 
             {/* Royal Blue Hero Banner ("Shop Smart • Live Better with KING SHOP") */}
             <section className="relative rounded-3xl overflow-hidden bg-gradient-to-br from-[#2563EB] via-[#1D4ED8] to-[#1E3A8A] text-white p-5 shadow-md shadow-blue-900/15">
@@ -2284,34 +2254,9 @@ export default function CatalogView({
                   )}
                 </div>
               )}
-              <div className="flex items-center gap-2">
-                <div className="flex-1 flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
-                  {categories.map((cat) => {
-                    const isSelected = selectedCategory.toLowerCase() === cat.toLowerCase();
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => {
-                          setShowcaseCompanyFilter(null);
-                          setSelectedCategory(cat);
-                          if (cat.toLowerCase() !== "mobiles") {
-                            setMobileBrandFilter("All");
-                            setMobileConditionFilter("All");
-                            setMobilePtaFilter("All");
-                            setMobileStorageFilter("All");
-                          }
-                        }}
-                        className={`min-h-[38px] px-3.5 py-1.5 rounded-xl text-xs font-extrabold shrink-0 transition cursor-pointer ${
-                          isSelected
-                            ? "bg-[#1D4ED8] text-white shadow-sm shadow-blue-700/20"
-                            : "bg-white text-slate-600 hover:text-slate-900 border border-slate-200"
-                        }`}
-                      >
-                        {cat}
-                      </button>
-                    );
-                  })}
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-xs font-bold text-slate-700 pl-1">
+                  Category: <strong className="text-[#1D4ED8]">{selectedCategory}</strong>
                 </div>
 
                 <div className="relative shrink-0">
